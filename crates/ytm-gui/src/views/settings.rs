@@ -12,8 +12,16 @@ pub fn show(
     lang: ResolvedLang,
     cfg: &mut GuiAppConfig,
     cmd_tx: &Sender<WorkerCmd>,
-) {
-    ui.heading(tr(lang, Key::SettingsTitle));
+) -> bool {
+    let mut open_system_check = false;
+    ui.horizontal(|ui| {
+        ui.heading(tr(lang, Key::SettingsTitle));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("System Check (mpv / yt-dlp / ffmpeg)").clicked() {
+                open_system_check = true;
+            }
+        });
+    });
     ui.separator();
 
     egui::ScrollArea::vertical()
@@ -235,4 +243,5 @@ pub fn show(
             ui.separator();
             crate::shortcuts::show_shortcuts_table(ui, lang);
         });
+    open_system_check
 }

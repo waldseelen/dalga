@@ -5,6 +5,8 @@ use eframe::egui::{self, Color32};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Workspace {
     HomeExplore,
+    Radio,
+    LocalLibrary,
     LibraryPlaylist,
     StudioTools,
     SafetyHistory,
@@ -12,8 +14,10 @@ pub enum Workspace {
 }
 
 impl Workspace {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::HomeExplore,
+        Self::Radio,
+        Self::LocalLibrary,
         Self::LibraryPlaylist,
         Self::StudioTools,
         Self::SafetyHistory,
@@ -24,6 +28,8 @@ impl Workspace {
     pub const fn label(self) -> &'static str {
         match self {
             Self::HomeExplore => "Home & Explore",
+            Self::Radio => "Radio",
+            Self::LocalLibrary => "Local Files",
             Self::LibraryPlaylist => "Library & Playlist",
             Self::StudioTools => "Studio Tools",
             Self::SafetyHistory => "Safety & History",
@@ -35,6 +41,8 @@ impl Workspace {
     pub const fn default_tab(self) -> GuiTab {
         match self {
             Self::HomeExplore => GuiTab::Browse,
+            Self::Radio => GuiTab::Radio,
+            Self::LocalLibrary => GuiTab::LocalLibrary,
             Self::LibraryPlaylist => GuiTab::Inspector,
             Self::StudioTools => GuiTab::Dedupe,
             Self::SafetyHistory => GuiTab::Snapshots,
@@ -46,9 +54,12 @@ impl Workspace {
     pub const fn sub_tabs(self) -> &'static [GuiTab] {
         match self {
             Self::HomeExplore => &[GuiTab::Browse, GuiTab::Search, GuiTab::QueueLyrics],
+            Self::Radio => &[GuiTab::Radio],
+            Self::LocalLibrary => &[GuiTab::LocalLibrary],
             Self::LibraryPlaylist => &[GuiTab::Inspector],
             Self::StudioTools => &[
                 GuiTab::Dedupe,
+                GuiTab::SmartRoute,
                 GuiTab::Sort,
                 GuiTab::SetOps,
                 GuiTab::Health,
@@ -63,6 +74,8 @@ impl Workspace {
     pub const fn accent(self) -> Color32 {
         match self {
             Self::HomeExplore => Color32::from_rgb(66, 150, 210),
+            Self::Radio => Color32::from_rgb(220, 108, 72),
+            Self::LocalLibrary => Color32::from_rgb(76, 168, 154),
             Self::LibraryPlaylist => Color32::from_rgb(66, 168, 112),
             Self::StudioTools => Color32::from_rgb(206, 146, 56),
             Self::SafetyHistory => Color32::from_rgb(148, 120, 196),
@@ -74,6 +87,8 @@ impl Workspace {
     pub const fn idle_fill(self) -> Color32 {
         match self {
             Self::HomeExplore => Color32::from_rgb(24, 34, 46),
+            Self::Radio => Color32::from_rgb(46, 30, 26),
+            Self::LocalLibrary => Color32::from_rgb(24, 40, 38),
             Self::LibraryPlaylist => Color32::from_rgb(24, 40, 32),
             Self::StudioTools => Color32::from_rgb(44, 36, 24),
             Self::SafetyHistory => Color32::from_rgb(35, 30, 46),
@@ -86,10 +101,15 @@ impl Workspace {
 pub const fn workspace_of(tab: GuiTab) -> Workspace {
     match tab {
         GuiTab::Browse | GuiTab::Search | GuiTab::QueueLyrics => Workspace::HomeExplore,
+        GuiTab::Radio => Workspace::Radio,
+        GuiTab::LocalLibrary => Workspace::LocalLibrary,
         GuiTab::Inspector => Workspace::LibraryPlaylist,
-        GuiTab::Dedupe | GuiTab::Sort | GuiTab::SetOps | GuiTab::Health | GuiTab::GenreSplit => {
-            Workspace::StudioTools
-        }
+        GuiTab::Dedupe
+        | GuiTab::SmartRoute
+        | GuiTab::Sort
+        | GuiTab::SetOps
+        | GuiTab::Health
+        | GuiTab::GenreSplit => Workspace::StudioTools,
         GuiTab::Snapshots | GuiTab::Sync => Workspace::SafetyHistory,
         GuiTab::Auth | GuiTab::Settings => Workspace::SettingsAuth,
     }
@@ -99,6 +119,12 @@ pub const fn workspace_of(tab: GuiTab) -> Workspace {
 pub const fn tab_tooltip(tab: GuiTab) -> &'static str {
     match tab {
         GuiTab::Browse => "Browse YouTube Music Home, Explore, History, and Library Albums.",
+        GuiTab::Radio => {
+            "Stream live global radio stations via Radio Browser, favorites, and M3U8/XSPF."
+        }
+        GuiTab::LocalLibrary => {
+            "Browse watched local music folders, albums, artists, and local M3U8 playlists."
+        }
         GuiTab::Search => {
             "Full YouTube Music catalog search across Songs, Videos, Albums, Artists, Playlists."
         }
@@ -113,6 +139,9 @@ pub const fn tab_tooltip(tab: GuiTab) -> &'static str {
         }
         GuiTab::Sort => "Multi-key sorting (Artist, Album, Year, Genre) using minimal LIS moves.",
         GuiTab::Dedupe => "Detect and remove duplicate tracks or redundant UGC/ATV versions.",
+        GuiTab::SmartRoute => {
+            "Distribute tracks from a large pool into matching playlists by Artist, Album, or Title."
+        }
         GuiTab::Health => "Scan for unavailable/greyed-out tracks and upgrade UGC to Official ATV.",
         GuiTab::GenreSplit => {
             "Classify tracks via MusicBrainz/Deezer tags and split into genre playlists."

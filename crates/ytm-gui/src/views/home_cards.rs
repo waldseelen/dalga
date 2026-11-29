@@ -1,5 +1,5 @@
 use eframe::egui;
-use ytm_core::{BrowseCard, BrowseCardKind, PlaylistSummary};
+use ytm_core::{BrowseCard, BrowseCardKind, PlaylistSummary, Track};
 
 use crate::artwork::ArtworkCache;
 use crate::i18n::{Key, ResolvedLang, tr};
@@ -58,7 +58,7 @@ pub(crate) fn render_continue_card(ui: &mut egui::Ui, queue: &PlayQueue, env: &m
                         .clicked()
                     {
                         env.actions.push(PlayAction::PlayFromList {
-                            tracks: queue.tracks().to_vec(),
+                            tracks: queue.tracks().iter().map(Track::from).collect(),
                             start_idx: idx,
                         });
                     }
@@ -71,8 +71,10 @@ pub(crate) fn render_continue_card(ui: &mut egui::Ui, queue: &PlayQueue, env: &m
     attach_context_menu(
         &resp,
         ContextTarget::Track {
-            track: track.clone(),
-            queue_list: queue.tracks().to_vec(),
+            track: Track::from(track),
+            queue_list: std::sync::Arc::from(
+                queue.tracks().iter().map(Track::from).collect::<Vec<_>>(),
+            ),
             row_idx: idx,
         },
         ContextMenuEnv {

@@ -14,6 +14,7 @@ use crate::theme::Palette;
 enum DropdownItem {
     Query(String),
     MyLibrary(String),
+    LocalTrack(ytm_store::LocalTrack),
     Track(ytm_core::Track),
     Browse(String),
 }
@@ -27,6 +28,7 @@ pub struct SearchDropdownCtx<'a> {
     pub catalog_filter: SearchFilter,
     pub active_tab: &'a mut GuiTab,
     pub recent_persisted: &'a mut Vec<String>,
+    pub local_tracks: &'a [ytm_store::LocalTrack],
     pub cmd_tx: &'a Sender<WorkerCmd>,
 }
 
@@ -41,6 +43,7 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
         catalog_filter,
         active_tab,
         recent_persisted,
+        local_tracks,
         cmd_tx,
     } = dd;
     let mut actions = Vec::new();
@@ -68,8 +71,15 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
         entries.push((
             "My Library".to_string(),
             format!("Search personal playlists & saved albums: \"{trimmed}\""),
-            DropdownItem::MyLibrary(trimmed),
+            DropdownItem::MyLibrary(trimmed.clone()),
         ));
+        for lt in crate::local_state::search_local_cached(local_tracks, &trimmed, 4) {
+            entries.push((
+                "Local".to_string(),
+                format!("{} — {}", lt.title, lt.artist),
+                DropdownItem::LocalTrack(lt.clone()),
+            ));
+        }
         for s in ctrl.suggestions.iter().take(4) {
             entries.push((
                 tr(lang, Key::SearchSuggestions).to_string(),
@@ -185,6 +195,7 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
                         let icon = match item {
                             DropdownItem::Query(_) => Icon::Search,
                             DropdownItem::MyLibrary(_) => Icon::Search,
+                            DropdownItem::LocalTrack(_) => Icon::Music,
                             DropdownItem::Track(_) => Icon::Play,
                             DropdownItem::Browse(_) => Icon::ExternalLink,
                         };
@@ -233,6 +244,10 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
             DropdownItem::MyLibrary(q) => {
                 *recent_persisted = ctrl.record_recent(&q);
                 actions.push(PlayAction::SearchMyLibrary(q));
+            }
+            DropdownItem::LocalTrack(lt) => {
+                *recent_persisted = ctrl.record_recent(&ctrl.query.clone());
+                actions.push(PlayAction::PlayLocalTrack(lt));
             }
         }
         return actions;

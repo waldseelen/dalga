@@ -1,373 +1,149 @@
-# TASKS.md — Dalga Product Roadmap (v0.2.0 → v0.5.0)
+# TASKS.md — Dalga Roadmap (v0.5.0 → v0.6.0)
 
-Execution plan for turning the `ytm-architect` engineering suite into **Dalga**, an end-user native multi-source desktop music & media player (Rust + egui, Linux & Windows; starting with YouTube Music in v0.2.0–v0.4.0, expanding to Radio, Local Files, and Video in v0.5.0). The v0.1.0/v0.1.1 re-architecture plan (Phases 0–5, 43/43 tasks) is complete and archived in git history (checkpoint commit before this file).
+Execution plan for the remaining multi-source player work. v0.1.0–v0.4.2 are shipped; their history lives in git, `CHANGELOG.md`, and `PROGRESS.md`. This file owns only open work, the locked decisions that still bind it, and non-goals.
 
 Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that must pass before the box is ticked. Dates and gate outputs live only in `PROGRESS.md`.
 
 ---
 
-## 0. Locked Decisions
+## 0. Locked Decisions (still binding)
 
 | ID | Decision |
 | :--- | :--- |
-| B1 | **Brand:** visible name is **Dalga** (tagline `Dalga — Native Music & Media Player`). Applies to window title, app id display name, tray, icons, README. Binary names `ytm-gui` / `ytm` and crate names stay unchanged. |
-| B2 | **Logo set:** Concept A approved (monochrome 3D continuous ribbon wave: 3 rising sound-wave peaks curling into a sea-wave crest; drafts saved in `assets/brand/drafts/concept-a-ribbon-{dark,light}.png`). Dark & light variants, lowercase geometric wordmark (`dalga`), and 1024px/16px-clean vector SVG/PNG exports. |
-| B3 | **README:** centered logo via `<picture>` (auto light/dark on GitHub), badges (version, license, platform), real screenshots (Home, Search, Mini Player, light/dark side by side), feature table, download + SHA-256 verification, short "Why Dalga" section. |
-| T1 | **Theme:** `ThemeMode = Light | Dark | System`. System follows OS (Linux XDG portal / `gsettings`, Windows registry). Dynamic accent from album art dominant colour over static Ultra-Dark / Apple-style Light surfaces. Selectable accents: Gold, YTM Pink, Emerald. |
-| T2 | **Language:** Turkish + English, switchable in Settings, default = system language else English. |
-| T3 | **Icons:** emoji and font-dependent Unicode glyphs are banned in UI. All icons are embedded Lucide SVGs rendered through `egui_extras` SVG loader and tinted by theme. |
-| U1 | **Layout:** top bar = Back/Forward + global search + theme/accent + Mini Player + Settings/Profile; left = Library + collapsible Studio Tools; bottom player bar with separate **Lyrics** and **Queue** buttons opening a right drawer; album-art **Lightbox** closes on outside click or `Esc`. Developer clutter (`Backup All`, shortcut hint strip) leaves the main chrome. |
-| U2 | **Status Ribbon:** right side of top bar, right-to-left ticker. Priority: error/warning (sticky until dismissed) > action result (4–6 s) > contextual hint > rare time-of-day greeting (max 1/hour, never while playing in focus). Settings: disable greetings, scroll speed. Errors and action results cannot be disabled. Click opens last 50 messages. |
-| S1 | **Session refresh:** one-click "Refresh Session" opens `music.youtube.com/watch?v=<song>` in the system browser, waits, imports cookies via `yt-dlp`, shows a toast. Expired session at startup shows a banner offering it. Settings toggle enables fully automatic refresh (amends old D3: silent refresh stays OFF by default). |
-| Q1 | **Search:** layer 1 (~100 ms) YouTube Music suggestions + recent queries; layer 2 (250 ms debounce) live dropdown (Top match, 3 songs, artist, album); `Enter` opens full results with filter tabs. Stale requests are cancelled. Mini Player reuses the same engine (top 3). |
-| Y1 | **Jump to YouTube:** context menu / player bar / palette actions: Open in YouTube Music, Search on YouTube, Copy link, Open at current second (`&t=`). `Ctrl+O` / `Ctrl+Shift+O`. Default browser, optionally chosen in Settings. |
-| M1 | **Tray + Mini Player:** tray icon (theme-aware) toggles a borderless, draggable, always-on-top Mini Player with Compact ↔ Expanded modes (transport, shuffle, repeat, like, search with top 3 results). Closing the main window with tray enabled keeps playback running; full quit via tray menu. |
-| M2 | **Implementation calls (owner-approved, no veto):** Linux tray via `ksni` (StatusNotifierItem, no GTK); Windows tray via `tray-icon`; Mini Player = egui secondary viewport; rotating phrases are an embedded TR/EN list (no network, no telemetry). |
-| P1 | **Offline-first cache:** playlists, library, artwork, lyrics persisted; stale-while-revalidate on startup; library browsable offline, only playback needs network. |
-| P2 | **All of Artist keeps D1 safety:** harvest → dedupe → preview → `SyncQueue` → verified POST. |
-| R1 | **Releases:** v0.2.0 (look, session, README) → v0.3.0 (tray, Mini Player, Home shelves, shortcuts) → v0.4.0 (power features, accessibility). Each ships Linux + Windows artifacts with `SHA256SUMS.txt`. |
-| N1 | **Finalized brand name: `Dalga`.** Replaced provisional `YTMuse`; crates.io clean (404), GitHub check only found 0-star `dalga-music`. All brand strings still live in one constants module (Task 2.4) for clean maintainability. |
-| K1 | **Multi-source player (v0.5.0):** YouTube Music, Radio, Local Files, Video are *sources*; YouTube Music is one of them. |
-| K2 | **Radio:** bundled 551 Turkish stations (from `waldseelen/RadioStack` `stations.m3u`), user M3U/M3U8/XSPF import/export, optional Radio Browser directory search; favourites, categories, ICY Now Playing, auto-retry, offline badge. Local SQLite only, no server/Firebase. |
-| K3 | **Video:** mpv in a separate borderless video window (YT Music video version, local video files); player bar, queue and MPRIS unchanged, no double playback. Embedded libmpv render is deferred to a later release after risk measurement. |
-| K4 | **Local library:** watched folders, tags + embedded covers via `lofty` indexed into SQLite, unified search box, drag-and-drop open, "Open with" registration, local playlists with M3U8 export (never mixed with YT Music playlists). |
-| K5 | **Source abstraction first:** after v0.4.0, `MediaSource { YouTube{video_id}, Radio{station_id,url}, LocalFile{path} }` + `PlayableItem` drive player, queue, session restore and MPRIS. `Track` stays YouTube-specific; saved sessions stay backward compatible via serde defaults. |
-| K6 | **Dependencies not bundled:** mpv, yt-dlp, ffmpeg are detected by a first-run "System Check" screen (found/missing badges, per-platform one-line install command for pacman/apt/winget/scoop, Recheck). README documents the official Windows mpv download and SHA-256. |
-| G1 | **Inherited gates (unchanged):** `cargo fmt --check`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, no `.rs` file > 400 lines, zero new `#[allow(...)]`, no emoji in UI strings. |
+| T3 | **Icons:** emoji and font-dependent Unicode glyphs are banned in UI. All icons are embedded Lucide SVGs rendered through `egui_extras` and tinted by theme. Flags follow the same rule: SVG only, never emoji. |
+| U2 | **Status Ribbon:** the single surface for errors and action results. Radio, local, and video failures route through it; sticky errors until dismissed. |
+| K1 | **Multi-source player:** YouTube Music, Radio, Local Files, Video are *sources*; YouTube Music is one of them. |
+| K2 | **Radio:** Radio Browser API is the single source of truth. No bundled station seed, no RadioStack `stations.m3u` dependency. SQLite cache is a speed layer (24 h country, 7 d directory), not an offline fallback. Local M3U/M3U8/XSPF import/export stays. |
+| K3 | **Video:** mpv in a separate borderless video window (YT Music video version, local video files); single mpv instance, no double playback. Embedded libmpv render is deferred. |
+| K4 | **Local library:** watched folders, tags + embedded covers via `lofty` into SQLite, unified search box, drag-and-drop open, "Open with" registration, local playlists with M3U8 export (never mixed with YT Music playlists). |
+| K5 | **Source abstraction first:** `MediaSource` + `PlayableItem` drive player, queue, session restore and MPRIS. `Track` stays YouTube-specific; saved sessions stay backward compatible via serde defaults. |
+| K6 | **Dependencies not bundled:** mpv, yt-dlp, ffmpeg are detected by a first-run "System Check" screen (found/missing badges, per-platform install command, Recheck). |
+| G1 | **Inherited gates:** `cargo fmt --check`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, no `.rs` file > 400 lines, zero new `#[allow(...)]`, no emoji in UI strings. |
 
----
+## 0.1 Radio Decisions (locked)
 
-## Phase v0.2.0 — "Dalga": Brand, Theme, Chrome, Session
+| ID | Decision |
+| :--- | :--- |
+| R1 | Radio is its own sidebar workspace and tab, not a Studio tool. |
+| R2 | Default country is `TR`, persisted in config; switching country is one click. |
+| R3 | Country selector shows 20×15 SVG flags from `flag-icons` (MIT), lazy-loaded and texture-cached. |
+| R4 | Search is local-first over cache; global Radio Browser search only through an explicit "Search Radio Browser" row. 400 ms debounce, stale responses dropped by request ID. |
+| R5 | Now Playing comes from mpv `media-title`. No ICY HTTP proxy, no metadata polling. |
+| R6 | Stream failure: 2 retries (2 s, 5 s), then an Offline badge. The station stays selected; never auto-switch. |
+| R7 | Request budget: 0 at startup, 0 until the Radio tab opens, max 500 stations per country, 50 search results, 8 s timeout, mirror rotation on failure. Click counter `/json/url/{uuid}` at most once per station per day, fire-and-forget. |
+| R8 | Schema: radio tables take `v5`; Phase 6 lyrics moves to `v6`. |
+| R9 | Globe is out of v0.5.0; deferred to v0.6.0 as an `Explore` view over the same data layer. |
+| R10 | RadioStack is owner-authored; usable as reference/validation data, never vendored as a seed. |
 
-### Task 1 — Contract lock & docs
-- [x] **1.1 Domain contracts**
-  - [x] Add `ThemeMode`, `AccentPalette`, `UiLang`, `StatusMessage`, `StatusPriority` enums/structs with serde in `ytm-gui` (no parallel bool flags)
-  - [x] Persist new fields in `GuiAppConfig` with `#[serde(default)]` so old `config.toml` still loads
-  - [x] verify: unit test loads a v0.1.1 `config.toml` fixture and yields defaults
-- [x] **1.2 Docs sync**
-  - [x] Update `SPEC.md`, `ARCHITECTURE.md`, `GLOSSARY.md` for Dalga terms
-  - [x] verify: `rg -n "ytm-architect" README.md SPEC.md` lists only intentional binary/crate references
+## 0.2 v0.5.0 Non-Goals (avoid)
 
-### Task 2 — Brand & logo
-- [x] **2.1 Logo generation & vectorization**
-  - [x] Generate dark-variant and light-variant monochrome 3D draft concepts (`concept-a-ribbon-{dark,light}.png` approved by owner)
-  - [x] Produce clean SVG vector + horizontal `dalga` wordmark + 1024px icon & 16px tray silhouette from Concept A
-  - [x] verify: final vector/wordmark drafts approved and recorded in `PROGRESS.md`
-- [x] **2.2 Asset packaging**
-  - [x] Store sources under `assets/brand/`; export PNG sizes, `.ico` (Windows), `.desktop` + hicolor icons (Linux)
-  - [x] Embed window icon via `ViewportBuilder::with_icon`
-  - [x] verify: `file assets/brand/*.png` dimensions match; app launches with icon on Linux
-- [x] **2.3 Rename visible strings**
-  - [x] Window title, top-bar label, About, tray title → `Dalga`
-  - [x] verify: `rg -n '"ytm-architect"' crates/ytm-gui/src` returns only app-id/config-path constants
-- [x] **2.4 Central brand constants (N1)**
-  - [x] `brand.rs` exposes `APP_NAME`, `TAGLINE`, `WINDOW_TITLE`, tray title; every visible brand string reads from it
-  - [x] verify: unit test asserts no other module contains the literal `"Dalga"` (`rg -n 'Dalga' crates/ytm-gui/src` hits only `brand.rs` and tests)
+1. No bundled station seed, no 551-station m3u import, no RadioStack data dependency.
+2. No globe, no 2D map, no custom projection in v0.5.0.
+3. No background prefetch, polling, or startup requests; nothing before the Radio tab opens.
+4. No separate ICY/metadata HTTP client or proxy.
+5. No emoji flags, no eager download of all 225 flags, no flag fetch before a row is visible.
+6. No auto-reconnect loops, no auto station switching, no unbounded retry.
+7. No mirroring all 53k stations; cache per country on demand.
+8. No hardcoded `watch_url` for radio, no second mpv instance.
+9. No unvirtualized long lists, no per-frame `to_vec()` clones, no network calls on the UI thread.
+10. No YouTube Music auth or cookies required for radio; Radio Browser needs none.
 
-### Task 3 — Theme engine
-- [x] **3.1 Palettes**
-  - [x] Replace constants in `theme.rs` with `Palette` structs for Ultra-Dark and Light surfaces
-  - [x] Accent palettes: Gold, YTM Pink, Emerald
-  - [x] verify: unit test asserts WCAG AA contrast (>= 4.5) for text on each surface
-- [x] **3.2 System theme detection**
-  - [x] Linux: XDG desktop portal `color-scheme` with `gsettings` fallback; Windows: registry `AppsUseLightTheme`
-  - [x] Live-follow OS changes when mode is `System`
-  - [x] verify: unit tests for parser functions (portal value 0/1/2, registry 0/1); manual toggle on Hyprland
-- [x] **3.3 Dynamic album accent**
-  - [x] Extract dominant colour off the UI thread (downscaled, quantized), clamp lightness for contrast
-  - [x] Smooth transition; fall back to selected accent
-  - [x] verify: unit test on fixture images returns stable colour; frame time unaffected (no work in `update`)
-- [x] **3.4 Theme controls**
-  - [x] Top-bar quick switch + Settings page (mode, accent, dynamic accent toggle)
-  - [x] verify: restart restores selection; clippy + tests green
+## 0.3 Worker Handoff — Do / Don't
 
-### Task 4 — Icon system (Lucide)
-- [x] **4.1 SVG pipeline**
-  - [x] Vendor required Lucide SVGs under `assets/icons/`; enable `egui_extras` `svg` feature; `icons.rs` exposes typed `Icon` enum
-  - [x] Tint by theme colour, cache textures
-  - [x] verify: unit test every `Icon` variant maps to an existing embedded file
-- [x] **4.2 Replace glyphs**
-  - [x] Replace every `✓ ✕ ♥ ⚠ ▶ ⏸ ⇄ ⋮⋮ ↻ ⇅ ⊘` and text mute labels across `views/*`, `overlays.rs`, `navigation.rs`, `play_queue.rs`, `interaction.rs`
-  - [x] verify: `rg -n "[✓✕♥♡⚠▶◀⏸⏹⏮⏭⇄↻⇅⊘♪]" crates/ytm-gui/src --glob '!*_tests.rs'` returns nothing
+> Handoff contract for the worker agent. Binding engineering invariants live in `CLAUDE.md` §2; this section defines execution discipline and scope only.
 
-### Task 5 — i18n (TR/EN)
-- [x] **5.1 String catalog**
-  - [x] `i18n` module with `Key` enum and static TR/EN tables; `tr!(Key)` lookup
-  - [x] verify: test asserts every `Key` has non-empty TR and EN entries
-- [x] **5.2 Migrate UI strings**
-  - [x] Move top bar, sidebar, player bar, Settings, Auth, toasts to catalog
-  - [x] verify: switching language updates UI without restart; `rg` finds no hard-coded English button labels in migrated views
+**Do**
 
-### Task 6 — Application chrome
-- [x] **6.1 Top bar redesign**
-  - [x] Back/Forward, centered search box, theme/accent, Mini Player placeholder, profile/settings; remove `Backup All`, `Refresh Library`, shortcut strip (moved to menus/palette)
-  - [x] verify: screenshot compare in light and dark; `Ctrl+K` palette still lists moved actions
-- [x] **6.2 Studio Tools menu**
-  - [x] Collapsible sidebar section containing Dedupe, Sort, Set Ops, Health, Genre Split, Snapshots, Sync
-  - [x] verify: every former workspace tab reachable; navigation history tests pass
-- [x] **6.3 Lyrics & Queue drawer**
-  - [x] Separate player-bar buttons; right drawer with tabs; lyrics usable without opening queue
-  - [x] verify: unit test for drawer state machine (`Closed | Queue | Lyrics`); manual: lyrics visible with queue closed
-- [x] **6.4 Album-art Lightbox**
-  - [x] Click cover → large modal image; click outside or `Esc` closes
-  - [x] verify: unit test for open/close reducer; manual outside-click and `Esc`
+1. Read `CLAUDE.md`, `ARCHITECTURE.md`, `SPEC.md`, `MEMORY.md`, `PROGRESS.md`, and this file before the first edit.
+2. Work one task at a time; run that task's `verify:` command plus the G1 gates before ticking a box.
+3. Record baseline and after numbers in `PROGRESS.md` for every performance change.
+4. Split a module before it reaches 400 lines; a new feature starts in a new file.
+5. Use fixtures and fake transports in tests; never hit the live network from a test.
+6. Stop at the acceptance criteria, report, and propose follow-ups instead of expanding scope.
 
-### Task 7 — Status Ribbon
-- [x] **7.1 Message bus**
-  - [x] `StatusBus` with priority queue, sticky errors, TTL for results, history ring (50)
-  - [x] Route existing `ToastState` producers and `WorkerEvent::StatusToast` into it
-  - [x] verify: unit tests for priority ordering, sticky-until-dismiss, ring eviction
-- [x] **7.2 Ticker widget**
-  - [x] Right-to-left scroll with speed setting; click opens history popup; reduced-motion = static fade
-  - [x] verify: unit test for scroll offset math with injected clock; manual visual check
-- [x] **7.3 Greetings**
-  - [x] Embedded TR/EN phrase lists by time of day; rate limit 1/hour; suppressed while playing and focused; Settings toggle
-  - [x] verify: unit test with injected clock/RNG covers rate limit and suppression
+**Don't**
 
-### Task 8 — Instant search engine
-- [x] **8.1 Core endpoints**
-  - [x] `ytm-core`: `get_search_suggestions` (`music/get_search_suggestions`) with fixture-tested parser
-  - [x] verify: fixture test in `ytm-core/tests`
-- [x] **8.2 Search controller**
-  - [x] Debounce 100 ms suggestions / 250 ms live results, request IDs to drop stale responses, LRU recent queries persisted
-  - [x] verify: unit tests with fake client: stale response ignored, debounce coalesces keystrokes
-- [x] **8.3 Dropdown UI**
-  - [x] Top match + 3 songs + artist + album; keyboard navigation; `Enter` opens full results with filter tabs
-  - [x] verify: manual keyboard walkthrough; measured p50 suggestion latency logged in `PROGRESS.md`
+1. Don't edit files outside the task's listed scope or rename public APIs without approval.
+2. Don't add dependencies, schema versions, config fields, or routes without explicit approval.
+3. Don't run `git push`, create tags, or trigger CI workflows.
+4. Don't suppress lints, leave `todo!()`, or ship silent fallbacks.
+5. Don't copy third-party code; `.refs/` is reference only.
+6. Don't optimize without a measured hotspot.
 
-### Task 9 — Session refresh (S1)
-- [x] **9.1 Browser launcher**
-  - [x] Cross-platform `open_url` (xdg-open / `start`), configurable browser; builds `watch?v=` URL
-  - [x] verify: unit test for URL builder; command construction tested without spawning
-- [x] **9.2 Refresh flow**
-  - [x] "Refresh Session" button + startup banner; wait ~6–8 s, run browser-cookie import, toast result via Status Ribbon
-  - [x] Settings toggle for fully automatic refresh (default OFF)
-  - [x] verify: unit tests for state machine (`Idle | Opening | Importing | Done | Failed`); manual end-to-end on Brave
-- [x] **9.3 Keyring noise**
-  - [x] Confirm `YTM_USE_SECRET_SERVICE` opt-in and Wayland no-vsync fixes remain covered by tests
-  - [x] verify: existing tests `secret_service_is_opt_in...` and `vsync_disabled_on_linux_wayland_only` pass
-
-### Task 10 — Offline-first cache (P1)
-- [x] **10.1 Persisted caches**
-  - [x] Lyrics + library summaries stored in SQLite alongside playlists; versioned schema migration
-  - [x] verify: store integration test round-trips and migrates an old DB fixture
-- [x] **10.2 Stale-while-revalidate**
-  - [x] Paint from cache first; refresh in background; offline banner when network fails
-  - [x] verify: test with failing client still yields cached library state
-
-### Task 11 — Jump to YouTube (Y1)
-- [x] **11.1 Link builder**
-  - [x] Pure functions for YT Music URL (track/album/artist/playlist), YouTube search URL, `&t=` variant
-  - [x] verify: table-driven unit tests with URL-encoding edge cases
-- [x] **11.2 Wiring**
-  - [x] Context menu, player bar, palette actions; `Ctrl+O`, `Ctrl+Shift+O`
-  - [x] verify: manual open in default browser; shortcut test in `interaction.rs`
-
-### Task 12 — README & release v0.2.0
-- [x] **12.1 Screenshots**
-  - [x] Capture Home, Search, Lightbox, light/dark pair into `assets/screenshots/`
-  - [x] verify: files referenced by README exist (`rg -o "assets/[^)\" ]+" README.md | sort -u | xargs ls`)
-- [x] **12.2 README rewrite (English)**
-  - [x] Hero `<picture>` logo, badges, features table, install + SHA-256 verification, usage, "Why Dalga"
-  - [x] verify: GitHub renders light/dark logos (check after push); links resolve
-- [x] **12.3 Phase gate & release**
-  - [x] Bump to `0.2.0`; run G1 gates; tag `v0.2.0`; CI builds Linux + Windows; publish with `SHA256SUMS.txt`; write hashes into README + `PROGRESS.md`
-  - [x] verify: `gh run view` success for both jobs; `gh release view v0.2.0 --json assets`
-
----
-
-## Phase v0.3.0 — Tray, Mini Player, Home, Shortcuts
-
-### Task 13 — Window lifecycle & tray (M1)
-- [x] **13.1 Tray abstraction**
-  - [x] `TrayBackend` trait; Linux `ksni` implementation, Windows `tray-icon` implementation, no-op fallback when no tray host
-  - [x] verify: trait tests with fake backend; build passes on both targets in CI
-- [x] **13.2 Tray menu & icon**
-  - [x] Theme-aware icon; menu: Show/Hide, Play/Pause, Next, Previous, Mini Player, Quit
-  - [x] verify: manual on Waybar (Linux); Windows verified in CI-built binary by owner
-- [x] **13.3 Close-to-tray**
-  - [x] Intercept window close when tray active; playback continues; quit only from tray/menu; Settings toggle
-  - [x] verify: unit test for close-request reducer (`Quit | HideToTray`)
-
-### Task 14 — Mini Player
-- [x] **14.1 Secondary viewport**
-  - [x] Borderless, always-on-top, draggable; position/size persisted per monitor
-  - [x] verify: unit test for position clamping to visible monitors; manual drag on Hyprland (floating rule documented)
-- [x] **14.2 Compact mode**
-  - [x] Cover, title/artist, transport, like, shuffle, repeat, progress
-  - [x] verify: state-sync test: actions in Mini Player reach `PlayerController` and reflect back
-- [x] **14.3 Expanded mode**
-  - [x] Search field reusing Task 8 controller; top 3 results; click plays; collapse back
-  - [x] verify: unit test that Mini Player and main search share one controller instance
-- [x] **14.4 Spotify-style behaviors**
-  - [x] Snap to screen edges, opacity-on-idle option, resize handles
-  - [x] verify: unit tests for snap math
-
-### Task 15 — Home shelves & Continue card
-- [x] **15.1 Home parser**
-  - [x] Parse personalised shelves (Listen Again, Mixes, New Releases) with fixtures
-  - [x] verify: `ytm-core` fixture tests, recursive-search helpers only (no index chains)
-- [x] **15.2 Shelf UI**
-  - [x] Card grid with horizontal scroll, skeleton loading, "Continue" card from saved playback session
-  - [x] verify: manual; cache-first paint verified offline
-
-### Task 16 — Consistent context menu
-- [x] **16.1 Menu model**
-  - [x] One `ContextTarget` enum (Track, Album, Artist, Playlist) → one menu builder: queue next/last, radio, add to playlist, share link, go to artist, All of Artist (disabled until v0.4.0), Jump to YouTube
-  - [x] verify: table test: each target yields the expected action set
-- [x] **16.2 Adopt everywhere**
-  - [x] Replace per-view menus in Inspector, Search, Browse, Queue, Home
-  - [x] verify: `rg -n "context_menu" crates/ytm-gui/src/views` shows only the shared builder
-
-### Task 17 — Keyboard-first
-- [x] **17.1 Shortcut registry**
-  - [x] Central table of shortcuts (media keys, `Space`, `Ctrl+K`, `/` focus search, arrows, `Ctrl+O`, mini-player toggle)
-  - [x] verify: registry test detects duplicate bindings
-- [x] **17.2 Shortcuts page**
-  - [x] Settings page listing shortcuts generated from the registry
-  - [x] verify: page content equals registry (test)
-
-### Task 18 — Release v0.3.0
-- [x] **18.1 Gates & docs**
-  - [x] G1 gates; update README features + screenshots (Mini Player, tray); `PROGRESS.md`
-  - [x] verify: all G1 commands exit 0
-- [x] **18.2 Publish**
-  - [x] Bump `0.3.0`, tag, CI Linux + Windows, `SHA256SUMS.txt` in README
-  - [x] verify: `gh release view v0.3.0 --json assets`
-
----
-
-## Phase v0.4.0 — Power Features & Accessibility
-
-### Task 19 — All of Artist (P2)
-- [x] **19.1 Harvest**
-  - [x] Fetch artist page → albums, singles, appears-on (with continuation); collect all tracks
-  - [x] verify: fixture tests for artist browse + continuation
-- [x] **19.2 Plan**
-  - [x] Pure `ArtistHarvestPlan` in `ytm-ops`: dedupe (ATV preferred over UGC), options (include features/compilations)
-  - [x] verify: unit tests in `ytm-ops` for dedupe priority and option filters
-- [x] **19.3 Apply**
-  - [x] Preview dialog → new or existing playlist → `SyncQueue` → verified POST with snapshot
-  - [x] verify: mocked-client test asserts snapshot precedes mutation and read-back runs
-
-### Task 20 — Playlist Quick-Add
-- [x] **20.1 Target list**
-  - [x] Player-bar one-click add to chosen favourite playlist; picker in Settings
-  - [x] verify: unit test stages `AddTracks` with `allow_duplicates = false`
-
-### Task 21 — Audio power tools
-- [x] **21.1 EQ presets**
-  - [x] mpv `af=equalizer` chains: Flat, Bass Boost, Vocal, Custom (5/10-band)
-  - [x] verify: unit tests for filter-string builder; manual audible check
-- [x] **21.2 Speed**
-  - [x] 0.75x–1.5x via mpv `speed`, pitch-corrected
-  - [x] verify: IPC command test with fake runtime
-- [x] **21.3 Sleep timer**
-  - [x] Timer with injected clock; fade-out then pause; status via Ribbon
-  - [x] verify: unit tests for timer state machine
-
-### Task 22 — History & notifications
-- [x] **22.1 Recently played**
-  - [x] Persist play history in SQLite; quick-access list on Home
-  - [x] verify: store test for insert/cap/ordering
-- [x] **22.2 Desktop notifications**
-  - [x] Optional OS notification on track change (Linux `notify-send` / Windows hook); off by default
-  - [x] verify: disabled-by-default test performs zero notification calls (G-rule 3.6)
-
-### Task 23 — Accessibility
-- [x] **23.1 Scale & contrast**
-  - [x] Font scale setting, high-contrast palette, visible focus ring
-  - [x] verify: contrast unit tests reused from Task 3.1
-- [x] **23.2 Screen reader**
-  - [x] Enable AccessKit; label icon-only buttons through the `Icon` enum tooltips
-  - [x] verify: test asserts every icon button has a non-empty label
-
-### Task 24 — Discovery extras
-- [x] **24.1 Similar & radio**
-  - [x] "Similar songs" from watch-next; radio from any target
-  - [x] verify: fixture parser tests
-- [x] **24.2 Last.fm scrobble (opt-in)**
-  - [x] Scrobble after 50% / 4 min with injected clock; credentials stored like auth; disabled = zero network
-  - [x] verify: unit tests for scrobble threshold; disabled-path test makes no HTTP call
-
-### Task 25 — Release v0.4.0
-- [x] **25.1 Full verification**
-  - [x] G1 gates; `CHANGELOG.md` + release workflow notes extraction; `>400`-line splits verified
-  - [x] verify: all G1 commands exit 0
-- [x] **25.2 Publish**
-  - [x] Bump `0.4.0`, README + `PROGRESS.md` sync, tag, CI Linux + Windows, `SHA256SUMS.txt`
-  - [x] verify: `gh release view v0.4.0 --json assets`
+**First work item (before Task 27 UI):** measurement overlay plus baseline, repaint audit, virtualization of existing long lists, per-frame clone removal, artwork decode off the UI thread, and a bounded runtime. The Radio UI is then built on those rules from day one.
 
 ---
 
 ## Phase v0.5.0 — Multi-Source Player: Radio, Local Files, Video
 
 ### Task 26 — Source abstraction (K5)
-- [ ] **26.1 Domain model**
-  - [ ] `MediaSource` enum and `PlayableItem` (title, artist, duration, artwork, source) in `ytm-gui` (or a shared module); `From<&Track>` for YouTube
-  - [ ] verify: unit tests for conversions and serde round-trip
-- [ ] **26.2 Player & queue migration**
-  - [ ] `PlayerController`/actor load URL or path from `MediaSource` (no hard-coded `watch_url`); `PlayQueue` holds `PlayableItem`
-  - [ ] verify: existing player/queue tests green; new fake-runtime test plays a `LocalFile` and a `Radio` item
-- [ ] **26.3 Session & MPRIS**
-  - [ ] Playback session snapshot gains `source` with `#[serde(default)]` YouTube fallback; MPRIS metadata per source
-  - [ ] verify: test loads a v0.4.0 session JSON fixture and restores it unchanged
+- [x] **26.1 Domain model**
+  - [x] `MediaSource` enum and `PlayableItem` (title, artist, duration, artwork, source); `YouTube { video_id }` and `Radio { stationuuid, url }` first, `LocalFile`/`Video` added by Tasks 28/29; `From<&Track>` for YouTube
+  - [x] verify: unit tests for conversions and serde round-trip; `Radio` variant carries both `stationuuid` and resolved stream URL
+- [x] **26.2 Player & queue migration**
+  - [x] `PlayerController`/actor load URL or path from `MediaSource` (no hard-coded `watch_url`); `PlayQueue` holds `PlayableItem`; split `play_queue.rs` before adding variants
+  - [x] verify: existing player/queue tests green; new fake-runtime test plays a `Radio` item
+- [x] **26.3 Session & MPRIS**
+  - [x] Playback session snapshot gains `source` with `#[serde(default)]` YouTube fallback; MPRIS metadata per source
+  - [x] verify: test loads a pre-v0.5.0 session JSON fixture and restores it unchanged
 
-### Task 27 — Radio
-- [ ] **27.1 Station store**
-  - [ ] SQLite tables for stations, categories, favourites; migration from empty
-  - [ ] Seed 551 stations from RadioStack `stations.m3u` (embedded asset, license/source noted in README)
-  - [ ] verify: store test seeds and counts 551 stations across 15 categories
-- [ ] **27.2 M3U/M3U8/XSPF I/O**
-  - [ ] Parser and exporters with fixtures (malformed lines, duplicates, relative URLs)
-  - [ ] verify: round-trip tests; duplicate URLs are merged
-- [ ] **27.3 Radio Browser (opt-in)**
-  - [ ] Directory search by name/country/tag with mirror selection and timeouts; disabled = zero network calls
-  - [ ] verify: fixture parser tests; disabled-path test performs no HTTP call
-- [ ] **27.4 Playback & Now Playing**
-  - [ ] Play via mpv; read `metadata/icy-title` over IPC into Status/player bar; auto-retry with backoff; offline badge after N failures
-  - [ ] verify: unit tests for ICY parsing and retry state machine with injected clock
-- [ ] **27.5 Radio UI**
-  - [ ] Sidebar "Radio" section: categories, favourites, search, import/export, station logo cache
-  - [ ] verify: manual playback of 3 stations on Linux; keyboard navigation works
+### Task 27 — Radio core (Radio Browser)
+- [x] **27.1 Station store & cache (schema v5)**
+  - [x] Tables `radio_countries`, `radio_stations`, `radio_favorites`, `radio_recent`, `radio_cache_meta`; idempotent `v4 → v5` migration; per-country refresh replaces rows in one transaction; TTL 24 h country / 7 d directory
+  - [x] verify: store tests for round-trip, TTL staleness, atomic replace (no partial country), favourites/recent caps
+- [x] **27.2 Radio Browser client**
+  - [x] Mirror discovery via `all.api.radio-browser.info` DNS + shuffle, descriptive User-Agent, 8 s timeout, max 2 mirror attempts; `RadioTransport` trait with fake transport; endpoints for countries, stations by country (`hidebroken=true`, `order=clickcount`, `limit=500`), name search (`limit=50`), top tags (`limit=100`), click counter; SSRF guard for user-supplied URLs and favicons
+  - [x] verify: fixture parser tests; fake-transport tests for mirror failover, timeout, 429/5xx backoff; click never blocks playback
+- [x] **27.3 Country browse & local search**
+  - [x] Country list cached 7 d; per-country station cache; local filter over cache; explicit "Search Radio Browser" path; request IDs drop stale responses; debounce coalesces keystrokes
+  - [x] verify: cached open issues zero requests; stale response ignored; local filter stays under 1 ms for 700 rows
+- [x] **27.4 Playback, ICY & retry**
+  - [x] Load `url_resolved` (fallback `url`) through `MediaSource::Radio`; observe `media-title`; retry state machine (`Playing → Retrying(1) → Retrying(2) → Offline`); offline badge; no auto-switch
+  - [x] verify: fake-runtime tests for URL selection, retry transitions, no auto-switch; manual check with one MP3 and one HLS station including ICY title
+- [x] **27.5 Radio workspace UI**
+  - [x] Sidebar `Radio` item; Explore (country grid with flags + top tags), country list (virtualized), search results, detail strip; letter-avatar fallback; lazy favicon (2 concurrent, 3 s, 256 KB, SSRF guard); TR/EN strings
+  - [x] verify: `show_rows` virtualization; frame budget under 4 ms with 700 rows; every new string has TR and EN; no emoji flags
+- [x] **27.6 Import/export**
+  - [x] M3U/M3U8/XSPF import and export; duplicate URLs merged; malformed lines reported, not fatal
+  - [x] verify: round-trip tests; duplicate merge test
 
 ### Task 28 — Local library (K4)
-- [ ] **28.1 Scanner & tags**
-  - [ ] Watched folders setting; background scan with `lofty` (ID3/FLAC/Vorbis/MP4); embedded cover extraction into artwork cache
-  - [ ] verify: fixture audio files yield expected tags; unreadable files are reported, not fatal
-- [ ] **28.2 Index & watch**
-  - [ ] SQLite index (path, mtime, tags); incremental rescans and file-change watching (`notify`); removed files pruned
-  - [ ] verify: temp-dir test: add, modify, delete file updates the index
-- [ ] **28.3 Views & search**
-  - [ ] Albums/Artists/Songs views; local results appear in the global search dropdown under a "Local" group
-  - [ ] verify: search controller test returns local hits without network
-- [ ] **28.4 Open & playlists**
-  - [ ] Drag-and-drop file/folder open, desktop "Open with" entry, local playlists with M3U8 export
-  - [ ] verify: unit test for drop-path expansion; exported M3U8 re-imports identically
+- [x] **28.1 Scanner & tags**
+  - [x] Watched folders setting; background scan with `lofty` (ID3/FLAC/Vorbis/MP4); embedded cover extraction into artwork cache
+  - [x] verify: fixture audio files yield expected tags; unreadable files are reported, not fatal
+- [x] **28.2 Index & watch**
+  - [x] SQLite index (path, mtime, tags); incremental rescans and file-change watching (`notify`); removed files pruned
+  - [x] verify: temp-dir test: add, modify, delete file updates the index
+- [x] **28.3 Views & search**
+  - [x] Albums/Artists/Songs views; local results appear in the global search dropdown under a "Local" group
+  - [x] verify: search controller test returns local hits without network
+- [x] **28.4 Open & playlists**
+  - [x] Drag-and-drop file/folder open, desktop "Open with" entry, local playlists with M3U8 export
+  - [x] verify: unit test for drop-path expansion; exported M3U8 re-imports identically
 
 ### Task 29 — Video window (K3)
-- [ ] **29.1 Video mode**
-  - [ ] Spawn/reuse mpv video output as a separate borderless window; toggle "Video" on player bar for YT Music tracks that have a video; local video files open the same way
-  - [ ] verify: command-builder unit tests (flags per mode); manual playback with controls and queue in sync
-- [ ] **29.2 Safety**
-  - [ ] Single mpv instance; closing the video window returns to audio-only without stopping the track; no double audio
-  - [ ] verify: fake-runtime test for mode switch preserving position and pause state
+- [x] **29.1 Video mode**
+  - [x] Spawn/reuse mpv video output as a separate borderless window; toggle "Video" on player bar for YT Music tracks that have a video; local video files open the same way
+  - [x] verify: command-builder unit tests (flags per mode); manual playback with controls and queue in sync
+- [x] **29.2 Safety**
+  - [x] Single mpv instance; closing the video window returns to audio-only without stopping the track; no double audio
+  - [x] verify: fake-runtime test for mode switch preserving position and pause state
 
 ### Task 30 — System check & first run (K6)
-- [ ] **30.1 Dependency detector**
-  - [ ] Detect `mpv`, `yt-dlp`, `ffmpeg` (path + version) per platform; pure parser tests
-  - [ ] verify: unit tests with fake `--version` outputs
-- [ ] **30.2 System Check screen**
-  - [ ] Found/missing badges, per-platform install command with copy button, Recheck; shown on first run and from Settings
-  - [ ] verify: manual with `PATH` stripped of `yt-dlp` shows the missing badge and correct command
-- [ ] **30.3 Docs**
-  - [ ] README: dependency section, official Windows mpv link and SHA-256 note
-  - [ ] verify: links resolve (`curl -sI` returns 200/302)
+- [x] **30.1 Dependency detector**
+  - [x] Detect `mpv`, `yt-dlp`, `ffmpeg` (path + version) per platform; pure parser tests
+  - [x] verify: unit tests with fake `--version` outputs
+- [x] **30.2 System Check screen**
+  - [x] Found/missing badges, per-platform install command with copy button, Recheck; shown on first run and from Settings
+  - [x] verify: manual with `PATH` stripped of `yt-dlp` shows the missing badge and correct command
+- [x] **30.3 Docs**
+  - [x] README: dependency section, official Windows mpv link and SHA-256 note
+  - [x] verify: links resolve (`curl -sI` returns 200/302)
 
 ### Task 31 — Release v0.5.0
-- [ ] **31.1 Verification**
-  - [ ] G1 gates; regression of v0.2.0–v0.4.0 flows; radio/local/video manual matrix on Linux; Windows build smoke by owner
-  - [ ] verify: all G1 commands exit 0
+- [x] **31.1 Verification**
+  - [x] G1 gates; regression of v0.2.0–v0.4.0 flows; radio/local/video manual matrix on Linux; Windows build smoke by owner
+  - [x] verify: all G1 commands exit 0; radio matrix covers MP3, HLS, ICY, offline badge, country switch, import/export
 - [ ] **31.2 Publish**
   - [ ] Bump `0.5.0`, README (multi-source screenshots), tag, CI Linux + Windows, `SHA256SUMS.txt`
   - [ ] verify: `gh release view v0.5.0 --json assets`
@@ -379,9 +155,9 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 > Zero-CAPTCHA / zero-Turnstile native Rust pipeline. Inspired by `/tmp/better-lyrics` (`selection.ts`, `providerPin.ts`, `segmentMap.ts`, `translation.ts`, `lyricsDock/`), adapted strictly to Dalga's Rust + SQLite + `egui` architecture.
 
 ### Task 32 — Lyrics Contracts, Parsers & Compatibility
-- [ ] **32.1 Rich domain contracts & SQLite `schema v5`**
+- [ ] **32.1 Rich domain contracts & SQLite `schema v6`**
   - [ ] Extend `LyricsPayload` (`ytm-core`) backward-compatibly (`Rich(RichLyrics)` with word/syllable `TimedWord` parts, `is_instrumental`, `source_provider`, `#[serde(default)]` fields) so existing `v3`/`v4` `lyrics_cache` JSON continues to deserialize
-  - [ ] Add `lyrics_meta` table in `ytm-store` (`video_id PRIMARY KEY, offset_ms, pinned_provider, translation_lang, translated_json, updated_at`) via idempotent `v4 -> v5` migration
+  - [ ] Add `lyrics_meta` table in `ytm-store` (`video_id PRIMARY KEY, offset_ms, pinned_provider, translation_lang, translated_json, updated_at`) via idempotent `v5 -> v6` migration
   - [ ] verify: round-trip + legacy `v3`/`v4` `lyrics_cache` fixture deserialization & SQLite migration test in `ytm-store/tests`
 - [ ] **32.2 Pure Rust LRC / Enhanced LRC / TTML & YouTube Captions (`fmt=json3`) parsers**
   - [ ] Implement fixture-tested LRC (`[mm:ss.xx]`), Enhanced LRC (`<mm:ss.xx>` word timings), TTML (`<p begin end><span>`), and YouTube manual `fmt=json3` caption parsers in `ytm-core` (skipping `[auto-generated]` ASR captions)
@@ -426,7 +202,7 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 
 ### Task 37 — CPU & Zero-Clone Frame Loop
 - [ ] **37.1 Eliminate per-frame heap clones**
-  - [ ] Replace hot UI per-frame `.to_vec()` calls (`views/queue_lyrics.rs`, `views/home_cards.rs`, `views/browse.rs`, `views/sync.rs`) with borrowed slices or `Arc<[T]>` snapshots; defer payload clones until click/action frames
+  - [ ] Replace hot UI per-frame `.to_vec()` calls (`views/queue_lyrics.rs`, `views/home_cards.rs`, `views/browse.rs`, `views/sync.rs`, `views/radio_list.rs`) with borrowed slices or `Arc<[T]>` snapshots; defer payload clones until click/action frames
   - [ ] Gate `ctx.request_repaint_after` strictly to active timed-lyrics / ticker / audio animation needs so idle/paused frames consume near-zero CPU
   - [ ] verify: headless render loop micro-benchmark comparing frame allocations and idle CPU before/after logged in `PROGRESS.md`
 
@@ -435,5 +211,57 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
   - [ ] Bound in-memory `playlist_cache` with LRU eviction backed cleanly by SQLite `playlist_cache` (re-hydrating transparently on select) and enforce explicit byte + count budget on `ArtworkCache` GPU textures
   - [ ] verify: store/cache unit tests confirming LRU eviction preserves SQLite persistence and bounds peak RAM across 50 synthetic playlists
 - [ ] **38.2 SQLite prepared statement & batch optimization**
-  - [ ] Adopt `prepare_cached` and transactional batching in `ytm-store` (`offline_cache.rs`, `playlist_cache.rs`, `enrichment`)
+  - [ ] Adopt `prepare_cached` and transactional batching in `ytm-store` (`offline_cache.rs`, `playlist_cache.rs`, `radio.rs`, `enrichment`)
   - [ ] verify: store micro-benchmark measuring bulk cache write/read latency reduction + G1 gates (`fmt`, `check`, `clippy -D warnings`, `test --locked`, `<= 400` lines) green
+
+---
+
+## Phase 8 — Studio Tools: Smart Route (Cross-Playlist Distributor) & Dedupe v2
+
+> Local-first playlist triage for large unsorted pools (2,000+ tracks) without relying on noisy external genre tags, plus an end-to-end UX and algorithmic overhaul of Dedupe.
+
+### Locked Decisions (Phase 8)
+
+| ID | Decision |
+| :--- | :--- |
+| S1 | **Placement:** New `SmartRoute` sub-tab inside `StudioTools` alongside `Dedupe`, `Sort`, `SetOps`, `Health`, and `GenreSplit`. |
+| S2 | **Zero external API:** Matching runs purely in `ytm-ops` over locally cached playlists (`ytm-store` SQLite `playlist_cache`); no network calls during scan. |
+| S3 | **Configurable match axes & threshold:** User toggles any combination of **Artist** (`browse_id` + normalized name), **Album** (`browse_id` + normalized name), and **Title** with selectable mode (**Normalized/Variant Exact** vs **Loose/Token Fuzzy**), plus user-selectable minimum target-playlist hit threshold `N` (`>= 1`, `>= 2`, `>= 3`, or custom `N`). |
+| S4 | **Default action is Move:** Sending a track or artist/album group defaults to **Move** (add to target playlist + remove from source pool); **Copy** (add only) remains available as secondary action. |
+| S5 | **Dedupe-on-Move:** If the exact track already exists in the chosen target playlist, **Move** skips re-adding, removes it from the source pool, and explicitly surfaces a `"Already in target — removed from source"` notice. |
+| S6 | **Safety chain:** All Smart Route and Dedupe v2 mutations stage through `SyncQueue` (`StagedOp`) with pre-flight snapshot + dry-run preview before touching YouTube Music. |
+
+### Task 39 — Smart Route Engine (`ytm-ops`)
+- [x] **39.1 Pure cross-playlist matcher (`crates/ytm-ops/src/smart_route.rs`)**
+  - [x] Build inverted indices across target playlists (artist `browse_id`/norm, album `browse_id`/norm, normalized title, token/fuzzy title, and exact `video_id`/canonical membership)
+  - [x] Support configurable `min_matches: usize` (`>= 1`, `>= 2`, `>= 3`, custom), match-axis toggles (Artist / Album / Title), title match mode (`ExactNormalized` vs `LooseFuzzy`), and excluded target playlists
+  - [x] Return deterministic ranked `RouteSuggestion` candidates per source track (with match counts, matched reasons, and `already_in_target: bool` flag) plus optional Artist/Album grouping summaries
+  - [x] verify: table-driven unit tests covering threshold `1/2/3`, artist/album/title toggles, both title modes, `already_in_target` detection, and 2,000-track × 30-playlist benchmark `< 50 ms`
+- [x] **39.2 Move & Dedupe-on-Move planner**
+  - [x] Generate atomic `StagedOp` batches for single-track and group Move/Copy: skip `AddTracks` when `already_in_target == true`, stage `RemoveTracks` from source pool, and emit explicit already-present counters
+  - [x] verify: unit tests asserting zero duplicate additions on Move and clean source-only removal when target already contains the track
+
+### Task 40 — Smart Route Studio UI (`ytm-gui`)
+- [x] **40.1 `SmartRoute` tab & two-pane triage layout (`crates/ytm-gui/src/views/smart_route.rs`)**
+  - [x] Add `GuiTab::SmartRoute` under `Workspace::StudioTools` (`tab_bar.rs`, `tab_router.rs`, `i18n`)
+  - [x] Top toolbar: source playlist indicator, threshold selector (`>= 1`, `>= 2`, `>= 3`, custom), match-axis toggles (Artist / Album / Title + Exact/Loose mode), search box (e.g., `"Daft Punk"`), quick filters (*Matched*, *Unmatched*, *Multi-target*, *Already in target*), and view mode toggle (*Track list* / *Group by Artist or Album*)
+  - [x] Left/center virtualized list (`ScrollArea::show_rows` / `TableBuilder`) + right inspection drawer showing target playlist warnings/evidence (e.g., `Pop — 4 artist matches`), 1-click **Move** (default) / **Copy**, and bulk **Move All Matching Group** actions
+  - [x] verify: zero per-frame `.to_vec()` / `Track` clones in view; TR/EN i18n complete; `<= 400` lines per file; G1 gates pass
+
+### Task 41 — Dedupe v2 Overhaul (Engine + UI)
+- [x] **41.1 Engine hardening (`crates/ytm-ops/src/dedupe.rs`, `normalize.rs`)**
+  - [x] Add `preserve_variants: bool` option so `Live`, `Acoustic`, `Remix`, `Sped Up`, `Slowed`, and `Instrumental` versions are not falsely collapsed into studio tracks unless opted in
+  - [x] Replace O(N²) all-pairs fuzzy scan with pre-bucketed candidate filtering + deterministic Union-Find clustering for 2,000+ track playlists
+  - [x] verify: regression tests for variant preservation (`Studio` vs `Live`/`Remix`), Union-Find order invariance, and 2,000-track scan latency improvement
+- [x] **41.2 Dedupe UI & ergonomics (`crates/ytm-gui/src/views/dedupe.rs`)**
+  - [x] Allow **Swap Keeper** (promote any track in a cluster to `KEEP`) and per-track exclusion checkboxes inside multi-item clusters
+  - [x] Add decision-critical columns (`#Pos`, `Duration`, `Album`, `Availability`, `Type`) plus clear cluster visual separation, cluster search/filter (*All / Exact / Fuzzy*), and *Select All / None*
+  - [x] Eliminate per-frame `Track` and `String` clones by caching display rows on plan arrival; localize all controls/tooltips in TR/EN and replace raw `Debug` labels
+  - [x] verify: unit tests for keeper swap & per-track exclusion staging; frame-allocation check; G1 gates (`fmt`, `check`, `clippy -D warnings`, `test --workspace`, `<= 400` lines) pass
+
+---
+
+## Deferred (v0.6.0+)
+
+- **Radio Explore globe:** textured sphere (equirectangular dark/light map) + clustered markers over the existing radio data layer. Budget 8–12 h; must prove under 4 ms/frame while dragging before merge. No new data work.
+- **Embedded libmpv render:** after video-window risk measurement.

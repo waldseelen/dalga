@@ -309,7 +309,7 @@ fn render_track_row(
             &title_resp,
             ContextTarget::Track {
                 track: track.clone(),
-                queue_list: list.to_vec(),
+                queue_list: std::sync::Arc::from(list.to_vec()),
                 row_idx: idx,
             },
             ContextMenuEnv {

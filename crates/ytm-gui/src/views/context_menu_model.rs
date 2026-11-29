@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use ytm_core::{ArtistRef, BrowseCard, BrowseCardKind, MusicVideoType, Track, TrackAvailability};
 
 use crate::youtube_links::{
@@ -9,7 +11,10 @@ use crate::youtube_links::{
 pub enum ContextTarget {
     Track {
         track: Track,
-        queue_list: Vec<Track>,
+        /// Shared queue snapshot; `Arc` so per-row menus clone a refcount, not a
+        /// full `Vec<Track>` every frame (§2.4). Materialized to `Vec` only on
+        /// "Play now" click.
+        queue_list: Arc<[Track]>,
         row_idx: usize,
     },
     Album {
@@ -56,7 +61,7 @@ impl ContextTarget {
                     thumbnail_url: card.thumbnail_url.clone(),
                 };
                 Some(Self::Track {
-                    queue_list: vec![track.clone()],
+                    queue_list: Arc::from(vec![track.clone()]),
                     track,
                     row_idx: 0,
                 })
@@ -300,7 +305,7 @@ mod tests {
     fn context_targets_yield_expected_action_sets() {
         let track = sample_track();
         let t_target = ContextTarget::Track {
-            queue_list: vec![track.clone()],
+            queue_list: Arc::from(vec![track.clone()]),
             track,
             row_idx: 0,
         };

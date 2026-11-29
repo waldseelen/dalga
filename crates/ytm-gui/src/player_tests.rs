@@ -54,6 +54,7 @@ impl MpvRuntime for FakeMpvRuntime {
         _vol: f64,
         cookie_jar: Option<&Path>,
         quality: AudioQuality,
+        _video_mode: bool,
     ) -> Result<(), PlaybackErrorKind> {
         self.alive = true;
         self.ops
@@ -100,7 +101,9 @@ fn deferred_configure_applies_on_next_track_without_interrupting_playback() {
     tx.send(ActorCmd::Ipc(json!({ "marker": "while_deferred" })))
         .unwrap();
     tx.send(ActorCmd::Play {
-        video_id: "V2".into(),
+        source: crate::media_source::MediaSource::YouTube {
+            video_id: "V2".into(),
+        },
     })
     .unwrap();
     tx.send(ActorCmd::Shutdown).unwrap();
@@ -262,7 +265,9 @@ fn post_spawn_ipc_send_failure_sets_player_error_instead_of_loading() {
     let mut play_rt = FakeMpvRuntime::new_stopped_failing_sends(Arc::clone(&play_snap));
     let (tx, rx) = mpsc::channel();
     tx.send(ActorCmd::Play {
-        video_id: "V1".into(),
+        source: crate::media_source::MediaSource::YouTube {
+            video_id: "V1".into(),
+        },
     })
     .unwrap();
     tx.send(ActorCmd::Shutdown).unwrap();
@@ -314,4 +319,68 @@ fn post_spawn_ipc_send_failure_sets_player_error_instead_of_loading() {
         locked.last_error_kind,
         Some(PlaybackErrorKind::Other("mpv IPC write failed".into()))
     );
+}
+
+#[test]
+fn radio_source_loads_resolved_stream_url_not_watch_url() {
+    use crate::media_source::MediaSource;
+
+    let snapshot = Arc::new(Mutex::new(PlayerSnapshot::default()));
+    let mut runtime = FakeMpvRuntime::new_alive(Arc::clone(&snapshot), AudioQuality::AutoPremium);
+
+    let (tx, rx) = mpsc::channel();
+    tx.send(ActorCmd::Play {
+        source: MediaSource::Radio {
+            stationuuid: "uuid-42".into(),
+            url: "https://stream.example/station.mp3".into(),
+        },
+    })
+    .unwrap();
+    tx.send(ActorCmd::Shutdown).unwrap();
+    run_mpv_actor_with(rx, Arc::clone(&snapshot), None, &mut runtime);
+
+    assert_eq!(
+        runtime.ops,
+        vec![
+            RuntimeOp::Spawn(None, AudioQuality::AutoPremium),
+            RuntimeOp::Send(json!({ "command": ["set_property", "start", "none"] })),
+            RuntimeOp::Send(json!({ "command": ["set_property", "pause", false] })),
+            RuntimeOp::Send(json!({
+                "command": ["loadfile", "https://stream.example/station.mp3", "replace"]
+            })),
+            RuntimeOp::Shutdown,
+        ]
+    );
+}
+
+#[test]
+fn video_mode_switch_restarts_single_mpv_preserving_position_and_pause() {
+    let snapshot = Arc::new(Mutex::new(PlayerSnapshot {
+        state: PlayerState::Paused {
+            video_id: "V9".into(),
+        },
+        position_sec: 54.25,
+        ..PlayerSnapshot::default()
+    }));
+    let mut runtime = FakeMpvRuntime::new_alive(Arc::clone(&snapshot), AudioQuality::AutoPremium);
+
+    let (tx, rx) = mpsc::channel();
+    tx.send(ActorCmd::SetVideoMode(true)).unwrap();
+    tx.send(ActorCmd::SetVideoMode(false)).unwrap();
+    tx.send(ActorCmd::Shutdown).unwrap();
+    run_mpv_actor_with(rx, Arc::clone(&snapshot), None, &mut runtime);
+
+    assert!(!snapshot.lock().unwrap().video_mode);
+    let shutdowns = runtime
+        .ops
+        .iter()
+        .filter(|op| matches!(op, RuntimeOp::Shutdown))
+        .count();
+    assert_eq!(shutdowns, 3);
+    assert!(runtime.ops.contains(&RuntimeOp::Send(
+        json!({ "command": ["set_property", "start", "54.250"] })
+    )));
+    assert!(runtime.ops.contains(&RuntimeOp::Send(
+        json!({ "command": ["set_property", "pause", true] })
+    )));
 }

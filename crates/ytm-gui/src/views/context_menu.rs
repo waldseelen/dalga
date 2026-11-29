@@ -59,7 +59,7 @@ pub fn attach_context_menu(
                             .clicked()
                     {
                         actions.push(PlayAction::PlayFromList {
-                            tracks: queue_list.clone(),
+                            tracks: queue_list.to_vec(),
                             start_idx: *row_idx,
                         });
                         ui.close_menu();

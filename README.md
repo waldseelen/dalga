@@ -105,7 +105,17 @@ Get-FileHash .\dalga\ytm-architect-v0.4.2-windows-x86_64\ytm-gui.exe -Algorithm 
 .\dalga\ytm-architect-v0.4.2-windows-x86_64\ytm-gui.exe
 ```
 
-> **Audio Playback Prerequisites:** Install [`mpv`](https://mpv.io/) and [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on `PATH` for audio streaming in `ytm-gui`. Library inspection, offline browsing, search, dedupe, sorting, set algebra, exports, and verified sync work standalone without external binaries.
+### Runtime Dependencies (Not Bundled)
+
+Dalga never bundles third-party binaries. On first launch (and anytime from **Settings -> System Check**), Dalga probes `PATH` for the following tools and displays per-platform install commands:
+
+| Tool | Role | Official Download / Install |
+| :--- | :--- | :--- |
+| **`mpv`** *(required for playback)* | Headless audio engine & borderless video window (YouTube Music, Radio, Local Audio/Video) | Linux: `sudo pacman -S mpv` / `sudo apt install mpv` · Windows: official [`mpv` installation guide](https://mpv.io/installation/) or `winget install mpv.net` |
+| **`yt-dlp`** *(required for YouTube)* | YouTube Music stream resolution & browser cookie import | Linux: `sudo pacman -S yt-dlp` · Windows: [`yt-dlp` releases](https://github.com/yt-dlp/yt-dlp/releases) or `winget install yt-dlp.yt-dlp` |
+| **`ffmpeg`** *(optional)* | Extended media container & codec support | Linux: `sudo pacman -S ffmpeg` · Windows: [`ffmpeg` downloads](https://ffmpeg.org/download.html) or `winget install Gyan.FFmpeg` |
+
+> **Windows SHA-256 Verification Note:** When downloading Windows `mpv` or `yt-dlp` archives manually, verify the published SHA-256 checksum via PowerShell (`Get-FileHash <archive> -Algorithm SHA256`) before placing the binary on your `PATH`. Library inspection, offline browsing, local search, dedupe, sorting, set algebra, exports, and verified sync work standalone without external binaries.
 
 ---
 

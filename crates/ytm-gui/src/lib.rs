@@ -1,5 +1,6 @@
 pub mod app;
 pub mod app_events;
+pub mod app_events_media;
 pub mod app_frame;
 pub mod artwork;
 pub mod artwork_hires;
@@ -10,23 +11,31 @@ pub mod brand;
 pub mod browser_launch;
 pub mod command_palette;
 pub mod contracts;
+pub mod dep_check;
+pub mod dep_installer;
 pub mod draft_cache;
+pub mod flags;
 pub mod greetings;
 pub mod i18n;
 pub mod icons;
 pub mod interaction;
 pub mod lastfm;
 pub mod lightbox;
+pub mod local_state;
 pub mod media_controls;
+pub mod media_source;
 pub mod mini_player;
 pub mod navigation;
 pub mod notifications;
 pub mod overlays;
 pub mod play_queue;
+pub mod play_queue_types;
 pub mod playback_ops;
+pub mod playback_retry;
 pub mod player;
 pub mod player_ipc;
 pub mod playlist_meta_modal;
+pub mod radio_state;
 pub mod right_drawer;
 #[cfg(feature = "screenshot-harness")]
 pub mod screenshot_seed;
@@ -55,9 +64,11 @@ pub mod worker;
 pub mod worker_auth;
 pub mod worker_exec;
 pub mod worker_index;
+pub mod worker_local;
 pub mod worker_media;
 pub mod worker_msgs;
 pub mod worker_plans;
+pub mod worker_radio;
 pub mod youtube_links;
 
 use std::ffi::OsStr;
@@ -83,9 +94,20 @@ pub fn run() -> Result<()> {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id("dalga")
+        .with_visible(true)
         .with_inner_size([1280.0, 820.0])
         .with_min_inner_size([560.0, 480.0])
         .with_title(brand::WINDOW_TITLE);
+    // Screenshot/preview harness only: fixed viewport size so captures are deterministic.
+    #[cfg(feature = "screenshot-harness")]
+    if let Ok(size) = std::env::var("DALGA_PREVIEW_SIZE") {
+        if let Some((w, h)) = size
+            .split_once('x')
+            .and_then(|(w, h)| Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?)))
+        {
+            viewport = viewport.with_inner_size([w, h]);
+        }
+    }
     if let Some(icon) = brand::load_window_icon() {
         viewport = viewport.with_icon(Arc::new(icon));
     }
@@ -102,6 +124,10 @@ pub fn run() -> Result<()> {
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
             theme::apply_theme(&cc.egui_ctx, false, 1.0);
+            // Guarantee initial Win32 WS_VISIBLE / SW_SHOW presentation on Windows 11 + winit 0.30.
+            cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            cc.egui_ctx.request_repaint();
             #[cfg(feature = "screenshot-harness")]
             let app = {
                 let mut a = YtmGuiApp::new(cc);
@@ -109,7 +135,25 @@ pub fn run() -> Result<()> {
                 a
             };
             #[cfg(not(feature = "screenshot-harness"))]
-            let app = YtmGuiApp::new(cc);
+            let mut app = YtmGuiApp::new(cc);
+            #[cfg(not(feature = "screenshot-harness"))]
+            {
+                let cli_paths: Vec<std::path::PathBuf> = std::env::args_os()
+                    .skip(1)
+                    .map(std::path::PathBuf::from)
+                    .filter(|p| p.exists())
+                    .collect();
+                let expanded = ytm_store::expand_drop_paths(&cli_paths);
+                if !expanded.is_empty() {
+                    let items: Vec<crate::media_source::PlayableItem> = expanded
+                        .iter()
+                        .map(|p| crate::media_source::PlayableItem::from_local_path(p))
+                        .collect();
+                    if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
+                        crate::playback_ops::start_playing_item(&cur, &mut app);
+                    }
+                }
+            }
             Ok(Box::new(app))
         }),
     )

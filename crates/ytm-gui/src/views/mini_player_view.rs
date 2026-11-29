@@ -1,4 +1,5 @@
 use eframe::egui;
+use ytm_core::Track;
 
 use crate::app::YtmGuiApp;
 use crate::contracts::{MiniPlayerGeometry, MiniPlayerMode};
@@ -276,7 +277,9 @@ fn render_mini_contents(
     let has_current = current.is_some();
     ui.horizontal(|ui| {
         if let Some(track) = &current {
-            let liked = app.play_queue.is_liked(&track.video_id);
+            let liked = app
+                .play_queue
+                .is_liked(track.video_id().unwrap_or_default());
             let heart_col = if liked {
                 egui::Color32::from_rgb(235, 85, 115)
             } else {
@@ -287,7 +290,9 @@ fn render_mini_contents(
                 .on_hover_text(tr(lang, Key::PlayerLike))
                 .clicked()
             {
-                bar_out.actions.push(PlayAction::ToggleLike(track.clone()));
+                bar_out
+                    .actions
+                    .push(PlayAction::ToggleLike(Track::from(track)));
             }
         }
         if ui

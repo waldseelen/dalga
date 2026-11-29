@@ -28,6 +28,10 @@ impl FromStr for KeeperStrategy {
     }
 }
 
+fn default_preserve_variants() -> bool {
+    true
+}
+
 /// Configuration parameters controlling exact and fuzzy playlist deduplication.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DedupeConfig {
@@ -36,6 +40,9 @@ pub struct DedupeConfig {
     pub ignore_duration: bool,
     pub keep: KeeperStrategy,
     pub exact_only: bool,
+    /// Keep musical variants (`Live`, `Remix`, `Acoustic`, `Sped Up`, `Instrumental`) separate.
+    #[serde(default = "default_preserve_variants")]
+    pub preserve_variants: bool,
 }
 
 impl Default for DedupeConfig {
@@ -46,6 +53,7 @@ impl Default for DedupeConfig {
             ignore_duration: false,
             keep: KeeperStrategy::Quality,
             exact_only: false,
+            preserve_variants: true,
         }
     }
 }

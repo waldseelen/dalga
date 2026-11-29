@@ -3,6 +3,8 @@ use std::time::Duration;
 use eframe::egui;
 use ytm_core::{PlaylistSummary, Track};
 
+use crate::media_source::PlayableItem;
+
 use crate::audio_fx::AudioEffects;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::Icon;
@@ -14,7 +16,7 @@ use crate::views::player_bar::PlayerBarOutcome;
 
 pub(super) struct RightControlsCtx<'a> {
     pub lang: ResolvedLang,
-    pub current: Option<&'a Track>,
+    pub current: Option<&'a PlayableItem>,
     pub queue: &'a PlayQueue,
     pub snap: &'a PlayerSnapshot,
     pub muted: bool,
@@ -104,6 +106,21 @@ pub(super) fn render_right_controls(
             out.volume_to = Some(target);
         }
     }
+    if current.is_some_and(|item| item.source.supports_video())
+        && ui
+            .add(
+                egui::Button::image(Icon::Monitor.image(14.0, ui.visuals().text_color()))
+                    .selected(snap.video_mode),
+            )
+            .on_hover_text(if snap.video_mode {
+                "Close video window (return to audio-only)"
+            } else {
+                "Open borderless video window (mpv)"
+            })
+            .clicked()
+    {
+        out.toggle_video_mode = true;
+    }
     if ui
         .add(
             egui::Button::image(Icon::Mic.image(14.0, ui.visuals().text_color()))
@@ -134,7 +151,11 @@ pub(super) fn render_right_controls(
             ))
             .clicked()
         {
-            out.stage_add = Some((fav_id.to_string(), fav_title.to_string(), track.clone()));
+            out.stage_add = Some((
+                fav_id.to_string(),
+                fav_title.to_string(),
+                Track::from(track),
+            ));
         }
     }
     let q_len = queue.tracks().len();
@@ -157,7 +178,7 @@ pub(super) fn render_right_controls(
                 .on_hover_text(tr(lang, Key::PlayerRadio))
                 .clicked()
             {
-                out.actions.push(PlayAction::StartRadio(track.clone()));
+                out.actions.push(PlayAction::StartRadio(Track::from(track)));
             }
             ui.menu_button("YT", |ui| render_yt_menu(ui, lang, track, snap, out));
         }
@@ -177,7 +198,7 @@ pub(super) fn render_right_controls(
             }
             if let Some(track) = current {
                 if ui.button(tr(lang, Key::PlayerRadio)).clicked() {
-                    out.actions.push(PlayAction::StartRadio(track.clone()));
+                    out.actions.push(PlayAction::StartRadio(Track::from(track)));
                     ui.close_menu();
                 }
                 if let Some(fav_id) = favourite_playlist_id
@@ -189,8 +210,11 @@ pub(super) fn render_right_controls(
                         .map(|p| p.title.as_str())
                         .unwrap_or("Favourite Playlist");
                     if ui.button(format!("+ {fav_title}")).clicked() {
-                        out.stage_add =
-                            Some((fav_id.to_string(), fav_title.to_string(), track.clone()));
+                        out.stage_add = Some((
+                            fav_id.to_string(),
+                            fav_title.to_string(),
+                            Track::from(track),
+                        ));
                         ui.close_menu();
                     }
                 }
@@ -211,15 +235,13 @@ pub(super) fn render_right_controls(
 fn render_yt_menu(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
-    track: &Track,
+    track: &PlayableItem,
     snap: &PlayerSnapshot,
     out: &mut PlayerBarOutcome,
 ) {
-    let base_url = crate::youtube_links::ytm_track_url(&track.video_id, None);
-    let at_url = crate::youtube_links::ytm_track_url(
-        &track.video_id,
-        Some(snap.position_sec.max(0.0) as u64),
-    );
+    let vid = track.video_id().unwrap_or_default();
+    let base_url = crate::youtube_links::ytm_track_url(vid, None);
+    let at_url = crate::youtube_links::ytm_track_url(vid, Some(snap.position_sec.max(0.0) as u64));
     let search_url = crate::youtube_links::youtube_search_url(&format!(
         "{} {}",
         track.primary_artist_name().unwrap_or(""),

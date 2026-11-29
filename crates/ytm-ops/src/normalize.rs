@@ -10,6 +10,7 @@ pub struct NormalizedTrack {
     pub artist_norm: String,
     pub title_norm: String,
     pub is_clean_title: bool,
+    pub variant_tag: Option<String>,
 }
 
 impl NormalizedTrack {
@@ -138,6 +139,74 @@ fn normalize_artist_raw(raw_artist: &str) -> String {
     normalize_text_core(&without_feat)
 }
 
+/// Normalizes arbitrary artist/album/title text into canonical lowercase NFKC tokens.
+#[must_use]
+pub fn normalize_plain_text(input: &str) -> String {
+    normalize_text_core(input)
+}
+
+/// Extracts a canonical musical variant tag (e.g. `live`, `acoustic`, `remix`, `sped_up`,
+/// `slowed`, `instrumental`) when the raw title explicitly marks a non-studio edition.
+#[must_use]
+pub fn extract_variant_tag(raw_title: &str) -> Option<String> {
+    let lower = raw_title.nfkc().collect::<String>().to_lowercase();
+    let checks: &[(&[&str], &str)] = &[
+        (&["sped up", "speed up", "nightcore"], "sped_up"),
+        (
+            &["slowed + reverb", "slowed and reverb", "slowed"],
+            "slowed",
+        ),
+        (&["instrumental", "karaoke"], "instrumental"),
+        (&["acapella", "a cappella"], "acapella"),
+        (&["acoustic", "unplugged"], "acoustic"),
+        (&["remix", "vip mix", "club mix", "extended mix"], "remix"),
+        (&["mashup"], "mashup"),
+        (&["live"], "live"),
+        (&["demo"], "demo"),
+        (&["cover"], "cover"),
+    ];
+
+    // Check inside brackets/parentheses or after a dash separator to avoid matching song words
+    // like "Live Forever" or "Cover Me".
+    let mut regions: Vec<String> = Vec::new();
+    let mut depth = 0usize;
+    let mut buf = String::new();
+    for ch in lower.chars() {
+        match ch {
+            '(' | '[' => {
+                if depth == 0 {
+                    buf.clear();
+                }
+                depth += 1;
+            }
+            ')' | ']' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 && !buf.trim().is_empty() {
+                    regions.push(buf.trim().to_string());
+                }
+            }
+            _ if depth > 0 => buf.push(ch),
+            _ => {}
+        }
+    }
+    if let Some((_, right)) = split_dash_pair(&lower) {
+        regions.push(right.to_string());
+    }
+
+    for region in &regions {
+        let padded = format!(" {} ", normalize_text_core(region));
+        for (needles, canonical) in checks {
+            if needles
+                .iter()
+                .any(|needle| padded.contains(&format!(" {needle} ")))
+            {
+                return Some((*canonical).to_string());
+            }
+        }
+    }
+    None
+}
+
 /// Normalizes a `Track` into canonical lowercase NFKC strings for matching.
 pub fn normalize_track(track: &Track) -> NormalizedTrack {
     let primary_artist = track.primary_artist_name().unwrap_or_default().trim();
@@ -159,10 +228,12 @@ pub fn normalize_track(track: &Track) -> NormalizedTrack {
         (primary_norm, raw_title)
     };
 
+    let variant_tag = extract_variant_tag(chosen_title);
     let (title_norm, is_clean_title) = strip_title_noise(chosen_title);
     NormalizedTrack {
         artist_norm: chosen_artist,
         title_norm,
         is_clean_title,
+        variant_tag,
     }
 }

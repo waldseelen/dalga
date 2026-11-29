@@ -1,10 +1,54 @@
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
-use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
-use ytm_core::Track;
-
+use crate::media_source::{MediaSource, PlayableItem};
 use crate::player::{PlayerSnapshot, PlayerState};
+use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
+
+/// Owned MPRIS2 / SMTC metadata resolved per [`MediaSource`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MprisMetadataOwned {
+    pub title: String,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub cover_url: Option<String>,
+    pub duration: Option<Duration>,
+}
+
+/// Build OS media metadata tailored to the active [`MediaSource`] and live ICY `media_title`.
+#[must_use]
+pub fn build_mpris_metadata(item: &PlayableItem, media_title: Option<&str>) -> MprisMetadataOwned {
+    match &item.source {
+        MediaSource::YouTube { .. } | MediaSource::LocalFile { .. } | MediaSource::Video { .. } => {
+            MprisMetadataOwned {
+                title: item.title.clone(),
+                artist: item.primary_artist_name().map(str::to_string),
+                album: item.album.as_ref().map(|a| a.name.clone()),
+                cover_url: item.artwork.clone(),
+                duration: item.duration_sec.map(|s| Duration::from_secs(u64::from(s))),
+            }
+        }
+        MediaSource::Radio { .. } => {
+            let icy = media_title.map(str::trim).filter(|s| !s.is_empty());
+            let (title, artist) = match icy {
+                Some(now_playing) => (now_playing.to_string(), Some(item.title.clone())),
+                None => (
+                    item.title.clone(),
+                    item.primary_artist_name()
+                        .map(str::to_string)
+                        .or_else(|| Some("Radio".to_string())),
+                ),
+            };
+            MprisMetadataOwned {
+                title,
+                artist,
+                album: Some("Radio".to_string()),
+                cover_url: item.artwork.clone(),
+                duration: None,
+            }
+        }
+    }
+}
 
 /// Normalized OS media key events forwarded from MPRIS2 (Linux) or SMTC (Windows).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +65,7 @@ pub enum MediaKeyEvent {
 pub struct OsMediaBridge {
     controls: Option<MediaControls>,
     rx: Receiver<MediaKeyEvent>,
-    last_video_id: Option<String>,
+    last_meta_key: Option<(String, Option<String>)>,
     last_playing: Option<bool>,
 }
 
@@ -90,7 +134,7 @@ impl OsMediaBridge {
         Self {
             controls,
             rx,
-            last_video_id: None,
+            last_meta_key: None,
             last_playing: None,
         }
     }
@@ -104,22 +148,31 @@ impl OsMediaBridge {
         out
     }
 
-    /// Synchronize current track metadata and playback state to MPRIS2 / SMTC when changed.
-    pub fn sync_state(&mut self, current: Option<&Track>, snap: &PlayerSnapshot) {
+    /// Synchronize current item metadata and playback state to MPRIS2 / SMTC when changed.
+    pub fn sync_state(&mut self, current: Option<&PlayableItem>, snap: &PlayerSnapshot) {
         let Some(controls) = self.controls.as_mut() else {
             return;
         };
 
-        let cur_vid = current.map(|t| t.video_id.as_str());
-        if self.last_video_id.as_deref() != cur_vid {
-            self.last_video_id = cur_vid.map(str::to_string);
-            if let Some(t) = current {
+        let next_key = current.map(|item| {
+            let icy = match &item.source {
+                MediaSource::Radio { .. } => snap.media_title.clone(),
+                MediaSource::YouTube { .. }
+                | MediaSource::LocalFile { .. }
+                | MediaSource::Video { .. } => None,
+            };
+            (item.source.stable_id(), icy)
+        });
+        if self.last_meta_key != next_key {
+            self.last_meta_key = next_key;
+            if let Some(item) = current {
+                let meta = build_mpris_metadata(item, snap.media_title.as_deref());
                 let _ = controls.set_metadata(MediaMetadata {
-                    title: Some(&t.title),
-                    artist: t.primary_artist_name(),
-                    album: t.album.as_ref().map(|a| a.name.as_str()),
-                    cover_url: t.thumbnail_url.as_deref(),
-                    duration: t.duration_sec.map(|s| Duration::from_secs(u64::from(s))),
+                    title: Some(&meta.title),
+                    artist: meta.artist.as_deref(),
+                    album: meta.album.as_deref(),
+                    cover_url: meta.cover_url.as_deref(),
+                    duration: meta.duration,
                 });
             }
         }
@@ -154,5 +207,53 @@ mod tests {
         let mut bridge = OsMediaBridge::new();
         bridge.sync_state(None, &PlayerSnapshot::default());
         assert!(bridge.poll_events().is_empty());
+    }
+
+    #[test]
+    fn mpris_metadata_formats_youtube_and_radio_with_icy() {
+        let yt = PlayableItem {
+            title: "Midnight City".to_string(),
+            artists: vec![ytm_core::ArtistRef {
+                name: "M83".to_string(),
+                browse_id: None,
+            }],
+            album: Some(ytm_core::AlbumRef {
+                name: "Hurry Up".to_string(),
+                browse_id: None,
+            }),
+            duration_sec: Some(243),
+            artwork: Some("https://img.example/m83.jpg".to_string()),
+            set_video_id: None,
+            source: MediaSource::YouTube {
+                video_id: "dX3k_QDnzHE".to_string(),
+            },
+        };
+        let yt_meta = build_mpris_metadata(&yt, Some("ignored icy"));
+        assert_eq!(yt_meta.title, "Midnight City");
+        assert_eq!(yt_meta.artist.as_deref(), Some("M83"));
+        assert_eq!(yt_meta.album.as_deref(), Some("Hurry Up"));
+        assert_eq!(yt_meta.duration, Some(Duration::from_secs(243)));
+
+        let radio = PlayableItem {
+            title: "TRT FM".to_string(),
+            artists: Vec::new(),
+            album: None,
+            duration_sec: None,
+            artwork: Some("https://radio.example/trt.png".to_string()),
+            set_video_id: None,
+            source: MediaSource::Radio {
+                stationuuid: "uuid-trt".to_string(),
+                url: "https://stream.example/trtfm.mp3".to_string(),
+            },
+        };
+        let radio_idle = build_mpris_metadata(&radio, None);
+        assert_eq!(radio_idle.title, "TRT FM");
+        assert_eq!(radio_idle.artist.as_deref(), Some("Radio"));
+        assert_eq!(radio_idle.duration, None);
+
+        let radio_icy = build_mpris_metadata(&radio, Some("Sezen Aksu - Gulumse"));
+        assert_eq!(radio_icy.title, "Sezen Aksu - Gulumse");
+        assert_eq!(radio_icy.artist.as_deref(), Some("TRT FM"));
+        assert_eq!(radio_icy.album.as_deref(), Some("Radio"));
     }
 }

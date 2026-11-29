@@ -202,7 +202,8 @@ pub fn render_inspect_rows(
                     focused_row,
                 );
             }
-            let queue_list: Vec<Track> = visible.iter().copied().cloned().collect();
+            let queue_list: std::sync::Arc<[Track]> =
+                std::sync::Arc::from(visible.iter().copied().cloned().collect::<Vec<_>>());
             let row_target = ContextTarget::Track {
                 track: t.clone(),
                 queue_list,
@@ -236,7 +237,8 @@ pub fn render_inspect_rows(
             } else {
                 ui.add(egui::Label::new("-").sense(egui::Sense::click()))
             };
-            let queue_list: Vec<Track> = visible.iter().copied().cloned().collect();
+            let queue_list: std::sync::Arc<[Track]> =
+                std::sync::Arc::from(visible.iter().copied().cloned().collect::<Vec<_>>());
             attach_row_menu(
                 &r,
                 ContextTarget::Track {
@@ -269,7 +271,8 @@ pub fn render_inspect_rows(
             } else {
                 ui.add(egui::Label::new("-").sense(egui::Sense::click()))
             };
-            let queue_list: Vec<Track> = visible.iter().copied().cloned().collect();
+            let queue_list: std::sync::Arc<[Track]> =
+                std::sync::Arc::from(visible.iter().copied().cloned().collect::<Vec<_>>());
             attach_row_menu(
                 &r,
                 ContextTarget::Track {

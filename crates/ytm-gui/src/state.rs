@@ -113,10 +113,13 @@ impl<T> AsyncState<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuiTab {
     Browse,
+    Radio,
+    LocalLibrary,
     Search,
     QueueLyrics,
     Inspector,
     Dedupe,
+    SmartRoute,
     Sort,
     SetOps,
     Health,
@@ -128,12 +131,15 @@ pub enum GuiTab {
 }
 
 impl GuiTab {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 16] = [
         Self::Browse,
+        Self::Radio,
+        Self::LocalLibrary,
         Self::Search,
         Self::QueueLyrics,
         Self::Inspector,
         Self::Dedupe,
+        Self::SmartRoute,
         Self::Sort,
         Self::SetOps,
         Self::Health,
@@ -148,10 +154,13 @@ impl GuiTab {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Browse => "Home & Explore",
+            Self::Radio => "Radio",
+            Self::LocalLibrary => "Local Files",
             Self::Search => "Search",
             Self::QueueLyrics => "Queue & Lyrics",
             Self::Inspector => "Inspector",
             Self::Dedupe => "Dedupe",
+            Self::SmartRoute => "Smart Route",
             Self::Sort => "Sort (LIS)",
             Self::SetOps => "Set Algebra",
             Self::Health => "Health",
@@ -258,6 +267,10 @@ fn default_ticker_speed() -> f32 {
     48.0
 }
 
+fn default_radio_country() -> String {
+    "TR".to_string()
+}
+
 /// Persisted TOML application settings loaded from `config.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -304,6 +317,12 @@ pub struct GuiAppConfig {
     pub mini_player_opacity_on_idle: bool,
     #[serde(default)]
     pub mini_player_layouts: HashMap<String, MiniPlayerGeometry>,
+    #[serde(default = "default_radio_country")]
+    pub radio_country: String,
+    #[serde(default)]
+    pub watched_folders: Vec<String>,
+    #[serde(default)]
+    pub system_check_done: bool,
 }
 
 impl Default for GuiAppConfig {
@@ -332,6 +351,9 @@ impl Default for GuiAppConfig {
             high_contrast: false,
             mini_player_opacity_on_idle: false,
             mini_player_layouts: HashMap::new(),
+            radio_country: default_radio_country(),
+            watched_folders: Vec::new(),
+            system_check_done: false,
         }
     }
 }

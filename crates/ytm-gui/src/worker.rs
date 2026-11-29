@@ -40,6 +40,9 @@ pub fn spawn_worker(ctx: egui::Context) -> (Sender<WorkerCmd>, Receiver<WorkerEv
 
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
+            .max_blocking_threads(8)
+            .thread_name("dalga-worker")
             .enable_all()
             .build()
             .expect("tokio runtime");
@@ -367,7 +370,10 @@ async fn handle_cmd(
             worker_jobs::spawn_execute_mutation(state, mutation, tx, ctx);
         }
         other => {
-            if let Some(rem) = worker_jobs::handle_background_job(state, other, tx, ctx).await {
+            if let Some(rem) = crate::worker_radio::handle_radio_cmd(state, other, tx, ctx)
+                && let Some(rem) = crate::worker_local::handle_local_cmd(state, rem, tx, ctx)
+                && let Some(rem) = worker_jobs::handle_background_job(state, rem, tx, ctx).await
+            {
                 handle_interactive_cmd(state, rem, tx, ctx);
             }
         }

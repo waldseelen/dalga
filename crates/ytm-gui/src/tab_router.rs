@@ -51,6 +51,12 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 app.active_tab = GuiTab::Auth;
             }
         }
+        GuiTab::Radio => {
+            views::radio::show(ui, app);
+        }
+        GuiTab::LocalLibrary => {
+            views::local_library::show(ui, app);
+        }
         GuiTab::Search => {
             let lang = app.lang();
             pending_actions = views::search::show(
@@ -133,17 +139,39 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             }
         }
         GuiTab::Dedupe => {
+            let lang = app.lang();
             let manifest = sel_id.and_then(|id| app.playlist_manifests.get(id));
             pending_actions = views::dedupe::show(
                 ui,
-                draft_active.as_deref(),
-                manifest,
-                sel_id,
-                &mut app.dedupe_form,
-                &mut app.dedupe_plan,
-                &mut app.sync_queue,
-                &mut app.toast,
-                &app.cmd_tx,
+                views::dedupe::DedupeViewCtx {
+                    lang,
+                    active_playlist: draft_active.as_deref(),
+                    manifest,
+                    selected_playlist_id: sel_id,
+                    form: &mut app.dedupe_form,
+                    plan_state: &mut app.dedupe_plan,
+                    ui_state: &mut app.dedupe_ui,
+                    sync_queue: &mut app.sync_queue,
+                    toast: &mut app.toast,
+                    cmd_tx: &app.cmd_tx,
+                },
+            );
+        }
+        GuiTab::SmartRoute => {
+            let lang = app.lang();
+            let manifest = sel_id.and_then(|id| app.playlist_manifests.get(id));
+            pending_actions = views::smart_route::show(
+                ui,
+                views::smart_route::SmartRouteViewCtx {
+                    lang,
+                    active_playlist: draft_active.as_deref(),
+                    manifest,
+                    playlist_cache: &app.playlist_cache,
+                    state: &mut app.smart_route_state,
+                    sync_queue: &mut app.sync_queue,
+                    toast: &mut app.toast,
+                    cmd_tx: &app.cmd_tx,
+                },
             );
         }
         GuiTab::Sort => {
@@ -247,7 +275,10 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         }
         GuiTab::Settings => {
             let lang = app.lang();
-            views::settings::show(ui, lang, &mut app.gui_config, &app.cmd_tx);
+            if views::settings::show(ui, lang, &mut app.gui_config, &app.cmd_tx) {
+                app.dep_statuses = crate::dep_check::detect_all_dependencies();
+                app.system_check_open = true;
+            }
             app.mutation_policy = app.gui_config.mutation_policy;
         }
     }

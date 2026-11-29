@@ -2,7 +2,7 @@ use eframe::egui;
 
 use crate::app::YtmGuiApp;
 use crate::contracts::{CloseAction, WindowCloseAction};
-use crate::playback_ops::start_playing_track;
+use crate::playback_ops::start_playing_item;
 use crate::player::PlayerState;
 use crate::tray::{TrayCommand, TraySnapshot};
 
@@ -64,12 +64,12 @@ pub(crate) fn process_tray_and_close(ctx: &egui::Context, app: &mut YtmGuiApp) {
             TrayCommand::PlayPause => app.player.toggle_pause(),
             TrayCommand::Next => {
                 if let Some(nxt) = app.play_queue.advance().cloned() {
-                    start_playing_track(&nxt, app);
+                    start_playing_item(&nxt, app);
                 }
             }
             TrayCommand::Previous => {
                 if let Some(prev) = app.play_queue.previous().cloned() {
-                    start_playing_track(&prev, app);
+                    start_playing_item(&prev, app);
                 }
             }
             TrayCommand::ToggleMiniPlayer => {

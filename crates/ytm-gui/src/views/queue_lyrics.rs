@@ -1,11 +1,11 @@
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
-use ytm_core::{LyricsPayload, PlaylistPrivacy};
+use ytm_core::{LyricsPayload, PlaylistPrivacy, Track};
 
 use crate::app::YtmGuiApp;
 use crate::icons::{Icon, icon_button, icon_text_button};
 use crate::navigation::ToastState;
-use crate::playback_ops::{PlayAction, start_playing_track};
+use crate::playback_ops::{PlayAction, start_playing_item};
 use crate::state::{AsyncState, WorkerCmd};
 use crate::sync_queue::StagedOp;
 use crate::views::async_banner;
@@ -59,7 +59,7 @@ pub(crate) fn show_queue_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<
         if let Some(cur) = app.play_queue.current_track().cloned()
             && icon_text_button(ui, Icon::Radio, "Start Radio", 14.0, true).clicked()
         {
-            actions.push(PlayAction::StartRadio(cur));
+            actions.push(PlayAction::StartRadio(Track::from(&cur)));
         }
         if !app.play_queue.tracks().is_empty()
             && ui
@@ -67,7 +67,7 @@ pub(crate) fn show_queue_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<
                 .on_hover_text("Stage current play queue as a new private playlist in Sync")
                 .clicked()
         {
-            let tracks = app.play_queue.tracks().to_vec();
+            let tracks: Vec<Track> = app.play_queue.tracks().iter().map(Track::from).collect();
             let title = format!("Queue Mix ({})", tracks.len());
             let eid = app.sync_queue.push(StagedOp::CreatePlaylist {
                 title: title.clone(),
@@ -110,7 +110,7 @@ pub(crate) fn show_queue_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<
     if let Some(idx) = jump_to
         && let Some(track) = app.play_queue.jump_to(idx).cloned()
     {
-        start_playing_track(&track, app);
+        start_playing_item(&track, app);
     }
     actions
 }
@@ -125,20 +125,20 @@ pub(crate) fn show_lyrics_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         {
             app.lyrics_payload = AsyncState::Loading("Loading lyrics...".to_string());
             let _ = app.cmd_tx.send(WorkerCmd::LoadLyricsPayload {
-                video_id: cur.video_id.clone(),
+                video_id: cur.video_id().unwrap_or_default().to_string(),
                 browse_id: lbid.clone(),
             });
         }
     });
     if let Some(lbid) = app.lyrics_browse_id.clone()
         && let Some(cur) = app.play_queue.current_track()
-        && app.lyrics_video_id.as_deref() != Some(cur.video_id.as_str())
+        && app.lyrics_video_id.as_deref() != cur.video_id()
         && !app.lyrics_payload.is_loading()
     {
-        app.lyrics_video_id = Some(cur.video_id.clone());
+        app.lyrics_video_id = cur.video_id().map(str::to_string);
         app.lyrics_payload = AsyncState::Loading("Loading lyrics...".to_string());
         let _ = app.cmd_tx.send(WorkerCmd::LoadLyricsPayload {
-            video_id: cur.video_id.clone(),
+            video_id: cur.video_id().unwrap_or_default().to_string(),
             browse_id: lbid,
         });
     }
@@ -220,6 +220,10 @@ fn render_queue_table(
     let cur_idx = app.play_queue.current_index();
     let len = app.play_queue.tracks().len();
     let tracks = app.play_queue.tracks().to_vec();
+    // Build the shared queue snapshot once per frame; per-row menus clone an
+    // `Arc` (refcount) instead of a full `Vec<Track>` every frame (§2.4).
+    let shared: std::sync::Arc<[Track]> =
+        std::sync::Arc::from(tracks.iter().map(Track::from).collect::<Vec<_>>());
     let table_h = ui.available_height().max(120.0);
 
     ui.allocate_ui(egui::vec2(ui.available_width(), table_h), |ui| {
@@ -284,8 +288,8 @@ fn render_queue_table(
                         attach_context_menu(
                             &resp,
                             ContextTarget::Track {
-                                track: t.clone(),
-                                queue_list: tracks.clone(),
+                                track: Track::from(t),
+                                queue_list: std::sync::Arc::clone(&shared),
                                 row_idx: idx,
                             },
                             ContextMenuEnv {

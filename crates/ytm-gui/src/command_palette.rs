@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
-use ytm_core::{Playlist, PlaylistSummary, Track};
+use ytm_core::{Playlist, PlaylistSummary};
+
+use crate::media_source::PlayableItem;
 use ytm_store::ExportFormat;
 
 use crate::state::{GuiTab, WorkerCmd};
@@ -33,7 +35,7 @@ pub fn show_command_palette(
     playlist_cache: &HashMap<String, Playlist>,
     export_fmt: ExportFormat,
     export_dir: &str,
-    current_track: Option<(&Track, u64)>,
+    current_track: Option<(&PlayableItem, u64)>,
     preferred_browser: Option<&str>,
     cmd_tx: &Sender<WorkerCmd>,
 ) {
@@ -81,12 +83,13 @@ pub fn show_command_palette(
             egui::ScrollArea::vertical()
                 .id_salt("cmd_palette_scroll")
                 .show(ui, |ui| {
-                    let commands: [(&str, GuiTab); 11] = [
+                    let commands: [(&str, GuiTab); 12] = [
                         ("Workspace: Home & Explore (Browse)", GuiTab::Browse),
                         ("Workspace: Catalog Search", GuiTab::Search),
                         ("Workspace: Queue & Lyrics", GuiTab::QueueLyrics),
                         ("Workspace: Library & Playlist Inspector", GuiTab::Inspector),
                         ("Studio Tool: Dedupe", GuiTab::Dedupe),
+                        ("Studio Tool: Smart Route (Cross-Playlist)", GuiTab::SmartRoute),
                         ("Studio Tool: Sort (LIS)", GuiTab::Sort),
                         ("Studio Tool: Set Algebra", GuiTab::SetOps),
                         ("Studio Tool: Health Scanner", GuiTab::Health),
@@ -150,7 +153,7 @@ pub fn show_command_palette(
                                 .selectable_label(false, "Action: Open in YouTube Music (Ctrl+O)")
                                 .clicked()
                         {
-                            let url = crate::youtube_links::ytm_track_url(&track.video_id, None);
+                            let url = crate::youtube_links::ytm_track_url(track.video_id().unwrap_or_default(), None);
                             let _ = crate::browser_launch::open_url_in_browser(
                                 &url,
                                 preferred_browser,
@@ -168,7 +171,7 @@ pub fn show_command_palette(
                                 .clicked()
                         {
                             let url = crate::youtube_links::ytm_track_url(
-                                &track.video_id,
+                                track.video_id().unwrap_or_default(),
                                 Some(pos_sec),
                             );
                             let _ = crate::browser_launch::open_url_in_browser(
@@ -199,7 +202,7 @@ pub fn show_command_palette(
                                 .selectable_label(false, "Action: Copy YouTube Music Link")
                                 .clicked()
                         {
-                            let url = crate::youtube_links::ytm_track_url(&track.video_id, None);
+                            let url = crate::youtube_links::ytm_track_url(track.video_id().unwrap_or_default(), None);
                             ctx.copy_text(url);
                             close_now = true;
                         }

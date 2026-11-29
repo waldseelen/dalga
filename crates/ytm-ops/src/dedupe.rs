@@ -158,6 +158,92 @@ fn build_cluster(
     (keeper_idx, cluster)
 }
 
+struct UnionFind {
+    parent: Vec<usize>,
+}
+
+impl UnionFind {
+    fn new(len: usize) -> Self {
+        Self {
+            parent: (0..len).collect(),
+        }
+    }
+
+    fn find(&mut self, mut x: usize) -> usize {
+        while self.parent[x] != x {
+            self.parent[x] = self.parent[self.parent[x]];
+            x = self.parent[x];
+        }
+        x
+    }
+
+    fn union(&mut self, a: usize, b: usize) {
+        let ra = self.find(a);
+        let rb = self.find(b);
+        if ra != rb {
+            if ra < rb {
+                self.parent[rb] = ra;
+            } else {
+                self.parent[ra] = rb;
+            }
+        }
+    }
+}
+
+fn prefix_chars(s: &str, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
+
+/// Builds pre-bucketed candidate pairs `(i, j)` (`i < j`) to avoid O(N^2) all-pairs fuzzy scans
+/// on 2,000+ track playlists while preserving high recall for Jaro-Winkler >= 0.70.
+fn build_fuzzy_candidate_pairs(normalized: &[NormalizedTrack]) -> Vec<(usize, usize)> {
+    let mut buckets: HashMap<String, Vec<usize>> = HashMap::new();
+    for (idx, norm) in normalized.iter().enumerate() {
+        if norm.title_norm.is_empty() {
+            continue;
+        }
+        buckets
+            .entry(format!("t:{}", norm.title_norm))
+            .or_default()
+            .push(idx);
+        let tp = prefix_chars(&norm.title_norm, 3);
+        if !tp.is_empty() {
+            buckets.entry(format!("tp:{tp}")).or_default().push(idx);
+        }
+        for tok in norm.title_norm.split_whitespace() {
+            if tok.chars().count() >= 3 {
+                buckets.entry(format!("tk:{tok}")).or_default().push(idx);
+            }
+        }
+        if !norm.artist_norm.is_empty() && norm.title_norm.chars().count() < 5 {
+            let ap = prefix_chars(&norm.artist_norm, 3);
+            if !ap.is_empty() {
+                buckets.entry(format!("ap:{ap}")).or_default().push(idx);
+            }
+        }
+    }
+
+    let mut pairs: HashSet<(usize, usize)> = HashSet::new();
+    for group in buckets.values() {
+        if group.len() < 2 || group.len() > 250 {
+            continue;
+        }
+        for a in 0..group.len() {
+            for b in (a + 1)..group.len() {
+                let (i, j) = if group[a] < group[b] {
+                    (group[a], group[b])
+                } else {
+                    (group[b], group[a])
+                };
+                pairs.insert((i, j));
+            }
+        }
+    }
+    let mut sorted: Vec<(usize, usize)> = pairs.into_iter().collect();
+    sorted.sort_unstable();
+    sorted
+}
+
 /// Computes a non-mutating deduplication plan (`Pass 1` exact `video_id`, `Pass 2` fuzzy metadata).
 pub fn plan_dedupe(playlist: &Playlist, config: &DedupeConfig) -> Result<DedupePlan, OpsError> {
     if config.fuzzy_threshold.is_nan() || !(0.0..=1.0).contains(&config.fuzzy_threshold) {
@@ -202,7 +288,7 @@ pub fn plan_dedupe(playlist: &Playlist, config: &DedupeConfig) -> Result<DedupeP
         }
     }
 
-    // Pass 2: fuzzy normalized title/artist matching across remaining tracks.
+    // Pass 2: pre-bucketed fuzzy normalized title/artist matching with Union-Find clustering.
     if !config.exact_only {
         let surviving: Vec<usize> = (0..tracks.len())
             .filter(|idx| !removed_or_grouped.contains(idx))
@@ -211,61 +297,79 @@ pub fn plan_dedupe(playlist: &Playlist, config: &DedupeConfig) -> Result<DedupeP
             .iter()
             .map(|&idx| normalize_track(&tracks[idx]))
             .collect();
-        let mut consumed = vec![false; surviving.len()];
 
-        for i in 0..surviving.len() {
-            if consumed[i] {
+        let candidate_pairs = build_fuzzy_candidate_pairs(&normalized);
+        let mut uf = UnionFind::new(surviving.len());
+        let mut matched_edges: Vec<(usize, usize, f64)> = Vec::new();
+
+        for (i, j) in candidate_pairs {
+            if config.preserve_variants && normalized[i].variant_tag != normalized[j].variant_tag {
                 continue;
             }
-            let anchor_idx = surviving[i];
-            let mut group = vec![anchor_idx];
-            let mut min_similarity = 1.0_f64;
+            let a_idx = surviving[i];
+            let b_idx = surviving[j];
+            if !within_duration_tolerance(
+                &tracks[a_idx],
+                &tracks[b_idx],
+                config.duration_tolerance_sec,
+                config.ignore_duration,
+            ) {
+                continue;
+            }
+            if let Some(sim) =
+                fuzzy_track_similarity(&normalized[i], &normalized[j], config.fuzzy_threshold)
+            {
+                uf.union(i, j);
+                matched_edges.push((i, j, sim));
+            }
+        }
 
-            for j in (i + 1)..surviving.len() {
-                if consumed[j] {
-                    continue;
-                }
-                let cand_idx = surviving[j];
-                if !within_duration_tolerance(
-                    &tracks[anchor_idx],
-                    &tracks[cand_idx],
-                    config.duration_tolerance_sec,
-                    config.ignore_duration,
-                ) {
-                    continue;
-                }
-                if let Some(sim) =
-                    fuzzy_track_similarity(&normalized[i], &normalized[j], config.fuzzy_threshold)
-                {
-                    consumed[j] = true;
-                    group.push(cand_idx);
-                    if sim < min_similarity {
-                        min_similarity = sim;
+        let mut comp_members: HashMap<usize, Vec<usize>> = HashMap::new();
+        for i in 0..surviving.len() {
+            let root = uf.find(i);
+            comp_members.entry(root).or_default().push(i);
+        }
+        let mut comp_min_sim: HashMap<usize, f64> = HashMap::new();
+        for (i, _, sim) in matched_edges {
+            let root = uf.find(i);
+            comp_min_sim
+                .entry(root)
+                .and_modify(|m| {
+                    if sim < *m {
+                        *m = sim;
                     }
+                })
+                .or_insert(sim);
+        }
+
+        let mut roots: Vec<usize> = comp_members
+            .iter()
+            .filter_map(|(&root, members)| (members.len() > 1).then_some(root))
+            .collect();
+        roots.sort_unstable();
+
+        for root in roots {
+            let local_members = &comp_members[&root];
+            let group: Vec<usize> = local_members.iter().map(|&m| surviving[m]).collect();
+            let min_similarity = comp_min_sim.get(&root).copied().unwrap_or(1.0);
+            let (keeper_idx, cluster) = build_cluster(
+                &group,
+                tracks,
+                config.keep,
+                format!(
+                    "fuzzy normalized match ({:.2} >= {:.2})",
+                    min_similarity, config.fuzzy_threshold
+                ),
+                min_similarity,
+                &mut skipped_without_set_id,
+            );
+            for &idx in &group {
+                if idx != keeper_idx {
+                    removed_or_grouped.insert(idx);
                 }
             }
-
-            if group.len() > 1 {
-                consumed[i] = true;
-                let (keeper_idx, cluster) = build_cluster(
-                    &group,
-                    tracks,
-                    config.keep,
-                    format!(
-                        "fuzzy normalized match ({:.2} >= {:.2})",
-                        min_similarity, config.fuzzy_threshold
-                    ),
-                    min_similarity,
-                    &mut skipped_without_set_id,
-                );
-                for &idx in &group {
-                    if idx != keeper_idx {
-                        removed_or_grouped.insert(idx);
-                    }
-                }
-                if let Some(c) = cluster {
-                    clusters.push(c);
-                }
+            if let Some(c) = cluster {
+                clusters.push(c);
             }
         }
     }

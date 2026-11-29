@@ -86,7 +86,7 @@ impl YtmGuiApp {
     }
 
     pub(crate) fn trigger_session_refresh(&mut self) {
-        let vid = self.play_queue.current_track().map(|t| t.video_id.as_str());
+        let vid = self.play_queue.current_track().and_then(|t| t.video_id());
         let url = build_watch_url(vid);
         self.session_refresh.begin();
         let browser = self.gui_config.preferred_external_browser.as_deref();
@@ -111,7 +111,7 @@ impl YtmGuiApp {
             return;
         };
         let at_sec = with_timestamp.then(|| self.player.snapshot().position_sec.max(0.0) as u64);
-        let url = crate::youtube_links::ytm_track_url(&track.video_id, at_sec);
+        let url = crate::youtube_links::ytm_track_url(track.video_id().unwrap_or_default(), at_sec);
         let browser = self.gui_config.preferred_external_browser.as_deref();
         if let Err(err) = open_url_in_browser(&url, browser) {
             let now = self.now_ms();
@@ -183,6 +183,7 @@ pub(crate) fn finish_frame(
             catalog_filter: app.catalog_filter,
             active_tab: &mut app.active_tab,
             recent_persisted: &mut app.gui_config.recent_searches,
+            local_tracks: &app.local_lib.tracks,
             cmd_tx: &app.cmd_tx,
         },
     );
@@ -254,6 +255,34 @@ pub(crate) fn finish_frame(
         &mut app.toast,
     );
     crate::lightbox::show_lightbox(ctx, &mut app.lightbox, &mut app.artwork, &palette, lang);
+    crate::views::system_check::show_modal(ctx, app);
+
+    // Drag-and-drop file/folder open (Task 28.4).
+    let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+        i.raw
+            .dropped_files
+            .iter()
+            .filter_map(|f| f.path.clone())
+            .collect()
+    });
+    if !dropped.is_empty() {
+        let expanded = ytm_store::expand_drop_paths(&dropped);
+        if !expanded.is_empty() {
+            let items: Vec<crate::media_source::PlayableItem> = expanded
+                .iter()
+                .map(|p| crate::media_source::PlayableItem::from_local_path(p))
+                .collect();
+            let count = items.len();
+            if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
+                crate::playback_ops::start_playing_item(&cur, app);
+                app.status_bus.push_info(
+                    true,
+                    format!("Opened {count} dropped media file(s)."),
+                    now_ms,
+                );
+            }
+        }
+    }
 
     app.drain_toast_to_bus();
     crate::window_lifecycle::process_tray_and_close(ctx, app);

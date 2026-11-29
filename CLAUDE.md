@@ -12,7 +12,7 @@ Binding engineering rules and operational invariants for **Dalga** (workspace `y
 4. `MEMORY.md` — durable InnerTube and Rust traps
 5. `PROGRESS.md` — sole owner of dates, release status, and gate verification outputs
 6. `README.md` — user setup, releases, and CLI quickstart
-7. `TASKS.md` — active product roadmap (`v0.2.0` → `v0.5.0`), locked product decisions, and verification gates per task
+7. `TASKS.md` — active product roadmap (`v0.5.0` → `v0.6.0`), locked product decisions, non-goals, and verification gates per task
 
 ---
 
@@ -51,7 +51,22 @@ Binding engineering rules and operational invariants for **Dalga** (workspace `y
 
 ---
 
-## 2. Document Hierarchy (One Fact, One Home)
+## 2. Performance & Sustainability Invariants
+
+1. **Measure before optimizing.** No performance change lands without a before/after number in `PROGRESS.md`. Baseline set: frame time p50/p99, allocations per frame, idle CPU/RSS, startup-to-first-paint, DB query p50/p99, thread count.
+2. **Remove work before making work faster.** Attack order: eliminate per-frame work → virtualize → cache → parallelize → micro-optimize.
+3. **Idle means zero work.** Never call `ctx.request_repaint()` unless something visible changed. `request_repaint_after` is only for active animation, ticker, timed lyrics, or playback progress; hidden/minimized windows throttle to `>= 1500 ms`.
+4. **The frame loop is allocation-bounded.** No `.to_vec()` or collection `clone()` in `update()` hot paths; borrow or share `Arc<[T]>` and defer payload clones to click/action frames. Long lists must use `ScrollArea::show_rows`.
+5. **Nothing blocking on the UI thread.** Image decode (`image::load_from_memory`, Lanczos resize), SQLite, filesystem, and network run on the worker or `spawn_blocking`. Views read state and emit `WorkerCmd`; they never perform I/O.
+6. **Bound everything.** Every queue, cache, channel, pool, and buffer has an explicit item and byte cap. Bounded Tokio runtime (`worker_threads`, `max_blocking_threads`); no thread-per-task, no unbounded `std::sync::mpsc`.
+7. **Single bridge, single client.** UI ↔ backend only through `WorkerCmd` / `WorkerEvent`. One `reqwest::Client` per service, one mpv instance, one SQLite connection policy. No ad-hoc runtimes or duplicate HTTP stacks.
+8. **Budgets are tests.** Performance budgets (700-row list `< 4 ms`/frame, idle `< 5` repaints/min, startup `< 300 ms`) live as generous CI checks or a `bench` binary so regressions fail loudly.
+9. **No speculative optimization.** No `unsafe`, SIMD, custom allocators, or new abstraction layers without a measured hotspot. Every new dependency needs a stated reason, license, and build-cost check.
+10. **Cache with TTL, fail loud.** Persisted caches carry a TTL and stale-while-revalidate; corrupt state surfaces through the Status Ribbon and is never silently reset.
+
+---
+
+## 3. Document Hierarchy (One Fact, One Home)
 
 | Document | Sole Ownership | Forbidden Content |
 | :--- | :--- | :--- |
@@ -62,4 +77,4 @@ Binding engineering rules and operational invariants for **Dalga** (workspace `y
 | `MEMORY.md` | Durable InnerTube & system traps | Dates, checkboxes, version pins |
 | `PROGRESS.md` | Sole owner of dates, releases, and gate outputs | Static rules or specs |
 | `README.md` | Setup, credential import, releases, CLI usage | Agent rules, gate logs |
-| `TASKS.md` | Active `v0.2.0–v0.5.0` roadmap, product decisions, task checklists | Gate logs, implementation prose |
+| `TASKS.md` | Active `v0.5.0–v0.6.0` roadmap, product decisions, non-goals, task checklists | Gate logs, implementation prose |

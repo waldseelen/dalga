@@ -51,6 +51,7 @@ impl ArtworkCache {
 
         std::thread::spawn(move || {
             let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                .max_blocking_threads(4)
                 .enable_all()
                 .build()
             else {
@@ -210,9 +211,9 @@ fn is_failure_cached(
 }
 
 fn resolve_artwork_cache_dir() -> Option<PathBuf> {
-    let base = ProjectDirs::from("io", "ytm-architect", "ytm-architect")
+    let base = ProjectDirs::from("io", "dalga", "dalga")
         .map(|dirs| dirs.cache_dir().to_path_buf())
-        .unwrap_or_else(|| std::env::temp_dir().join("ytm-architect-cache"));
+        .unwrap_or_else(|| std::env::temp_dir().join("dalga-cache"));
     let dir = base.join("artwork");
     fs::create_dir_all(&dir).ok()?;
     Some(dir)
@@ -308,15 +309,17 @@ async fn fetch_cached_or_remote(
         return None;
     }
     let bytes = resp.bytes().await.ok()?;
-    let decoded = decode_image_with_max_dim(&bytes, max_dim)?;
-    if let Some(dir) = cache_dir {
-        let u = url.to_string();
-        let raw = bytes.to_vec();
-        let _ = tokio::task::spawn_blocking(move || {
+    let raw = bytes.to_vec();
+    let u = url.to_string();
+    let decoded = tokio::task::spawn_blocking(move || {
+        let decoded = decode_image_with_max_dim(&raw, max_dim)?;
+        if let Some(dir) = cache_dir {
             write_disk_cache(&dir, &u, &raw, MAX_DISK_CACHE_BYTES);
-        })
-        .await;
-    }
+        }
+        Some(decoded)
+    })
+    .await
+    .ok()??;
     Some(decoded)
 }
 

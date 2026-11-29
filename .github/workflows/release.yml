@@ -86,7 +86,7 @@ jobs:
           Copy-Item target/release/ytm.exe, target/release/ytm-gui.exe $root/
           Copy-Item config/*.toml $root/config/
           Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE $root/
-          Compress-Archive -Path $root -DestinationPath "dist/$pkg.zip" -Force
+          Compress-Archive -Path "$root/*" -DestinationPath "dist/$pkg.zip" -Force
           $h1 = (Get-FileHash target/release/ytm.exe -Algorithm SHA256).Hash.ToLower()
           $h2 = (Get-FileHash target/release/ytm-gui.exe -Algorithm SHA256).Hash.ToLower()
           @("$h1  ytm.exe", "$h2  ytm-gui.exe") | Set-Content -Encoding utf8 "dist/$pkg.binaries.sha256"

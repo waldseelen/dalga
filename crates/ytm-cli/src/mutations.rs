@@ -60,6 +60,7 @@ where
         ignore_duration: args.ignore_duration,
         keep: args.keep.into(),
         exact_only: args.exact_only,
+        ..DedupeConfig::default()
     };
     let plan = plan_dedupe(&playlist, &cfg)?;
     writeln!(ctx.out, "{}", render_dedupe_plan(&plan, args.execute))?;

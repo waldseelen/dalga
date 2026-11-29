@@ -1,8 +1,10 @@
 use std::sync::mpsc::Sender;
+use std::time::Instant;
 
 use ytm_core::Track;
 
 use crate::app::YtmGuiApp;
+use crate::media_source::PlayableItem;
 use crate::navigation::ToastState;
 use crate::play_queue::PlayQueue;
 use crate::state::{AsyncState, GuiTab, MutationPolicy, WorkerCmd};
@@ -30,6 +32,7 @@ pub enum PlayAction {
         params: Option<String>,
     },
     SearchMyLibrary(String),
+    PlayLocalTrack(ytm_store::LocalTrack),
 }
 
 /// Dispatch playback, queue, like, radio, and browse intents onto `app`.
@@ -38,21 +41,23 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
         match action {
             PlayAction::PlayFromList { tracks, start_idx } => {
                 let seed = current_unix_secs();
-                if let Some(track) = app.play_queue.start_with(tracks, start_idx, seed).cloned() {
-                    start_playing_track(&track, app);
+                if let Some(item) = app.play_queue.start_with(tracks, start_idx, seed).cloned() {
+                    start_playing_item(&item, app);
                 }
             }
             PlayAction::PlayNext(track) => {
                 let title = track.title.clone();
-                if app.play_queue.play_next(track.clone()) {
-                    start_playing_track(&track, app);
+                let item = PlayableItem::from(&track);
+                if app.play_queue.play_next(track) {
+                    start_playing_item(&item, app);
                 }
                 app.toast = Some(ToastState::info(true, format!("Queued next: {title}")));
             }
             PlayAction::AppendQueue(track) => {
                 let title = track.title.clone();
-                if app.play_queue.append(track.clone()) {
-                    start_playing_track(&track, app);
+                let item = PlayableItem::from(&track);
+                if app.play_queue.append(track) {
+                    start_playing_item(&item, app);
                 }
                 app.toast = Some(ToastState::info(true, format!("Added to queue: {title}")));
             }
@@ -67,11 +72,14 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
                 );
             }
             PlayAction::StartRadio(track) => {
-                if app.play_queue.current_track().map(|t| t.video_id.as_str())
-                    != Some(&track.video_id)
+                if app
+                    .play_queue
+                    .current_track()
+                    .and_then(PlayableItem::video_id)
+                    != Some(track.video_id.as_str())
                 {
                     app.play_queue.start_with(vec![track.clone()], 0, 1);
-                    start_playing_track(&track, app);
+                    start_playing_item(&PlayableItem::from(&track), app);
                 }
                 let _ = app.cmd_tx.send(WorkerCmd::LoadWatchNext {
                     video_id: track.video_id,
@@ -104,6 +112,11 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
                 app.sidebar_filter = query;
                 app.active_tab = GuiTab::Inspector;
             }
+            PlayAction::PlayLocalTrack(lt) => {
+                let item = PlayableItem::from_local_track(&lt);
+                app.play_queue.start_with_items(vec![item.clone()], 0, 1);
+                start_playing_item(&item, app);
+            }
         }
     }
 }
@@ -115,44 +128,51 @@ fn open_browse_target(browse_id: String, params: Option<String>, app: &mut YtmGu
     let _ = app.cmd_tx.send(WorkerCmd::LoadBrowse { browse_id, params });
 }
 
-/// Start playback of `track`, reset lyrics state, persist playback session, and request watch-next metadata.
-pub fn start_playing_track(track: &Track, app: &mut YtmGuiApp) {
+/// Start playback of `item`, reset lyrics state, persist playback session, and request watch-next metadata.
+pub fn start_playing_item(item: &PlayableItem, app: &mut YtmGuiApp) {
     app.last_ended_counter = app.player.snapshot().ended_counter;
     app.last_prefetched_video_id = None;
     app.lyrics_browse_id = None;
     app.lyrics_state = AsyncState::Idle;
     app.lyrics_payload = AsyncState::Idle;
-    app.lyrics_video_id = Some(track.video_id.clone());
-    app.player.play_track(track);
+    app.lyrics_video_id = item.video_id().map(str::to_string);
+    app.player.play_item(item);
     let snap = app.play_queue.to_snapshot(app.player.snapshot().volume);
     if let Ok(json) = serde_json::to_string(&snap) {
         let _ = app.cmd_tx.send(WorkerCmd::SavePlaybackSession(json));
     }
-    // Record play history
-    let artists_json =
-        serde_json::to_string(&track.artists.iter().map(|a| &a.name).collect::<Vec<_>>())
-            .unwrap_or_default();
-    let _ = app.cmd_tx.send(WorkerCmd::RecordPlayHistory {
-        video_id: track.video_id.clone(),
-        title: track.title.clone(),
-        artists_json,
-        album: track.album.as_ref().map(|a| a.name.clone()),
-        duration_sec: track.duration_sec,
-    });
-    let _ = app.cmd_tx.send(WorkerCmd::LoadWatchNext {
-        video_id: track.video_id.clone(),
-        playlist_id: None,
-        seed_radio: false,
-    });
+    // Record play history + fetch watch-next only for YouTube items (radio has no video_id).
+    if let Some(vid) = item.video_id() {
+        let artists_json =
+            serde_json::to_string(&item.artists.iter().map(|a| &a.name).collect::<Vec<_>>())
+                .unwrap_or_default();
+        let _ = app.cmd_tx.send(WorkerCmd::RecordPlayHistory {
+            video_id: vid.to_string(),
+            title: item.title.clone(),
+            artists_json,
+            album: item.album.as_ref().map(|a| a.name.clone()),
+            duration_sec: item.duration_sec,
+        });
+        let _ = app.cmd_tx.send(WorkerCmd::LoadWatchNext {
+            video_id: vid.to_string(),
+            playlist_id: None,
+            seed_radio: false,
+        });
+    }
 }
 
-/// Auto-advance queue on `mpv` EOF and prefetch next track ~15 seconds before end.
+/// Auto-advance queue on `mpv` EOF, drive radio retry reloads (R6), and prefetch next track ~15s before end.
 pub fn poll_track_end_advance(app: &mut YtmGuiApp) {
     let snap = app.player.snapshot();
+    if let Some(at) = snap.retry_at
+        && Instant::now() >= at
+    {
+        app.player.reload();
+    }
     if snap.ended_counter > app.last_ended_counter {
         app.last_ended_counter = snap.ended_counter;
-        if let Some(next_track) = app.play_queue.advance().cloned() {
-            start_playing_track(&next_track, app);
+        if let Some(next_item) = app.play_queue.advance().cloned() {
+            start_playing_item(&next_item, app);
         } else {
             app.player.stop();
         }
@@ -161,10 +181,11 @@ pub fn poll_track_end_advance(app: &mut YtmGuiApp) {
     if snap.duration_sec > 20.0
         && (snap.duration_sec - snap.position_sec) <= 15.0
         && let Some(next) = app.play_queue.peek_next().cloned()
-        && app.last_prefetched_video_id.as_deref() != Some(next.video_id.as_str())
+        && let Some(vid) = next.video_id()
+        && app.last_prefetched_video_id.as_deref() != Some(vid)
     {
-        app.last_prefetched_video_id = Some(next.video_id.clone());
-        app.player.prefetch_next(&next.video_id);
+        app.last_prefetched_video_id = Some(vid.to_string());
+        app.player.prefetch_next(vid);
     }
 }
 
@@ -218,12 +239,12 @@ pub fn apply_player_bar_outcome(out: PlayerBarOutcome, app: &mut YtmGuiApp) {
     if out.previous
         && let Some(prev) = app.play_queue.previous().cloned()
     {
-        start_playing_track(&prev, app);
+        start_playing_item(&prev, app);
     }
     if out.next
         && let Some(nxt) = app.play_queue.advance().cloned()
     {
-        start_playing_track(&nxt, app);
+        start_playing_item(&nxt, app);
     }
     if out.toggle_queue_drawer {
         app.right_drawer.toggle_queue();
@@ -286,6 +307,10 @@ pub fn apply_player_bar_outcome(out: PlayerBarOutcome, app: &mut YtmGuiApp) {
     if out.apply_pending_configure {
         app.player.apply_pending_configure();
     }
+    if out.toggle_video_mode {
+        let next = !app.player.snapshot().video_mode;
+        app.player.set_video_mode(next);
+    }
     dispatch_play_actions(out.actions, app);
 }
 
@@ -300,12 +325,12 @@ pub fn poll_os_media_bridge(app: &mut YtmGuiApp) {
             }
             crate::media_controls::MediaKeyEvent::Next => {
                 if let Some(nxt) = app.play_queue.advance().cloned() {
-                    start_playing_track(&nxt, app);
+                    start_playing_item(&nxt, app);
                 }
             }
             crate::media_controls::MediaKeyEvent::Previous => {
                 if let Some(prev) = app.play_queue.previous().cloned() {
-                    start_playing_track(&prev, app);
+                    start_playing_item(&prev, app);
                 }
             }
             crate::media_controls::MediaKeyEvent::Stop => app.player.stop(),

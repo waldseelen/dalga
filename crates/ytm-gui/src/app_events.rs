@@ -113,8 +113,10 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
             };
         }
         WorkerEvent::DedupePlanned(res) => {
+            app.dedupe_ui.reset_for_new_plan();
             app.dedupe_plan = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
         }
+        WorkerEvent::SmartRoutePlanned(res) => app.smart_route_state.on_plan(res),
         WorkerEvent::SortPlanned(res) => {
             app.batch_progress = None;
             app.sort_plan = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
@@ -362,7 +364,7 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
             }
         },
         WorkerEvent::LyricsPayloadLoaded { video_id, result } => {
-            let cur_vid = app.play_queue.current_track().map(|t| t.video_id.as_str());
+            let cur_vid = app.play_queue.current_track().and_then(|t| t.video_id());
             if cur_vid == Some(video_id.as_str()) {
                 app.lyrics_video_id = Some(video_id);
                 app.lyrics_payload = result.map_or_else(AsyncState::Failed, AsyncState::Ready);
@@ -382,10 +384,17 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
             app.search_controller.load_recent(&cfg.recent_searches);
             app.tray_ctrl
                 .set_enabled(cfg.tray_enabled, app.egui_ctx.clone());
+            if !cfg.system_check_done {
+                app.system_check_open = true;
+            }
+            if !cfg.watched_folders.is_empty() {
+                let _ = app.cmd_tx.send(crate::state::WorkerCmd::LocalLoadIndex);
+            }
             app.gui_config = cfg;
         }
         WorkerEvent::SystemThemeChanged(dark) => {
             app.theme_state.os_dark = dark;
         }
+        other => crate::app_events_media::apply_media_event(app, other),
     }
 }

@@ -1,72 +1,33 @@
-use serde::{Deserialize, Serialize};
 use ytm_core::Track;
+
+pub use crate::play_queue_types::{PlayQueueSnapshot, RepeatMode};
+
+use crate::media_source::PlayableItem;
 
 const MAX_RECENTLY_PLAYED: usize = 50;
 
-/// Playback repeat mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum RepeatMode {
-    #[default]
-    Off,
-    All,
-    One,
-}
-
-impl RepeatMode {
-    #[must_use]
-    pub const fn cycle(self) -> Self {
-        match self {
-            Self::Off => Self::All,
-            Self::All => Self::One,
-            Self::One => Self::Off,
-        }
-    }
-
-    #[must_use]
-    pub const fn short_label(self) -> &'static str {
-        match self {
-            Self::Off => "Off",
-            Self::All => "All",
-            Self::One => "1",
-        }
-    }
-
-    #[must_use]
-    pub const fn icon_kind(self) -> crate::icons::Icon {
-        match self {
-            Self::Off | Self::All => crate::icons::Icon::Repeat,
-            Self::One => crate::icons::Icon::RepeatOne,
-        }
-    }
-}
-
-/// Serializable snapshot of `PlayQueue` and playback volume for persistence across restarts.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PlayQueueSnapshot {
-    pub tracks: Vec<Track>,
-    pub current_index: Option<usize>,
-    pub shuffle: bool,
-    pub repeat: RepeatMode,
-    #[serde(default)]
-    pub recently_played: Vec<Track>,
-    pub volume: f64,
-}
-
 /// Ordered audio playback queue with shuffle and repeat state.
+///
+/// Stores source-agnostic [`PlayableItem`]s (K5); the `Track`-typed API converts
+/// at the boundary via `From<&Track>` so existing callers stay unchanged.
 #[derive(Debug, Clone, Default)]
 pub struct PlayQueue {
-    tracks: Vec<Track>,
-    original: Vec<Track>,
+    tracks: Vec<PlayableItem>,
+    original: Vec<PlayableItem>,
     current_index: Option<usize>,
     shuffle: bool,
     repeat: RepeatMode,
     liked_video_ids: std::collections::HashSet<String>,
-    recently_played: Vec<Track>,
+    recently_played: Vec<PlayableItem>,
+}
+
+fn into_items(tracks: Vec<Track>) -> Vec<PlayableItem> {
+    tracks.iter().map(PlayableItem::from).collect()
 }
 
 impl PlayQueue {
     #[must_use]
-    pub fn tracks(&self) -> &[Track] {
+    pub fn tracks(&self) -> &[PlayableItem] {
         &self.tracks
     }
 
@@ -76,13 +37,13 @@ impl PlayQueue {
     }
 
     #[must_use]
-    pub fn current_track(&self) -> Option<&Track> {
+    pub fn current_track(&self) -> Option<&PlayableItem> {
         self.current_index.and_then(|idx| self.tracks.get(idx))
     }
 
     /// Peeks the next track that would play on EOF without mutating queue position.
     #[must_use]
-    pub fn peek_next(&self) -> Option<&Track> {
+    pub fn peek_next(&self) -> Option<&PlayableItem> {
         let cur = self.current_index?;
         match self.repeat {
             RepeatMode::One => self.tracks.get(cur),
@@ -104,7 +65,7 @@ impl PlayQueue {
     }
 
     #[must_use]
-    pub fn recently_played(&self) -> &[Track] {
+    pub fn recently_played(&self) -> &[PlayableItem] {
         &self.recently_played
     }
 
@@ -133,10 +94,11 @@ impl PlayQueue {
     }
 
     fn record_current_recent(&mut self) {
-        if let Some(track) = self.current_track().cloned() {
-            self.recently_played
-                .retain(|t| t.video_id != track.video_id);
-            self.recently_played.insert(0, track);
+        if let Some(item) = self.current_track().cloned()
+            && let Some(vid) = item.video_id()
+        {
+            self.recently_played.retain(|t| t.video_id() != Some(vid));
+            self.recently_played.insert(0, item);
             self.recently_played.truncate(MAX_RECENTLY_PLAYED);
         }
     }
@@ -170,8 +132,18 @@ impl PlayQueue {
         tracks: Vec<Track>,
         start_idx: usize,
         seed: u64,
-    ) -> Option<&Track> {
-        self.original = tracks;
+    ) -> Option<&PlayableItem> {
+        self.start_with_items(into_items(tracks), start_idx, seed)
+    }
+
+    /// Replace queue with source-agnostic `items`, starting playback at `start_idx`.
+    pub fn start_with_items(
+        &mut self,
+        items: Vec<PlayableItem>,
+        start_idx: usize,
+        seed: u64,
+    ) -> Option<&PlayableItem> {
+        self.original = items;
         if self.original.is_empty() {
             self.tracks.clear();
             self.current_index = None;
@@ -188,53 +160,64 @@ impl PlayQueue {
         self.current_track()
     }
 
-    /// Insert `track` immediately after active item (`after_current = true`) or append to end.
-    fn insert_track(&mut self, track: Track, after_current: bool) -> bool {
+    /// Insert `item` immediately after active item (`after_current = true`) or append to end.
+    fn insert_item(&mut self, item: PlayableItem, after_current: bool) -> bool {
         if self.tracks.is_empty() {
-            self.start_with(vec![track], 0, 1);
+            self.original = vec![item.clone()];
+            self.tracks = vec![item];
+            self.current_index = Some(0);
+            self.record_current_recent();
             return true;
         }
         if after_current {
             let idx = self
                 .current_index
                 .map_or(0, |i| (i + 1).min(self.tracks.len()));
-            self.tracks.insert(idx, track.clone());
+            self.tracks.insert(idx, item.clone());
         } else {
-            self.tracks.push(track.clone());
+            self.tracks.push(item.clone());
         }
-        self.original.push(track);
+        self.original.push(item);
         false
     }
 
     /// Insert `track` immediately after the currently playing item (or start if empty).
     pub fn play_next(&mut self, track: Track) -> bool {
-        self.insert_track(track, true)
+        self.insert_item(PlayableItem::from(&track), true)
     }
 
     /// Append `track` to the end of the queue. Returns `true` if queue was previously empty.
     pub fn append(&mut self, track: Track) -> bool {
-        self.insert_track(track, false)
+        self.insert_item(PlayableItem::from(&track), false)
     }
 
     /// Replace upcoming tracks (after `current_index`) with `radio_tracks`, preserving active item.
     pub fn replace_upcoming(&mut self, radio_tracks: Vec<Track>) {
+        let items = into_items(radio_tracks);
         let Some(cur_idx) = self.current_index else {
-            let _ = self.start_with(radio_tracks, 0, 1);
+            let _ = self.start_with(Vec::new(), 0, 1);
+            self.original = items.clone();
+            self.tracks = items;
+            self.current_index = (!self.tracks.is_empty()).then_some(0);
+            self.record_current_recent();
             return;
         };
         let cur_vid = self
             .tracks
             .get(cur_idx)
-            .map(|t| t.video_id.clone())
-            .unwrap_or_default();
+            .and_then(PlayableItem::video_id)
+            .map(str::to_string);
         self.tracks.truncate(cur_idx + 1);
-        self.tracks
-            .extend(radio_tracks.into_iter().filter(|t| t.video_id != cur_vid));
+        self.tracks.extend(
+            items
+                .into_iter()
+                .filter(|t| t.video_id() != cur_vid.as_deref()),
+        );
         self.original = self.tracks.clone();
     }
 
     /// Advance to the next track according to `repeat` mode.
-    pub fn advance(&mut self) -> Option<&Track> {
+    pub fn advance(&mut self) -> Option<&PlayableItem> {
         let cur = self.current_index?;
         if self.tracks.is_empty() {
             self.current_index = None;
@@ -252,7 +235,7 @@ impl PlayQueue {
     }
 
     /// Move to previous track (wrapping when `RepeatMode::All` is active).
-    pub fn previous(&mut self) -> Option<&Track> {
+    pub fn previous(&mut self) -> Option<&PlayableItem> {
         let cur = self.current_index?;
         if self.tracks.is_empty() {
             return None;
@@ -270,7 +253,7 @@ impl PlayQueue {
     }
 
     /// Jump directly to queue position `idx`.
-    pub fn jump_to(&mut self, idx: usize) -> Option<&Track> {
+    pub fn jump_to(&mut self, idx: usize) -> Option<&PlayableItem> {
         if idx < self.tracks.len() {
             self.current_index = Some(idx);
             self.record_current_recent();
@@ -322,7 +305,10 @@ impl PlayQueue {
     }
 
     pub fn toggle_shuffle(&mut self, seed: u64) {
-        let cur_video = self.current_track().map(|t| t.video_id.clone());
+        let cur_video = self
+            .current_track()
+            .and_then(PlayableItem::video_id)
+            .map(str::to_string);
         self.shuffle = !self.shuffle;
         if self.tracks.is_empty() {
             return;
@@ -334,14 +320,18 @@ impl PlayQueue {
         } else if !self.original.is_empty() {
             self.tracks = self.original.clone();
             self.current_index = cur_video
-                .and_then(|v| self.tracks.iter().position(|t| t.video_id == v))
+                .and_then(|v| {
+                    self.tracks
+                        .iter()
+                        .position(|t| t.video_id() == Some(v.as_str()))
+                })
                 .or(Some(0));
         }
     }
 
     fn apply_shuffle_keeping(&mut self, anchor_orig_idx: usize, seed: u64) {
         let anchor = self.original[anchor_orig_idx].clone();
-        let mut rest: Vec<Track> = self
+        let mut rest: Vec<PlayableItem> = self
             .original
             .iter()
             .enumerate()

@@ -96,6 +96,8 @@ pub struct YtmGuiApp {
     pub(crate) search_results: AsyncState<Vec<Track>>,
     pub(crate) dedupe_form: DedupeForm,
     pub(crate) dedupe_plan: AsyncState<DedupePlan>,
+    pub(crate) dedupe_ui: crate::views::dedupe_state::DedupeViewState,
+    pub(crate) smart_route_state: crate::views::smart_route_state::SmartRouteViewState,
     pub(crate) sort_form: SortForm,
     pub(crate) sort_plan: AsyncState<SortPlan>,
     pub(crate) set_form: SetOpsForm,
@@ -137,6 +139,11 @@ pub struct YtmGuiApp {
     pub(crate) browse_from_cache: bool,
     pub(crate) lyrics_browse_id: Option<String>,
     pub(crate) lyrics_state: AsyncState<Option<String>>,
+    pub(crate) radio: crate::radio_state::RadioState,
+    pub(crate) local_lib: crate::local_state::LocalLibraryState,
+    pub(crate) system_check_open: bool,
+    pub(crate) dep_statuses: Vec<crate::dep_check::DepStatus>,
+    pub(crate) dep_installing: Option<crate::dep_check::DepKind>,
     pub(crate) artwork: ArtworkCache,
     pub(crate) meta_modal: Option<PlaylistMetaModal>,
     pub(crate) artist_harvest_modal: Option<crate::views::artist_harvest::ArtistHarvestModal>,
@@ -328,6 +335,8 @@ impl eframe::App for YtmGuiApp {
             self.inspect_focused_row = None;
             self.inspect_sort = InspectSortState::default();
             self.dedupe_plan = AsyncState::Idle;
+            self.dedupe_ui.reset_for_new_plan();
+            self.smart_route_state.plan_state = AsyncState::Idle;
             self.sort_plan = AsyncState::Idle;
             self.health_report = AsyncState::Idle;
             self.genre_plan = AsyncState::Idle;

@@ -54,7 +54,7 @@ pub(crate) fn decode_image_with_max_dim(
 ) -> Option<(ColorImage, Option<Color32>)> {
     let img = image::load_from_memory(bytes).ok()?;
     let resized = if img.width() > max_dim || img.height() > max_dim {
-        img.resize(max_dim, max_dim, FilterType::Lanczos3)
+        img.resize(max_dim, max_dim, FilterType::Triangle)
     } else {
         img
     };

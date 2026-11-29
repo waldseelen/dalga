@@ -2,13 +2,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use serde_json::json;
-use ytm_core::Track;
 
 use crate::auth_store::AudioQuality;
+use crate::media_source::{MediaSource, PlayableItem};
+use crate::playback_retry::RetryState;
 pub use crate::player_ipc::PlaybackErrorKind;
 
 #[path = "player_actor.rs"]
@@ -33,6 +34,13 @@ pub enum PlayerState {
     Paused {
         video_id: String,
     },
+    /// Stream reload pending after a transient failure (radio retry budget, R6).
+    Retrying {
+        video_id: String,
+        attempt: u8,
+    },
+    /// Retries exhausted; station stays selected, never auto-switches (R6).
+    Offline,
     Error(String),
 }
 
@@ -41,7 +49,10 @@ impl PlayerState {
     pub const fn is_active(&self) -> bool {
         matches!(
             self,
-            Self::Loading { .. } | Self::Playing { .. } | Self::Paused { .. }
+            Self::Loading { .. }
+                | Self::Playing { .. }
+                | Self::Paused { .. }
+                | Self::Retrying { .. }
         )
     }
 
@@ -50,8 +61,9 @@ impl PlayerState {
         match self {
             Self::Loading { video_id, .. }
             | Self::Playing { video_id }
-            | Self::Paused { video_id } => Some(video_id),
-            Self::Stopped | Self::Error(_) => None,
+            | Self::Paused { video_id }
+            | Self::Retrying { video_id, .. } => Some(video_id),
+            Self::Stopped | Self::Offline | Self::Error(_) => None,
         }
     }
 }
@@ -69,6 +81,16 @@ pub struct PlayerSnapshot {
     pub last_error_kind: Option<PlaybackErrorKind>,
     pub pending_configure: Option<AudioQuality>,
     pub window_active: bool,
+    /// ICY / `media-title` now-playing string reported by mpv (radio metadata, R5).
+    pub media_title: Option<String>,
+    /// Active stream retry state machine (R6).
+    pub retry: RetryState,
+    /// Earliest instant the actor should reload after a transient failure.
+    pub retry_at: Option<Instant>,
+    /// Source currently loaded in the actor (drives reload without a hard-coded URL).
+    pub current_source: Option<MediaSource>,
+    /// Whether the single mpv instance is currently rendering a separate borderless video window (K3).
+    pub video_mode: bool,
 }
 
 impl Default for PlayerSnapshot {
@@ -84,6 +106,11 @@ impl Default for PlayerSnapshot {
             last_error_kind: None,
             pending_configure: None,
             window_active: true,
+            media_title: None,
+            retry: RetryState::default(),
+            retry_at: None,
+            current_source: None,
+            video_mode: false,
         }
     }
 }
@@ -93,6 +120,7 @@ impl PlayerSnapshot {
         self.position_sec = 0.0;
         self.codec_name = None;
         self.bitrate_kbps = None;
+        self.media_title = None;
     }
 }
 
@@ -117,21 +145,36 @@ impl PlayerController {
         self.snapshot.lock().expect("lock player snapshot").clone()
     }
 
-    /// Queue track playback asynchronously (never blocks the UI thread).
-    pub fn play_track(&self, track: &Track) {
-        let dur = f64::from(track.duration_sec.unwrap_or(0));
+    /// Queue item playback asynchronously (never blocks the UI thread).
+    ///
+    /// Loads the item's [`MediaSource`] directly — YouTube `video_id` or radio
+    /// stream `url` — with no hard-coded `watch_url`.
+    pub fn play_item(&self, item: &PlayableItem) {
+        let vid = item.video_id().unwrap_or_default().to_string();
+        let dur = f64::from(item.duration_sec.unwrap_or(0));
         if let Ok(mut snap) = self.snapshot.lock() {
             snap.state = PlayerState::Loading {
-                video_id: track.video_id.clone(),
-                title: track.title.clone(),
+                video_id: vid,
+                title: item.title.clone(),
             };
             snap.duration_sec = dur;
             snap.last_error_kind = None;
+            snap.retry.reset();
+            snap.retry_at = None;
+            snap.current_source = Some(item.source.clone());
             snap.reset_media();
         }
         let _ = self.cmd_tx.send(ActorCmd::Play {
-            video_id: track.video_id.clone(),
+            source: item.source.clone(),
         });
+    }
+
+    /// Re-issue the current source load (radio retry path, R6).
+    pub fn reload(&self) {
+        if let Ok(mut snap) = self.snapshot.lock() {
+            snap.retry_at = None;
+        }
+        let _ = self.cmd_tx.send(ActorCmd::Reload);
     }
 
     /// Pre-append the upcoming `video_id` into `mpv` for gapless transition.
@@ -203,6 +246,11 @@ impl PlayerController {
     /// Cancel sleep timer.
     pub fn cancel_sleep_timer(&self) {
         let _ = self.cmd_tx.send(ActorCmd::CancelSleepTimer);
+    }
+
+    /// Toggle separate borderless mpv video window on the single mpv instance (Task 29.1/29.2).
+    pub fn set_video_mode(&self, enabled: bool) {
+        let _ = self.cmd_tx.send(ActorCmd::SetVideoMode(enabled));
     }
 
     pub fn stop(&self) {

@@ -17,10 +17,10 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// Resolve OS-standard directories (`io.ytm-architect.ytm-architect`) via `ProjectDirs`.
+    /// Resolve OS-standard directories (`io.dalga.dalga`) via `ProjectDirs`.
     pub fn from_project_dirs() -> Result<Self, StoreError> {
-        let dirs = ProjectDirs::from("io", "ytm-architect", "ytm-architect")
-            .ok_or(StoreError::ProjectDirUnavailable)?;
+        let dirs =
+            ProjectDirs::from("io", "dalga", "dalga").ok_or(StoreError::ProjectDirUnavailable)?;
         Ok(Self {
             config_dir: dirs.config_dir().to_path_buf(),
             data_dir: dirs.data_local_dir().to_path_buf(),
@@ -70,6 +70,12 @@ impl AppPaths {
     #[must_use]
     pub fn snapshots_dir(&self) -> PathBuf {
         self.data_dir.join("snapshots")
+    }
+
+    /// Managed runtime tools directory (`<data_dir>/bin`) for in-app downloaded `mpv`/`yt-dlp`/`ffmpeg`.
+    #[must_use]
+    pub fn bin_dir(&self) -> PathBuf {
+        self.data_dir.join("bin")
     }
 
     /// Create `config_dir`, `data_dir`, and `snapshots_dir` if absent.

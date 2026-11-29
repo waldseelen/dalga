@@ -3,6 +3,49 @@
 All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 `.github/workflows/release.yml` extracts the matching `## [vX.Y.Z]` section directly into GitHub Release notes.
 
+## [v0.5.0] — 2026-11-29
+
+Dalga becomes a true **multi-source player**: YouTube Music is now one source among Radio, Local Files, and Video, all driven by a single source abstraction that flows through the player, queue, session restore, and MPRIS. This release also lands the **Smart Route** Studio tool, a **Dedupe v2** overhaul, and a measured performance pre-flight (off-thread artwork decode, bounded runtimes, per-frame clone removal).
+
+### Added
+
+- **Multi-Source Player Foundation (`media_source.rs`, `play_queue.rs`, `play_queue_types.rs`, `media_controls.rs`):**
+  - Introduced `MediaSource` (internally-tagged serde enum) and `PlayableItem { title, artist, duration_sec, artwork, source }` with `YouTube { video_id }`, `Radio { stationuuid, url }`, `LocalFile`, and `Video` variants; `From<&Track>` preserves full YouTube metadata (artists, album, `set_video_id`) losslessly.
+  - `PlayQueue` now stores `PlayableItem`; the `Track`-typed API converts at the boundary so ~20 view/action call sites stayed unchanged. The player loads a URL or path from the source (no hard-coded `watch_url`); `ActorCmd::Play { source }` and `Reload` re-issue the current source.
+  - Playback session snapshots gained a `source` field with `#[serde(default)]` YouTube fallback, so pre-v0.5.0 session JSON restores unchanged; MPRIS2/SMTC metadata is formatted per source, including live Radio ICY `media-title` updates.
+- **Radio Workspace — Radio Browser (`ytm-core/radio_*`, `ytm-store/radio*`, `ytm-gui/radio_state.rs`, `flags.rs`, `worker_radio.rs`, `views/radio*.rs`):**
+  - A standalone `Radio` sidebar workspace and tab (its own workspace, not a Studio tool). Radio Browser is the single source of truth; the SQLite cache (`schema v5`: `radio_countries`, `radio_stations`, `radio_favorites`, `radio_recent`, `radio_cache_meta`) is a speed layer with 24 h country / 7 d directory TTL and atomic per-country transaction replace.
+  - Client does DNS mirror discovery (`all.api.radio-browser.info`) + shuffle, descriptive User-Agent, 8 s timeout, max 2 mirror attempts, and 429/5xx/timeout failover; an SSRF guard protects user-supplied stream URLs and favicons; the daily click counter is fire-and-forget and never blocks playback.
+  - **Zero startup requests** — nothing is fetched until the Radio tab opens. Country list (default `TR`, persisted) shows 20×15 SVG flags (emoji banned) with letter-avatar fallback and lazy favicon (2 concurrent, 3 s, 256 KB, SSRF-guarded). Station list is virtualized (`show_rows`); global search is debounced 400 ms with request-ID staleness dropping.
+  - Playback loads `url_resolved` (fallback `url`) through `MediaSource::Radio`, observes ICY `media-title`, and runs a `Playing → Retrying(1) → Retrying(2) → Offline` state machine (2 s / 5 s backoff) with an Offline badge and **no auto-switch**. M3U/M3U8/XSPF import/export merges duplicate URLs and reports malformed lines without failing.
+- **Local Library (`ytm-store/local_library.rs`, `local_scanner.rs`, `ytm-gui/local_state.rs`, `worker_local.rs`, `views/local_library.rs`):**
+  - Watched folders with a `lofty` tag reader (ID3/FLAC/Vorbis/MP4) and embedded-cover extraction into the artwork cache; a SQLite index (`local_tracks`, `local_playlists`, `local_playlist_items`) with incremental mtime rescans, a `notify` file watcher, and pruning of removed files.
+  - Songs/Albums/Artists/Playlists views; local results appear in the global search dropdown under a zero-network `"Local"` group; drag-and-drop file/folder open, desktop/CLI "Open with" registration, and local playlists with M3U8 export (never mixed with YouTube Music playlists).
+- **Video Window (`player_process.rs`, `player_actor.rs`, `player.rs`, `views/player_bar_right.rs`):**
+  - A pure `build_mpv_args` per audio/video mode spawns/reuses mpv video output as a separate borderless window (`--no-border --force-window=yes --vid=auto`) for YT Music tracks with video and local video files. A single mpv instance switches mode via `SetVideoMode`, preserving position and pause state with zero double audio; a player-bar Video toggle drives it.
+- **System Check & First Run (`dep_check.rs`, `views/system_check.rs`, `views/settings.rs`):**
+  - Detects `mpv`, `yt-dlp`, and `ffmpeg` (path + version) per platform with pure parser tests; a first-run and Settings-accessible System Check screen shows Found/Missing badges, per-platform install commands with a Copy button, and Recheck. README documents the (unbundled) runtime dependencies and Windows SHA-256 verification.
+- **Studio Tools — Smart Route (`ytm-ops/smart_route*.rs`, `ytm-gui/views/smart_route*.rs`):**
+  - A new `GuiTab::SmartRoute` under `Workspace::StudioTools` for local-first triage of large unsorted pools (2,000+ tracks) with **zero external API calls**. An inverted-index matcher scores target playlists across Artist / Album / Title axes (`ExactNormalized` vs `LooseFuzzy`), a user-selectable `min_matches` threshold (`>=1 / >=2 / >=3 / custom`), and Artist/Album grouping.
+  - Default action is **Move** (add to target + remove from source pool) with **Copy** as secondary; **Dedupe-on-Move** skips re-adding when the track is already in the target, removes it from the source, and surfaces an explicit "Already in target — removed from source" notice. All mutations stage through `SyncQueue` with a pre-flight snapshot and dry-run preview.
+- **New dependencies:** `lofty` (tag/cover reading), `notify` (filesystem watching), `sha2` (local-library integrity).
+
+### Improved
+
+- **Performance pre-flight (§0.3), each backed by a before/after number in `PROGRESS.md`:**
+  - Artwork decode (`image::load_from_memory` + downscale) moved off the UI thread via `tokio::task::spawn_blocking` with `FilterType::Triangle`; artwork blocking pool capped at `max_blocking_threads(4)`; the worker Tokio runtime is now bounded (`worker_threads(4)`, `max_blocking_threads(8)`) instead of unbounded core-count/512 defaults.
+  - Per-frame heap clones removed from the right-click path: `ContextTarget::Track.queue_list` is now `Arc<[Track]>`, built once per frame and refcount-cloned per row, with the heavy `Vec` materialized only inside the click branch. Measured `44832 → 1402 allocs/frame` (~32×) and `5.03 MB → 0.31 MB/frame` (~16×) for the context-menu queue list.
+  - New headless `frame_budget` harness (`bin/frame_budget.rs`) with a counting allocator and real `egui` frame loop: 700-row list `0.185 ms/frame` (< 4 ms budget), idle `25 allocs/frame`; `--check` enforces the budgets so regressions fail loudly.
+- **Dedupe v2 (`ytm-ops/dedupe.rs`, `normalize.rs`, `ytm-gui/views/dedupe*.rs`):**
+  - `preserve_variants` guard so `Live`, `Acoustic`, `Remix`, `Sped Up`, `Slowed`, and `Instrumental` versions are not falsely collapsed into studio tracks unless opted in; the O(N²) all-pairs fuzzy scan is replaced by pre-bucketed candidate filtering + deterministic Union-Find clustering for 2,000+ track playlists.
+  - UI gains **Swap Keeper** (promote any track in a cluster to `KEEP`) and per-track exclusion checkboxes, decision-critical columns (`#Pos`, `Duration`, `Album`, `Availability`, `Type`), cluster search/filter, and cached display rows (zero per-frame `Track`/`String` clones) with full TR/EN localization.
+- **Engineering rules & roadmap:** `CLAUDE.md` gained a Performance & Sustainability Invariants section (§2); `TASKS.md` advanced to the `v0.5.0 → v0.6.0` roadmap.
+
+### Fixed
+
+- **Windows release packaging (`.github/workflows/release.yml`):** `Compress-Archive` now uses `-Path "$root/*"` so the Windows zip contains the binaries/config at the archive root instead of a nested folder.
+- **Repository metadata (`Cargo.toml`):** corrected the `repository` URL to `https://github.com/waldseelen/dalga`.
+
 ## [v0.4.2] — 2026-11-27
 
 ### Fixed

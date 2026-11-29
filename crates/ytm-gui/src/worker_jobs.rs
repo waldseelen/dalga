@@ -5,7 +5,7 @@ use std::sync::mpsc::Sender;
 
 use eframe::egui;
 use ytm_enrich::{EnrichmentService, MetadataProvider, ReqwestEnrichmentHttp};
-use ytm_ops::{SortField, plan_dedupe, plan_set_op, plan_sort};
+use ytm_ops::{SortField, plan_dedupe, plan_set_op, plan_smart_route, plan_sort};
 
 use ytm_store::SnapshotStore;
 
@@ -39,6 +39,23 @@ pub(crate) async fn handle_background_job(
                 .await
                 .map_err(|e| e.to_string());
                 let _ = tx.send(WorkerEvent::DedupePlanned(res));
+                ctx.request_repaint();
+            });
+            None
+        }
+        WorkerCmd::PlanSmartRoute { source, config } => {
+            let store = Arc::clone(&state.store);
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let res = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+                    let targets = store.load_all_cached_playlists()?;
+                    Ok(plan_smart_route(&source, &targets, &config)?)
+                })
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|inner| inner.map_err(|e| e.to_string()));
+                let _ = tx.send(WorkerEvent::SmartRoutePlanned(res));
                 ctx.request_repaint();
             });
             None

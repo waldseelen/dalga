@@ -3,6 +3,7 @@ use ytm_core::{PlaylistAccess, PlaylistSummary, Track};
 
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::Icon;
+use crate::media_source::PlayableItem;
 use crate::navigation::ToastState;
 use crate::play_queue::PlayQueue;
 use crate::playback_ops::PlayAction;
@@ -12,7 +13,7 @@ use crate::views::player_bar::PlayerBarOutcome;
 
 pub(super) struct LeftTrackCtx<'a> {
     pub lang: ResolvedLang,
-    pub current: Option<&'a Track>,
+    pub current: Option<&'a PlayableItem>,
     pub queue: &'a PlayQueue,
     pub playlists: &'a [PlaylistSummary],
     pub art_tex: Option<&'a egui::TextureHandle>,
@@ -96,12 +97,12 @@ pub(super) fn render_left_track_info(
                         {
                             if ui.button(&pl.title).clicked() {
                                 out.stage_add =
-                                    Some((pl.id.clone(), pl.title.clone(), track.clone()));
+                                    Some((pl.id.clone(), pl.title.clone(), Track::from(track)));
                                 ui.close_menu();
                             }
                         }
                     });
-                    let liked = queue.is_liked(&track.video_id);
+                    let liked = queue.is_liked(track.video_id().unwrap_or_default());
                     let color = if liked {
                         egui::Color32::from_rgb(235, 85, 115)
                     } else {
@@ -116,7 +117,7 @@ pub(super) fn render_left_track_info(
                         })
                         .clicked()
                     {
-                        out.actions.push(PlayAction::ToggleLike(track.clone()));
+                        out.actions.push(PlayAction::ToggleLike(Track::from(track)));
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         let title_resp = ui.add(
@@ -171,7 +172,7 @@ pub(super) fn render_left_track_info(
 #[allow(clippy::too_many_arguments)]
 fn attach_player_track_menu(
     resp: &egui::Response,
-    track: &Track,
+    track: &PlayableItem,
     queue: &PlayQueue,
     lang: ResolvedLang,
     playlists: &[PlaylistSummary],
@@ -183,8 +184,10 @@ fn attach_player_track_menu(
     attach_context_menu(
         resp,
         ContextTarget::Track {
-            track: track.clone(),
-            queue_list: queue.tracks().to_vec(),
+            track: Track::from(track),
+            queue_list: std::sync::Arc::from(
+                queue.tracks().iter().map(Track::from).collect::<Vec<_>>(),
+            ),
             row_idx: idx,
         },
         ContextMenuEnv {

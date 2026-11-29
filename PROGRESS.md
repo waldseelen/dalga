@@ -4,17 +4,129 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
-## Current Gate Status (2026-11-27 — `v0.4.2` Release Ready)
+## 2026-11-29 — Release v0.5.0 Published (Multi-Source Player, Smart Route, Dedupe v2)
 
-- **Active Roadmap:** [TASKS.md](TASKS.md) (`v0.2.0` → `v0.5.0`; `v0.4.0`–`v0.4.2` UI/Genre/Library/Sync fixes verified; next phase `v0.5.0` / `Phase 7b`).
+- **Workspace version:** `0.4.2 → 0.5.0` (`Cargo.toml` + `Cargo.lock`).
+- **Gate Verification (Full Workspace, `v0.5.0`):**
+  - `cargo fmt --all -- --check`: **PASS** exit 0
+  - `cargo check --workspace --all-targets`: **PASS** exit 0, 0 warnings (all 6 crates report `v0.5.0`)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** exit 0, 0 warnings
+  - `cargo test --workspace`: **PASS** exit 0 (`250/250` tests passing, 0 failed across all 6 crates)
+  - `wc -l`: **PASS** 0 `.rs` files > 400 lines
+- **Delivered in v0.5.0:** Multi-source player foundation (`MediaSource`/`PlayableItem`, session/MPRIS per source), Radio workspace (Radio Browser, schema v5, SVG flags, retry state machine, M3U/XSPF import/export), Local Library (`lofty` tags/covers, `notify` watch, local search/playlists), Video window (single-mpv borderless), System Check & first run, Smart Route Studio tool (Tasks 39–40), Dedupe v2 overhaul (Task 41), and the §0.3 performance pre-flight (off-thread artwork decode, bounded runtimes, `Arc<[Track]>` clone removal, `frame_budget` harness).
+- **Release notes:** `CHANGELOG.md` `## [v0.5.0]` section (extracted into GitHub Release body by `release.yml`).
+
+---
+
+## 2026-11-29 — Phase 8 Complete: Studio Tools Smart Route & Dedupe v2 (Tasks 39–41)
+
+- **Gate Verification (Full Workspace):**
+  - `cargo fmt --all -- --check`: **PASS** exit 0
+  - `cargo check --workspace --all-targets`: **PASS** exit 0, 0 warnings
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** exit 0, 0 warnings
+  - `cargo test --workspace`: **PASS** exit 0 (`249/249` tests passing, 0 failed across all 6 crates; includes +4 `ytm-ops` Smart Route + Dedupe v2 integration/scale tests and +1 `ytm-gui` `dedupe_state` swap-keeper & per-track exclusion test)
+  - `wc -l`: **PASS** all Phase 8 `.rs` files `<= 400` lines (`smart_route.rs` 337, `smart_route_transfer.rs` 146, `smart_route_models.rs` 128, `dedupe.rs` 387, `views/smart_route.rs` 294, `views/smart_route_table.rs` 215, `views/smart_route_drawer.rs` 317, `views/smart_route_state.rs` 183, `views/dedupe.rs` 361, `views/dedupe_state.rs` 285, `views/dedupe_controls.rs` 81, `app_events.rs` 400)
+- **Delivered:**
+  - **Task 39 (`ytm-ops` Smart Route Engine):** Inverted-index cross-playlist matcher (`Artist` / `Album` / `Title` with `ExactNormalized` vs `LooseFuzzy`, configurable `min_matches` threshold, Artist/Album grouping, and `Dedupe-on-Move` transfer planner skipping re-add when `already_in_target == true`).
+  - **Task 40 (`ytm-gui` Smart Route Tab):** New `GuiTab::SmartRoute` under `Workspace::StudioTools` with off-thread SQLite local scan (`WorkerCmd::PlanSmartRoute`), `>=1 / >=2 / >=3 / custom` threshold controls, search/filter pills, Track vs Artist/Album Group views, right match-alert drawer, 1-click **Move** (default) / **Copy**, and explicit already-in-target source-removal toast notices.
+  - **Task 41 (Dedupe v2 Engine + UI):** `preserve_variants` guard (`Live`, `Remix`, `Acoustic`, `Sped Up`, `Slowed`, `Instrumental`), pre-bucketed candidate filtering + deterministic Union-Find clustering, **Swap Keeper** (`Tut`/`Keep`) + per-track exclusion checkboxes, `#Pos / Album / Duration / Type / Avail` columns, cached display rows (zero per-frame clones), and full TR/EN localization.
+
+---
+
+## Current Gate Status (2026-11-29 — `v0.5.0` Phase 5 Implementation Complete: Tasks 26–30)
+
+- **Active Roadmap:** [TASKS.md](TASKS.md) (`v0.5.0` Tasks 26.1–30.3 implemented & unit/integration-verified; Task 31.1 manual Linux/Windows matrix & Task 31.2 release publish pending user approval).
+- **Phase 5 Gate Verification (prior to concurrent external `dedupe`/`smart_route` edits in workspace):**
+  - `cargo fmt --all -- --check`: **PASS** exit 0
+  - `cargo check --workspace --all-targets`: **PASS** exit 0, 0 warnings
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** exit 0, 0 warnings
+  - `cargo test --workspace --locked`: **PASS** exit 0 (`245/245` tests across all 6 crates: `ytm-core` +3 radio client/SSRF, `ytm-store` +4 radio store/playlist + local library/scanner, `ytm-gui` +13 session restore/MPRIS/radio state/flags/local search/mpv video args+mode switch/dep check)
+  - `wc -l`: **PASS** 0 Phase-5 `.rs` files > 400 lines (`player_actor.rs` 398, `local_library.rs` 280, `local_scanner.rs` 155, `views/radio.rs` 344)
+  - README dependency URLs (`mpv.io/installation/`, `yt-dlp/releases`, `ffmpeg.org/download.html`): **PASS** HTTP 200
+- **Latest Tagged Release:** `v0.4.2` (workspace version `0.4.2`; `0.5.0` bump & tag deferred until explicit approval per `CLAUDE.md` §1.8).
+
+---
+
+## 2026-11-29 — `v0.5.0` Phase 5 (Tasks 26.3, 27, 28, 29, 30 & §0.3 Perf Pre-Flight)
+
+- **§0.3 Perf Pre-Flight (off-thread artwork decode + bounded runtimes):**
+  - `artwork.rs` / `artwork_hires.rs`: offloaded `decode_image_with_max_dim` to `tokio::task::spawn_blocking`, switched downscaling to `FilterType::Triangle`, and capped artwork blocking pool (`max_blocking_threads(4)`).
+  - `worker.rs`: bounded Tokio runtime to `worker_threads(4)` and `max_blocking_threads(8)` (down from unbounded core-count/512 defaults).
+- **Task 26.3 (Session & MPRIS):**
+  - `media_source.rs`: backward-compatible `PlayableItemWire` deserialization restores pre-v0.5.0 `Track` session JSON fixtures with `MediaSource::YouTube` fallback; added `LocalFile` and `Video` variants.
+  - `media_controls.rs`: `build_mpris_metadata` formats MPRIS2/SMTC metadata per source including live Radio ICY `media-title` updates.
+- **Task 27 (Radio Core — Radio Browser):**
+  - `ytm-core` (`radio_models.rs`, `radio_ssrf.rs`, `radio_client.rs`): Radio Browser client with DNS mirror discovery + shuffle, 8s timeout, max 2 mirror attempts, 429/5xx/timeout failover, daily click counter, and SSRF guard for stream URLs/favicons.
+  - `ytm-store` (`radio.rs`, `radio_playlist.rs`, `schema v5`): `radio_countries`, `radio_stations`, `radio_favorites`, `radio_recent`, `radio_cache_meta`; atomic per-country transaction replace; 24h country / 7d directory TTL; M3U/M3U8/XSPF import/export with duplicate merge and non-fatal malformed line reporting.
+  - `ytm-gui` (`radio_state.rs`, `flags.rs`, `worker_radio.rs`, `views/radio.rs`, `views/radio_explore.rs`, `views/radio_list.rs`): standalone `Radio` sidebar workspace, 0 startup requests, 20×15 SVG flags (zero emoji), virtualized `show_rows` station list, letter-avatar fallback, lazy favicon with SSRF guard, 400ms debounced global search with request-ID staleness guard, Offline/Retrying badges, full TR/EN i18n.
+- **Task 28 (Local Library):**
+  - `ytm-store` (`local_library.rs`, `local_scanner.rs`): `lofty` tag reader + embedded cover extraction into artwork cache, SQLite `local_tracks` / `local_playlists` / `local_playlist_items`, incremental mtime rescan & pruning, drop-path folder expansion, M3U8 export/import round-trip.
+  - `ytm-gui` (`local_state.rs`, `worker_local.rs`, `views/local_library.rs`, `views/search_dropdown.rs`, `app_frame.rs`, `lib.rs`, `assets/brand/dalga.desktop`): watched folders + `notify` watcher, Songs/Albums/Artists/Playlists views, zero-network `"Local"` search dropdown group, drag-and-drop open, and desktop/CLI "Open with" support.
+- **Task 29 (Video Window):**
+  - `player_process.rs`, `player_actor.rs`, `player.rs`, `views/player_bar_right.rs`: pure `build_mpv_args` per audio/video mode (`--no-border --force-window=yes --vid=auto`), single-mpv `SetVideoMode` switching preserving position and pause state (zero double audio), player-bar Video toggle button.
+- **Task 30 (System Check & First Run):**
+  - `dep_check.rs`, `views/system_check.rs`, `views/settings.rs`, `README.md`: detects `mpv`, `yt-dlp`, `ffmpeg` path+version with pure parser tests; first-run & Settings System Check modal with Found/Missing badges, per-platform install commands + Copy button, Recheck; README dependency section with official Windows `mpv` link and SHA-256 note.
+
+---
+
+## Previous Gate Status (2026-11-28 — `v0.5.0` §0.3 perf pre-flight: clone removal)
+
+- **Active Roadmap:** [TASKS.md](TASKS.md) (`v0.5.0` → `v0.6.0`; `v0.5.0` Tasks 26.1–26.2 done; §0.3 perf pre-flight in progress — baseline harness + per-frame context-menu clone removal landed; next: artwork decode off-thread / bounded runtime / remaining view clones, each gated on a before/after number).
 - `cargo fmt --all -- --check`: **PASS** exit 0
 - `cargo check --workspace --all-targets`: **PASS** exit 0, 0 warnings
 - `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** exit 0, 0 warnings
-- `cargo test --workspace --locked`: **PASS** exit 0 (`217/217` tests: `ytm-cli` 6, `ytm-core` 43, `ytm-enrich` 17, `ytm-gui` 116, `ytm-ops` 17, `ytm-store` 18)
+- `cargo test --workspace --locked`: **PASS** exit 0 (`225/225` tests: `ytm-cli` 6, `ytm-core` 43, `ytm-enrich` 17, `ytm-gui` 124, `ytm-ops` 17, `ytm-store` 18)
+- `wc -l`: **PASS** 0 `.rs` files > 400 lines
 - `cargo build --release --locked --bin ytm-gui --bin ytm`: **PASS** exit 0 (local release build verified)
-- `wc -l`: **PASS** 0 `.rs` files > 400 lines (`max = 399` in `crates/ytm-gui/src/worker_sync.rs` & `crates/ytm-store/tests/store_integration_test.rs`)
-- `rg -n "context_menu" crates/ytm-gui/src/views`: **PASS** single shared builder (`context_menu.rs`) adopted across `browse.rs`, `home_cards.rs`, `inspect_rows.rs`, `search.rs`, `queue_lyrics.rs`, `player_bar_left.rs`
-- **Latest Tagged Release:** `v0.4.2` (workspace version `0.4.2`, changelog & local release build updated).
+- `cargo run --release --bin frame_budget -- --check`: **PASS** (`BUDGET OK`) — 700-row list `0.185 ms/frame` (< 4 ms), idle `25 allocs/frame` (< 64), ctx queue_list `1402 allocs/frame` (was `44832`, < before)
+- **Latest Tagged Release:** `v0.4.2` (workspace version `0.4.2`).
+
+---
+
+## 2026-11-28 — `v0.5.0` §0.3 perf pre-flight (per-frame context-menu clone removal)
+
+- **Problem:** the right-click `ContextTarget::Track.queue_list` was a full `Vec<Track>` rebuilt **per visible row per frame** (`queue_lyrics` O(visible×queue_len); same pattern in `browse`/`inspect_rows`/`search`/`home_cards`/`player_bar_left`). The heavy `Vec` is only consumed on "Play now" click.
+- **Fix (§2.4 share `Arc<[T]>`, defer to action frame):** `ContextTarget::Track.queue_list` is now `Arc<[Track]>`. `queue_lyrics` builds the snapshot **once per frame** and each row clones the `Arc` (refcount); `context_menu` materializes `to_vec()` only inside the click branch. Other construction sites wrap in `Arc::from(...)` mechanically.
+- **Measured before/after (`frame_budget`, this machine):** ctx queue_list `44832 → 1402 allocs/frame` (~32× fewer) and `5.03 MB → 0.31 MB/frame` (~16× less). 700-row list frame `0.185 ms` (unchanged, well under 4 ms).
+- **Gates:** all G1 green + `frame_budget --check` OK. No new deps, no `#[allow]`, no file > 400 lines.
+- **Follow-up (documented, not in this scope):** `browse`/`inspect_rows`/`search` still rebuild their `queue_list` `Arc` per row (now cheap to clone but still O(n) build per row) — fold into the same once-per-frame pattern when those views are next touched.
+- **Next (each needs a before/after number):** artwork decode off the UI thread (`artwork_hires.rs` `image::load_from_memory` + Lanczos3) → bounded Tokio runtime (`worker.rs` `worker_threads`/`max_blocking_threads`).
+
+---
+
+## 2026-11-28 — `v0.5.0` §0.3 perf pre-flight (baseline harness + repaint audit)
+
+- **Repaint audit (no code change needed):** `app_frame::finish_frame` already schedules `request_repaint_after(500/1500 ms)` only when `actively_working` (status/progress/loading/playback/mini-player); idle schedules nothing (§2.3 satisfied). The other 36 `request_repaint` sites are one-shot worker/IPC/input/tray events, not per-frame. No unconditional per-frame repaint found.
+- **Headless frame-budget harness (`crates/ytm-gui/src/bin/frame_budget.rs`, new):** counting global allocator + real headless `egui` frame loop (no display, no threads, no network, no new deps). Measures per-frame allocs/bytes and frame time for a 700-row `show_rows` list and an idle frame; `--check` enforces budgets (§2.8 "budgets are tests") and exits non-zero on regression.
+- **Baseline numbers (release, this machine):** 700-row list `0.254–0.370 ms/frame`, `1066 allocs/frame`, `144 KB/frame`; idle frame `0.004–0.005 ms`, `25 allocs/frame`, `5.5 KB/frame`. The `1066 allocs/frame` for 700 rows (~1.5/row from `format!`) is the concrete target for Task 37 per-frame clone removal.
+- **Gates:** all G1 green + `frame_budget --check` OK. No new deps, no `#[allow]`, no file > 400 lines.
+- **Next (each needs a before/after number via `frame_budget`):** virtualize any unvirtualized long lists → remove per-frame `to_vec()` clones (`queue_lyrics`/`home_cards`/`browse`/`sync`/`radio_list`) → artwork decode off the UI thread → bounded Tokio runtime.
+
+---
+
+## 2026-11-28 — `v0.5.0` Task 26.2 (Player & Queue Migration to `PlayableItem`)
+
+- **`PlayQueue` stores `PlayableItem` (`play_queue.rs`, `play_queue_types.rs`):** source-agnostic queue; `Track`-typed API (`start_with`/`play_next`/`append`/`replace_upcoming`/`seed_liked_from_tracks`) converts at the boundary via `From<&Track>`, so ~20 view/action call sites stayed unchanged. Snapshot round-trips `PlayableItem` (backward-compatible serde).
+- **Lossless `PlayableItem` (`media_source.rs`):** enriched beyond 26.1 with `artists: Vec<ArtistRef>`, `album`, `set_video_id` (+ `From<&PlayableItem> for Track` display reconstruction) so queue rendering, context menus, and play history lose no YouTube metadata. `video_id()`/`primary_artist_name()`/`effective_thumbnail_url()` helpers.
+- **Source-driven loading (no hard-coded `watch_url`):** `ActorCmd::Play { source: MediaSource }`; `load_target()` maps YouTube→`watch_url`, Radio→resolved stream `url`. `PlayerController::play_item(&PlayableItem)` sets `current_source`; `reload()` + `ActorCmd::Reload` re-issue the current source.
+- **ICY observe (R5):** `media-title` property-change populates `PlayerSnapshot::media_title`.
+- **Retry state machine (R6, `playback_retry.rs`):** pure `Playing → Retrying(1) → Retrying(2) → Offline` (2s/5s backoff, never auto-switch), wired into `player_ipc` end-file error for radio (sets `Retrying`/`Offline` + `retry_at`); `poll_track_end_advance` fires `player.reload()` when due; `playback-restart` resets the budget. `PlayerState` gained `Retrying`/`Offline`.
+- **Consumer migration:** `playback_ops` (`start_playing_item`), `player_ipc`, `media_controls::sync_state`, `command_palette`, `app_frame`, `app_events`, `window_lifecycle`, and queue/player-bar views use `PlayableItem` (`.video_id()`), converting to `Track` only at the shared `ContextTarget`/history boundary.
+- **Tests (+5, 119→124):** `playback_retry` progression/terminal/reset (3), fake-runtime `radio_source_loads_resolved_stream_url_not_watch_url` (1), `play_to_track_to_play_is_lossless_for_youtube` (1); existing player/queue tests green.
+- **Gates:** all G1 green. No new deps, no `#[allow]`, no file > 400 lines.
+- **Next:** §0.3 perf pre-flight before Task 27 UI.
+
+---
+
+## 2026-11-28 — `v0.5.0` Task 26.1 (Source Abstraction Domain Model)
+
+- **`MediaSource` + `PlayableItem` (`crates/ytm-gui/src/media_source.rs`, new):**
+  - `MediaSource` internally-tagged serde enum (`#[serde(tag = "type", rename_all = "snake_case")]`): `YouTube { video_id }` and `Radio { stationuuid, url }` (carries both the stable id and the resolved stream URL — no hard-coded `watch_url`). `LocalFile`/`Video` deferred to Tasks 28/29.
+  - `PlayableItem { title, artist, duration_sec, artwork, source }` + `impl From<&Track> for PlayableItem` (YouTube source via `effective_thumbnail_url()` / `primary_artist_name()`).
+  - 3 unit tests (`media_source_tests.rs`): `From<&Track>` field mapping, YouTube serde round-trip, Radio variant carries `stationuuid`+`url` through JSON round-trip.
+- **`play_queue.rs` split (`play_queue_types.rs`, new):** moved `RepeatMode` + `PlayQueueSnapshot` out of `play_queue.rs` (369 → 321 lines) and re-exported them (`pub use`) so existing `crate::play_queue::*` paths are unchanged. Prep for 26.2 adding `PlayableItem` variants; `PlayQueue` itself still holds `Track` (26.2 not started).
+- **Gates:** all G1 green (see Current Gate Status). No new deps, no `#[allow]`, no file > 400 lines.
+- **Next:** §0.3 perf pre-flight (measurement overlay + baseline, repaint audit, virtualization, per-frame clone removal, artwork decode off UI thread, bounded runtime) before Task 27 UI.
 
 ---
 

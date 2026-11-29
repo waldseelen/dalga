@@ -108,7 +108,7 @@ fn v0_1_1_legacy_sqlite_schema_migrates_and_preserves_rows() {
     let ver: i64 = check_conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .expect("read user_version");
-    assert_eq!(ver, 4);
+    assert_eq!(ver, ytm_store::offline_cache::LATEST_SCHEMA_VERSION);
 }
 
 #[test]

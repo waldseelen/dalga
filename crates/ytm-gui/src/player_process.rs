@@ -68,16 +68,17 @@ impl MpvRuntime for RealMpvRuntime {
         vol: f64,
         cookie_jar: Option<&Path>,
         quality: AudioQuality,
+        video_mode: bool,
     ) -> Result<(), PlaybackErrorKind> {
-        match spawn_mpv(
-            &self.ipc_endpoint,
-            &self.log_path,
-            vol,
+        let cfg = MpvSpawnConfig {
+            ipc_endpoint: &self.ipc_endpoint,
+            log_path: &self.log_path,
+            initial_vol: vol,
             cookie_jar,
             quality,
-            &self.snapshot,
-            &self.ctx,
-        ) {
+            video_mode,
+        };
+        match spawn_mpv(&cfg, &self.snapshot, &self.ctx) {
             Ok(p) => {
                 self.proc = Some(p);
                 Ok(())
@@ -100,28 +101,38 @@ impl MpvRuntime for RealMpvRuntime {
     }
 }
 
-fn spawn_mpv(
+/// Pure mpv CLI argument builder per playback mode (audio-only vs borderless video window, Task 29.1).
+pub(crate) fn build_mpv_args(
     ipc_endpoint: &str,
     log_path: &Path,
     initial_vol: f64,
     cookie_jar: Option<&Path>,
     quality: AudioQuality,
-    snapshot: &Arc<Mutex<PlayerSnapshot>>,
-    ctx: &Option<egui::Context>,
-) -> Result<MpvProcess, String> {
-    cleanup_ipc_endpoint(ipc_endpoint);
-    let mpv_bin = resolve_mpv_binary();
-    let mut args = vec![
-        "--no-video".into(),
+    video_mode: bool,
+) -> Vec<String> {
+    let mut args = if video_mode {
+        vec![
+            "--no-border".into(),
+            "--force-window=yes".into(),
+            "--vid=auto".into(),
+            "--title=Dalga Video".into(),
+            "--ytdl-format=bestvideo[height<=1080]+bestaudio/best".into(),
+        ]
+    } else {
+        vec![
+            "--no-video".into(),
+            "--audio-display=no".into(),
+            format!("--ytdl-format={}", quality.ytdl_format()),
+        ]
+    };
+    args.extend([
         "--idle=yes".into(),
         "--really-quiet".into(),
         "--ytdl=yes".into(),
-        "--audio-display=no".into(),
-        format!("--ytdl-format={}", quality.ytdl_format()),
         format!("--volume={initial_vol:.0}"),
         format!("--log-file={}", log_path.display()),
         format!("--input-ipc-server={ipc_endpoint}"),
-    ];
+    ]);
     match cookie_jar {
         Some(jar) => {
             args.push("--ytdl-raw-options-append=extractor-args=youtube:player_client=web_music,tv,android".into());
@@ -133,16 +144,56 @@ fn spawn_mpv(
         None => args
             .push("--ytdl-raw-options-append=extractor-args=youtube:player_client=android".into()),
     }
-    let mut child = Command::new(mpv_bin)
-        .args(&args)
+    args
+}
+
+struct MpvSpawnConfig<'a> {
+    ipc_endpoint: &'a str,
+    log_path: &'a Path,
+    initial_vol: f64,
+    cookie_jar: Option<&'a Path>,
+    quality: AudioQuality,
+    video_mode: bool,
+}
+
+fn spawn_mpv(
+    cfg: &MpvSpawnConfig<'_>,
+    snapshot: &Arc<Mutex<PlayerSnapshot>>,
+    ctx: &Option<egui::Context>,
+) -> Result<MpvProcess, String> {
+    cleanup_ipc_endpoint(cfg.ipc_endpoint);
+    let mpv_bin = resolve_mpv_binary();
+    let args = build_mpv_args(
+        cfg.ipc_endpoint,
+        cfg.log_path,
+        cfg.initial_vol,
+        cfg.cookie_jar,
+        cfg.quality,
+        cfg.video_mode,
+    );
+    let mut cmd = Command::new(&mpv_bin);
+    cmd.args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    // Prepend Dalga's managed `<data_dir>/bin` to child PATH so mpv discovers managed yt-dlp/ffmpeg.
+    if let Some(bin_dir) = crate::dep_check::managed_bin_dir()
+        && bin_dir.is_dir()
+    {
+        let mut paths = vec![bin_dir];
+        if let Some(existing) = std::env::var_os("PATH") {
+            paths.extend(std::env::split_paths(&existing));
+        }
+        if let Ok(joined) = std::env::join_paths(paths) {
+            cmd.env("PATH", joined);
+        }
+    }
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to launch mpv ({mpv_bin}): {e}"))?;
 
     let mut write_stream =
-        connect_with_backoff(ipc_endpoint, Duration::from_secs(4)).map_err(|err| {
+        connect_with_backoff(cfg.ipc_endpoint, Duration::from_secs(4)).map_err(|err| {
             let _ = child.kill();
             let _ = child.wait();
             format!("mpv IPC connect failed: {err}")
@@ -168,11 +219,44 @@ fn spawn_mpv(
         read_stream,
         Arc::clone(snapshot),
         ctx.clone(),
-        log_path.to_path_buf(),
+        cfg.log_path.to_path_buf(),
     );
     Ok(MpvProcess {
         child,
         write_stream,
-        ipc_endpoint: ipc_endpoint.to_string(),
+        ipc_endpoint: cfg.ipc_endpoint.to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_mpv_args_switches_flags_per_audio_and_video_mode() {
+        let log = PathBuf::from("/tmp/mpv.log");
+        let audio = build_mpv_args(
+            "/tmp/mpv.sock",
+            &log,
+            80.0,
+            None,
+            AudioQuality::AutoPremium,
+            false,
+        );
+        assert!(audio.iter().any(|a| a == "--no-video"));
+        assert!(!audio.iter().any(|a| a == "--no-border"));
+
+        let video = build_mpv_args(
+            "/tmp/mpv.sock",
+            &log,
+            80.0,
+            None,
+            AudioQuality::AutoPremium,
+            true,
+        );
+        assert!(video.iter().any(|a| a == "--no-border"));
+        assert!(video.iter().any(|a| a == "--force-window=yes"));
+        assert!(video.iter().any(|a| a == "--vid=auto"));
+        assert!(!video.iter().any(|a| a == "--no-video"));
+    }
 }

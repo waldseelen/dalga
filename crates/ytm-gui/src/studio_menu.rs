@@ -13,11 +13,21 @@ pub fn show_primary_sidebar_nav(
     sync_len: usize,
 ) {
     let active_ws = workspace_of(*active_tab);
-    let nav_items: [(Workspace, Icon, String); 4] = [
+    let nav_items: [(Workspace, Icon, String); 6] = [
         (
             Workspace::HomeExplore,
             Icon::Globe,
             Workspace::HomeExplore.label().to_string(),
+        ),
+        (
+            Workspace::Radio,
+            Icon::Radio,
+            tr(lang, Key::RadioTitle).to_string(),
+        ),
+        (
+            Workspace::LocalLibrary,
+            Icon::Music,
+            Workspace::LocalLibrary.label().to_string(),
         ),
         (
             Workspace::StudioTools,

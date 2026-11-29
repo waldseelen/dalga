@@ -41,6 +41,7 @@ pub struct PlayerBarOutcome {
     pub set_speed: Option<f64>,
     pub set_sleep_timer: Option<Duration>,
     pub cancel_sleep_timer: bool,
+    pub toggle_video_mode: bool,
     pub actions: Vec<PlayAction>,
 }
 
@@ -86,16 +87,26 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
         .unwrap_or(1.0);
     let layout = crate::bar_layout::PlayerBarLayout::from_width(available, font_scale);
 
+    // Pin the bar height so the panel never resizes between frames (no layout jump)
+    // and no zone can be clipped by a shrinking parent rect.
+    let bar_height = if layout.compact_two_row {
+        72.0 * font_scale
+    } else {
+        56.0 * font_scale
+    };
+    ui.set_min_height(bar_height);
+    ui.set_max_height(bar_height);
+
     if layout.compact_two_row {
         ui.vertical(|ui| {
             render_center_transport(ui, lang, queue, &snap, &mut out);
             ui.add_space(4.0);
             ui.horizontal(|ui| {
+                let row_h = (bar_height - 34.0 * font_scale).max(40.0);
                 ui.allocate_ui_with_layout(
-                    egui::vec2(layout.side_width, ui.available_height()),
+                    egui::vec2(layout.side_width, row_h),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
-                        ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
                         left::render_left_track_info(
                             ui,
                             left::LeftTrackCtx {
@@ -112,7 +123,6 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
                     },
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
                     right::render_right_controls(
                         ui,
                         right::RightControlsCtx {
@@ -136,13 +146,13 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
         });
     } else {
         ui.horizontal(|ui| {
+            let row_h = bar_height;
             ui.allocate_ui_with_layout(
-                egui::vec2(layout.side_width, ui.available_height()),
+                egui::vec2(layout.side_width, row_h),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     ui.set_min_width(layout.side_width);
                     ui.set_max_width(layout.side_width);
-                    ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
                     left::render_left_track_info(
                         ui,
                         left::LeftTrackCtx {
@@ -159,22 +169,20 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
                 },
             );
             ui.allocate_ui_with_layout(
-                egui::vec2(layout.center_width, ui.available_height()),
+                egui::vec2(layout.center_width, row_h),
                 egui::Layout::top_down(egui::Align::Center),
                 |ui| {
                     ui.set_min_width(layout.center_width);
                     ui.set_max_width(layout.center_width);
-                    ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
                     render_center_transport(ui, lang, queue, &snap, &mut out);
                 },
             );
             ui.allocate_ui_with_layout(
-                egui::vec2(layout.side_width, ui.available_height()),
+                egui::vec2(layout.side_width, row_h),
                 egui::Layout::right_to_left(egui::Align::Center),
                 |ui| {
                     ui.set_min_width(layout.side_width);
                     ui.set_max_width(layout.side_width);
-                    ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
                     right::render_right_controls(
                         ui,
                         right::RightControlsCtx {

@@ -57,6 +57,8 @@ impl SqliteStore {
             conn.execute_batch(SCHEMA_SQL)?;
             ensure_column_exists(conn, "playlist_cache", "manifest_json", "TEXT")?;
             crate::offline_cache::migrate_offline_cache(conn)?;
+            crate::radio::migrate_radio_schema(conn)?;
+            crate::local_library::migrate_local_library_schema(conn)?;
             Ok(())
         })
     }

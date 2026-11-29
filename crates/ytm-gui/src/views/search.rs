@@ -133,7 +133,7 @@ pub fn show(
                             &title_resp,
                             ContextTarget::Track {
                                 track: t.clone(),
-                                queue_list: page.tracks.clone(),
+                                queue_list: std::sync::Arc::from(page.tracks.clone()),
                                 row_idx: idx,
                             },
                             ContextMenuEnv {

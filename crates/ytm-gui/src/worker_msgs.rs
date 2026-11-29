@@ -2,14 +2,15 @@ use std::path::PathBuf;
 
 use ytm_core::{
     ArtistHarvest, ArtistHarvestOptions, BrowsePage, FetchManifest, LyricsPayload, Playlist,
-    PlaylistSummary, SearchFilter, SearchPage, SessionStatus, Track, WatchNextResult,
+    PlaylistSummary, RadioCountry, RadioStation, RadioTag, SearchFilter, SearchPage, SessionStatus,
+    Track, WatchNextResult,
 };
 use ytm_enrich::GenreSplitPlan;
 use ytm_ops::{
     DedupeConfig, DedupePlan, DiffPlan, HealthReport, KeeperStrategy, MatchMode, SetAlgebraOp,
-    SortPlan, SortSpec,
+    SmartRouteConfig, SmartRoutePlan, SortPlan, SortSpec,
 };
-use ytm_store::{ExportFormat, Snapshot, SnapshotMetadata};
+use ytm_store::{ExportFormat, LocalPlaylist, LocalTrack, Snapshot, SnapshotMetadata};
 
 use crate::auth_store::AudioQuality;
 use crate::browser_launch::SessionRefreshState;
@@ -57,6 +58,10 @@ pub enum WorkerCmd {
     PlanDedupeDraft {
         playlist: Playlist,
         config: DedupeConfig,
+    },
+    PlanSmartRoute {
+        source: Playlist,
+        config: SmartRouteConfig,
     },
     PlanSort {
         playlist_id: String,
@@ -127,6 +132,34 @@ pub enum WorkerCmd {
     IndexAllPlaylists {
         missing_only: bool,
     },
+    RadioOpenTab {
+        country_code: String,
+    },
+    RadioSelectCountry {
+        req_id: u64,
+        country_code: String,
+        force_refresh: bool,
+    },
+    RadioLoadTopTags,
+    RadioSearchGlobal {
+        req_id: u64,
+        query: String,
+    },
+    RadioToggleFavorite(RadioStation),
+    RadioStationPlayed(RadioStation),
+    RadioImportFile(PathBuf),
+    RadioExportFile {
+        path: PathBuf,
+        stations: Vec<RadioStation>,
+    },
+    LocalLoadIndex,
+    LocalScanFolders(Vec<PathBuf>),
+    LocalSavePlaylist(LocalPlaylist),
+    LocalExportPlaylistM3u8 {
+        path: PathBuf,
+        track_paths: Vec<String>,
+    },
+    InstallDependency(crate::dep_check::DepKind),
     CancelJob(JobId),
 }
 
@@ -167,6 +200,7 @@ pub enum WorkerEvent {
         message: String,
     },
     DedupePlanned(Result<DedupePlan, String>),
+    SmartRoutePlanned(Result<SmartRoutePlan, String>),
     SortPlanned(Result<SortPlan, String>),
     SetOpPlanned(Result<DiffPlan, String>),
     HealthScanned(Result<HealthReport, String>),
@@ -225,6 +259,28 @@ pub enum WorkerEvent {
     PlaybackSessionLoaded(String),
     GuiConfigLoaded(GuiAppConfig),
     SystemThemeChanged(bool),
+    RadioCountriesLoaded(Result<Vec<RadioCountry>, String>),
+    RadioTopTagsLoaded(Result<Vec<RadioTag>, String>),
+    RadioCountryStationsLoaded {
+        req_id: u64,
+        country_code: String,
+        result: Result<Vec<RadioStation>, String>,
+    },
+    RadioGlobalSearchLoaded {
+        req_id: u64,
+        result: Result<Vec<RadioStation>, String>,
+    },
+    RadioFavoritesLoaded(Vec<RadioStation>),
+    RadioRecentLoaded(Vec<RadioStation>),
+    LocalLibraryLoaded {
+        tracks: Vec<LocalTrack>,
+        playlists: Vec<LocalPlaylist>,
+    },
+    LocalScanFinished(String),
+    DependencyInstalled {
+        kind: crate::dep_check::DepKind,
+        result: Result<String, String>,
+    },
 }
 
 // Keep unused-import-free compilation cleanly if KeeperStrategy isn't directly named here.

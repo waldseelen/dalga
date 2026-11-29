@@ -10,6 +10,7 @@ pub struct DedupeForm {
     pub duration_tol: u32,
     pub ignore_duration: bool,
     pub exact_only: bool,
+    pub preserve_variants: bool,
     pub keep: KeeperStrategy,
 }
 
@@ -21,6 +22,7 @@ impl Default for DedupeForm {
             duration_tol: d.duration_tolerance_sec,
             ignore_duration: d.ignore_duration,
             exact_only: d.exact_only,
+            preserve_variants: d.preserve_variants,
             keep: d.keep,
         }
     }

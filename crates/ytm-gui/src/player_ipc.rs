@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use serde_json::Value;
 
+use crate::media_source::MediaSource;
+use crate::playback_retry::RetryDecision;
 use crate::player::{PlayerSnapshot, PlayerState};
 
 const TIME_POS_REPAINT_MIN_INTERVAL: Duration = Duration::from_millis(200);
@@ -66,17 +68,22 @@ pub(crate) fn cleanup_ipc_endpoint(endpoint: &str) {
 }
 
 #[must_use]
-pub fn resolve_mpv_binary() -> &'static str {
+pub fn resolve_mpv_binary() -> String {
+    if let Some(found) = crate::dep_check::resolve_tool_binary(crate::dep_check::DepKind::Mpv) {
+        return found;
+    }
     #[cfg(unix)]
     if Path::new("/usr/bin/mpv").exists() {
-        return "/usr/bin/mpv";
+        return "/usr/bin/mpv".to_string();
     }
     #[cfg(windows)]
     {
-        return "mpv.exe";
+        "mpv.exe".to_string()
     }
     #[cfg(not(windows))]
-    "mpv"
+    {
+        "mpv".to_string()
+    }
 }
 
 pub(crate) fn connect_with_backoff(
@@ -207,6 +214,17 @@ pub(crate) fn apply_ipc_event_throttled(
                     video_id: video_id.clone(),
                 };
                 snap.last_error_kind = None;
+                snap.retry.reset();
+                snap.retry_at = None;
+                return true;
+            }
+            if let PlayerState::Retrying { video_id, .. } = &snap.state {
+                snap.state = PlayerState::Playing {
+                    video_id: video_id.clone(),
+                };
+                snap.last_error_kind = None;
+                snap.retry.reset();
+                snap.retry_at = None;
                 return true;
             }
             false
@@ -224,8 +242,29 @@ pub(crate) fn apply_ipc_event_throttled(
                     .unwrap_or("Stream playback failed");
                 let tail = log_path.map(read_mpv_log_tail).unwrap_or_default();
                 let err_kind = classify_mpv_log_error(&tail, err_txt);
-                snap.state = PlayerState::Error(err_kind.user_message());
                 snap.last_error_kind = Some(err_kind);
+                if matches!(snap.current_source, Some(MediaSource::Radio { .. })) {
+                    let vid = snap.state.video_id().unwrap_or_default().to_string();
+                    match snap.retry.on_error() {
+                        RetryDecision::Retry { attempt, delay } => {
+                            snap.state = PlayerState::Retrying {
+                                video_id: vid,
+                                attempt,
+                            };
+                            snap.retry_at = Some(now + delay);
+                        }
+                        RetryDecision::Offline => {
+                            snap.state = PlayerState::Offline;
+                            snap.retry_at = None;
+                        }
+                    }
+                } else {
+                    let msg = snap.last_error_kind.as_ref().map_or_else(
+                        || "Stream playback failed".to_string(),
+                        PlaybackErrorKind::user_message,
+                    );
+                    snap.state = PlayerState::Error(msg);
+                }
                 true
             }
             _ => false,
@@ -299,6 +338,17 @@ fn apply_property_change(
                 && Some(kbps) != snap.bitrate_kbps
             {
                 snap.bitrate_kbps = Some(kbps);
+                return true;
+            }
+        }
+        "media-title" => {
+            let next = data
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if next != snap.media_title {
+                snap.media_title = next;
                 return true;
             }
         }
