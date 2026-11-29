@@ -1,4 +1,4 @@
-# TASKS.md — Dalga Roadmap (v0.5.0 → v0.6.0)
+# TASKS.md — Dalga Roadmap (v0.5.0 → v0.5.5 → v0.6.0)
 
 Execution plan for the remaining multi-source player work. v0.1.0–v0.4.2 are shipped; their history lives in git, `CHANGELOG.md`, and `PROGRESS.md`. This file owns only open work, the locked decisions that still bind it, and non-goals.
 
@@ -31,7 +31,7 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 | R5 | Now Playing comes from mpv `media-title`. No ICY HTTP proxy, no metadata polling. |
 | R6 | Stream failure: 2 retries (2 s, 5 s), then an Offline badge. The station stays selected; never auto-switch. |
 | R7 | Request budget: 0 at startup, 0 until the Radio tab opens, max 500 stations per country, 50 search results, 8 s timeout, mirror rotation on failure. Click counter `/json/url/{uuid}` at most once per station per day, fire-and-forget. |
-| R8 | Schema: radio tables take `v5`; Phase 6 lyrics moves to `v6`. |
+| R8 | Schema: radio tables take `v5`; Phase 6 lyrics moves to `v7` (local favorites take `v6`, see H-D2). |
 | R9 | Globe is out of v0.5.0; deferred to v0.6.0 as an `Explore` view over the same data layer. |
 | R10 | RadioStack is owner-authored; usable as reference/validation data, never vendored as a seed. |
 
@@ -150,6 +150,96 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 
 ---
 
+## Phase 5.5 (v0.5.5) — Hotfix: Source Isolation, Radio/Local UX, Onboarding, Navigation
+
+> Release name for the whole hotfix is **v0.5.5** (Cargo workspace version, README, CHANGELOG, RELEASE_NOTES, ARCHITECTURE/CLAUDE headers, packaging metadata, `.desktop`/installer strings). Lyrics v2 stays Phase 6.
+
+### 5.5.0 Decisions (owner-confirmed + agent-chosen)
+
+| ID | Decision | Origin |
+| :--- | :--- | :--- |
+| H-D1 | **Source isolation:** likes, add-to-playlist, and `SyncQueue` staging exist only for `MediaSource::YouTube`. Radio and Local never touch YT Music state. Guard lives in the `ToggleLike` handler (`is_remote_account()`), not only in the view. | Owner |
+| H-D2 | **Local favorites:** radio favorites stay in `radio_favorites`; local music favorites go to new table `local_favorites` (keyed by path hash, survives rescans). **Schema `v6`** (idempotent `v5 → v6`). Phase 6 lyrics moves to `v7` (supersedes R8). | Owner |
+| H-D3 | **Live stream bar:** radio is `is_live`; no seek slider, no duration, fixed-width `LIVE` badge plus elapsed monospace. mpv `duration` events are ignored for live sources. | Agent |
+| H-D4 | **Radio next/prev** walk the *station context* (country / tag / favorites / search list) not the `PlayQueue`. Wraps at ends; never auto-skips on Offline (R6 stays). MPRIS and media keys use the same path. | Owner + Agent |
+| H-D5 | **Flags only:** country selectors show a flag with the full name in a hover tooltip. No country code text, no station count on the button. | Owner |
+| H-D6 | **Onboarding mode picker** on first run: Radio / Music Player (Local) / YouTube Music / Watch & Download (disabled until Phase 5.6). Stored in config, changeable in Settings. YT Music views show an empty-state "Connect account" card when unauthenticated; zero network and zero red ribbons in that state. | Owner |
+| H-D7 | **Left rail is the product spine:** grouped navigation (Library: Radio, Local, YouTube Music; Studio tools nested under YouTube Music; Watch / Download slots reserved). Collapsible to icon rail. | Owner |
+| H-D8 | **Dependencies:** `mpv`, `yt-dlp`, and `ffmpeg` are all system requirements (K6 reaffirmed). Detected, never bundled, never installed silently. | Owner |
+| H-D9 | **Layout rule:** no full-width flat lists. Two-pane (narrow rail + virtualized list) with dense rows; responsive at 900×600 and 1280×720 without horizontal overflow. | Agent |
+| H-D10 | **Ravn code reuse** is permitted (owner's own project, MIT/Apache-compatible); port to idiomatic Rust, do not shell out to Python. This is a documented exception to CLAUDE.md §1.7 for Ravn only. | Owner |
+
+### Task 5.5.1 — Source isolation (H1)
+- [ ] `MediaSource::is_remote_account()`; hide/disable heart, `+ playlist`, and context-menu sync actions for non-YouTube items
+- [ ] `ToggleLike` guard: non-YouTube source never writes `sync_queue`; routes to local/radio favorite instead
+- [ ] Schema v6 `local_favorites` + store API; local library heart/favorites view
+- [ ] verify: test radio/local `ToggleLike` leaves `sync_queue.len() == 0`; favorites persist across restart; v5 DB migrates
+
+### Task 5.5.2 — Live player bar (H2)
+- [ ] `PlayerSnapshot.is_live`; ignore mpv `duration` for live; hide slider; `LIVE` badge with stable width
+- [ ] verify: fake-runtime test emits no `seek_to` for live; bar width constant across 1000 time-pos events; idle repaint budget unchanged
+
+### Task 5.5.3 — Radio station context next/prev (H3)
+- [ ] `StationContext { list_id, stations: Arc<[RadioStation]>, idx }` set when a station is played from a list; next/prev wrap; works from bar, MPRIS, media keys
+- [ ] verify: unit tests for wrap, filter change, offline no-auto-skip
+
+### Task 5.5.4 — Radio & Local layout (H4)
+- [ ] Radio: flag-only country grid in a narrow rail, tag chips, virtualized dense station list, bottom detail strip; remove `TR` text and `(count)` labels
+- [ ] Local: Albums / Artists / Songs two-pane layout with fixed row height
+- [ ] Split `views/radio.rs` (343) and `views/player_bar.rs` (362) before adding code
+- [ ] verify: 700 rows `< 4 ms/frame`; screenshots at 900×600 and 1280×720 show no horizontal overflow; all strings TR/EN
+
+### Task 5.5.5 — First-run mode picker & no-account state (H5)
+- [ ] Mode picker card on first run + Settings entry; persisted `app_mode`
+- [ ] Unauthenticated YT Music: empty-state card, startup worker lanes for YT skipped (disabled-feature zero side effects)
+- [ ] verify: profile without `auth.json` boots with 0 requests and 0 ribbon errors; picker choice survives restart
+
+### Task 5.5.6 — Grouped left rail (H6)
+- [ ] Grouped, collapsible navigation (`GuiTab` grouping, `Workspace` mapping, icon rail); Studio tools nested under YouTube Music
+- [ ] verify: keyboard navigation, i18n TR/EN, active-tab highlight, layout at both viewport sizes
+
+### Task 5.5.7 — Release v0.5.5
+- [ ] Version bump `0.5.5` across Cargo workspace, README, CHANGELOG, RELEASE_NOTES, ARCHITECTURE/CLAUDE headers, packaging metadata, release workflow changelog section (complete notes per CLAUDE.md §1.9)
+- [ ] G1 gates; manual matrix: radio (MP3/HLS/ICY/offline, next/prev), local (favorite, scan), no-account first run, YT Music account run
+- [ ] Tag and CI only after explicit per-action user approval (CLAUDE.md §1.8)
+- [ ] verify: all G1 commands exit 0; `gh release view v0.5.5 --json assets`
+
+---
+
+## Phase 5.6 (post-v0.5.5) — Watch & Download (pure Rust, yt-dlp + mpv + ffmpeg)
+
+> Planned immediately after v0.5.5; release number assigned at kickoff (proposed v0.7.0 since Phase 6 owns v0.6.0). Ravn (`src/temp/ravn`) is the design and porting reference for yt-dlp handling.
+
+### 5.6.0 Decisions
+
+| ID | Decision | Origin |
+| :--- | :--- | :--- |
+| W-D1 | New crate `ytm-media`; GUI and CLI depend on it; GUI never performs I/O (`WorkerCmd` / `WorkerEvent`). | Agent |
+| W-D2 | yt-dlp is the only extractor/downloader protocol: probe (`--dump-single-json`), flat playlist, progress via `--newline` + `--progress-template`, structured error mapping. Typed arg builder, no shell. | Owner + Agent |
+| W-D3 | **ffmpeg is a system requirement** (merge video+audio, mp3 extraction); we only pass flags to yt-dlp. **No** ffmpeg editing, filters, conversion UI, or normalization. | Owner |
+| W-D4 | Two top-level rail items: **Watch** (stream via mpv + yt-dlp, quality picker, add to queue) and **Download** (queue, batch playlists, quality/format picker, progress/ETA/cancel/retry, open folder). | Owner |
+| W-D5 | Formats: video mp4/webm/mkv with resolution presets; audio mp3/m4a/opus. Playlist batch with selectable entries and `--download-archive` skip. | Owner |
+| W-D6 | Queue: bounded, default 2 concurrent, cancellable (`kill_on_drop`), persisted in SQLite (`download_jobs`, schema `v8`), resumes after restart. | Agent |
+| W-D7 | Not ported from Ravn: converter/audio normalizer/mixers, torrent, aria2, plugin system, subtitle manager, Python/Vue layers. | Owner |
+| W-D8 | Bottleneck rule: every stage bounded (jobs, probe concurrency 2, log lines, thumbnails); no per-frame work; idle means zero repaint. | Owner + Agent |
+
+### Task 5.6.1 — `ytm-media` core
+- [ ] Locate/verify yt-dlp+ffmpeg; probe, format list → user presets; arg builder; progress parser; error mapper
+- [ ] verify: fixtures from real yt-dlp output, no network in tests
+### Task 5.6.2 — Queue & persistence
+- [ ] Bounded job queue, state machine (Queued → Running → Done/Failed/Cancelled), SQLite persistence, CLI `ytm dl <url>` (dry-run default, `--execute`)
+- [ ] verify: fake-runner tests for cancel, retry, restart resume
+### Task 5.6.3 — Download tab UI
+- [ ] URL paste → probe → format/quality → enqueue; batch playlist selector; job rows with progress/speed/ETA
+- [ ] verify: virtualized rows, TR/EN, G1 gates
+### Task 5.6.4 — Watch tab & mpv streaming
+- [ ] `MediaSource::Video` stream from URL via mpv `ytdl_format`; quality picker; context-menu "Watch" / "Download…" from YT Music tracks
+- [ ] verify: single mpv instance preserved; mode switch keeps position
+### Task 5.6.5 — Release
+- [ ] README, dependency docs, release notes, gates; tag/CI only with explicit approval
+
+---
+
 ## Phase 6 (v0.6.0) — Dalga Lyrics v2: Multi-Provider Sync Engine (`better-lyrics` Inspired)
 
 > Zero-CAPTCHA / zero-Turnstile native Rust pipeline. Inspired by `/tmp/better-lyrics` (`selection.ts`, `providerPin.ts`, `segmentMap.ts`, `translation.ts`, `lyricsDock/`), adapted strictly to Dalga's Rust + SQLite + `egui` architecture.
@@ -265,4 +355,4 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 
 - **Radio Explore globe:** textured sphere (equirectangular dark/light map) + clustered markers over the existing radio data layer. Budget 8–12 h; must prove under 4 ms/frame while dragging before merge. No new data work.
 - **Embedded libmpv render:** after video-window risk measurement.
-- **Windows archive split (GUI-primary + separate CLI):** the end-user Windows zip currently ships `ytm.exe` (CLI/TUI) and `ytm-gui.exe` (egui desktop) side by side, which raises a "which one do I open?" question. Promote the GUI as the primary brand binary (`dalga.exe`) and either rename the CLI to `dalga-cli.exe` or move it into a separate `...-cli.zip`, leaving a single double-click-to-run file in the main archive. Packaging/naming only; does not block any release.
+- **Windows/Linux archive primary binary rename (packaging):** the end-user archives ship `ytm.exe` (CLI/TUI) and `ytm-gui` (egui desktop) side by side, which raises a "which one do I open?" question. The primary double-click binary is now branded **`dalga`** / **`dalga.exe`** inside the archives (CLI `ytm`/`ytm.exe` rides along in the same archive), and `SHA256SUMS.txt` carries exactly two lines (one Linux `.tar.gz`, one Windows `.zip`). Build/bin names and local install scripts are unchanged (packaging-only).

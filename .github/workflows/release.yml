@@ -69,11 +69,11 @@ jobs:
         run: |
           PKG="ytm-architect-${{ steps.meta.outputs.tag }}-${{ matrix.target }}"
           mkdir -p "dist/${PKG}/config"
-          cp target/release/ytm target/release/ytm-gui "dist/${PKG}/"
+          cp target/release/ytm-gui "dist/${PKG}/dalga"
+          cp target/release/ytm "dist/${PKG}/"
           cp config/*.toml "dist/${PKG}/config/"
           cp README.md LICENSE-MIT LICENSE-APACHE "dist/${PKG}/"
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
-          (cd target/release && sha256sum ytm ytm-gui) > "dist/${PKG}.binaries.sha256"
 
       - name: Package release archive (Windows)
         if: runner.os == 'Windows'
@@ -83,13 +83,12 @@ jobs:
           $pkg = "ytm-architect-$tag-${{ matrix.target }}"
           $root = "dist/$pkg"
           New-Item -ItemType Directory -Force -Path "$root/config" | Out-Null
-          Copy-Item target/release/ytm.exe, target/release/ytm-gui.exe $root/
+          # Primary double-click binary branded dalga.exe; CLI (ytm.exe) rides along
+          Copy-Item target/release/ytm-gui.exe "$root/dalga.exe"
+          Copy-Item target/release/ytm.exe $root/
           Copy-Item config/*.toml $root/config/
           Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE $root/
           Compress-Archive -Path "$root/*" -DestinationPath "dist/$pkg.zip" -Force
-          $h1 = (Get-FileHash target/release/ytm.exe -Algorithm SHA256).Hash.ToLower()
-          $h2 = (Get-FileHash target/release/ytm-gui.exe -Algorithm SHA256).Hash.ToLower()
-          @("$h1  ytm.exe", "$h2  ytm-gui.exe") | Set-Content -Encoding utf8 "dist/$pkg.binaries.sha256"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -98,7 +97,6 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
-            dist/*.binaries.sha256
 
   publish:
     name: Publish GitHub Release
@@ -122,7 +120,6 @@ jobs:
           mkdir -p release-files
           cp artifacts/*.tar.gz artifacts/*.zip release-files/
           (cd release-files && sha256sum ytm-architect-*) > release-files/SHA256SUMS.txt
-          cat artifacts/*.binaries.sha256 >> release-files/SHA256SUMS.txt
           {
             echo "## Dalga ${TAG} (\`ytm-architect\`) — Linux & Windows Release"
             echo ""
@@ -152,8 +149,8 @@ jobs:
               echo ""
             fi
             echo "### Downloads"
-            echo "- **Linux (x86_64):** \`ytm-architect-${TAG}-linux-x86_64.tar.gz\` (\`ytm-gui\`, \`ytm\`)"
-            echo "- **Windows (x86_64):** \`ytm-architect-${TAG}-windows-x86_64.zip\` (\`ytm-gui.exe\`, \`ytm.exe\`)"
+            echo "- **Linux (x86_64):** \`ytm-architect-${TAG}-linux-x86_64.tar.gz\` — run \`./dalga\` (CLI/TUI: \`./ytm\`)"
+            echo "- **Windows (x86_64):** \`ytm-architect-${TAG}-windows-x86_64.zip\` — double-click \`dalga.exe\` (CLI/TUI: \`ytm.exe\`)"
             echo ""
             echo "### SHA-256 Checksums"
             echo '```text'
