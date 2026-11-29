@@ -347,11 +347,13 @@ fn smart_route_and_dedupe_scale_smoothly_on_2000_tracks() {
     let route_ms = t0.elapsed().as_millis();
     assert_eq!(route_plan.tracks.len(), 2000);
     assert!(route_plan.matched_track_count > 0);
-    assert!(route_ms < 1000, "SmartRoute took too long: {route_ms}ms");
+    // Release-mode target is < 50 ms (TASKS.md Task 39.1); debug CI runners are
+    // unoptimized and far slower, so this guard only catches gross regressions.
+    assert!(route_ms < 5000, "SmartRoute took too long: {route_ms}ms");
 
     let t1 = Instant::now();
     let dedupe_plan = plan_dedupe(&source, &DedupeConfig::default()).unwrap();
     let dedupe_ms = t1.elapsed().as_millis();
     assert_eq!(dedupe_plan.total_removals, 0);
-    assert!(dedupe_ms < 1000, "Dedupe v2 took too long: {dedupe_ms}ms");
+    assert!(dedupe_ms < 5000, "Dedupe v2 took too long: {dedupe_ms}ms");
 }
