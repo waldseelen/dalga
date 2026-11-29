@@ -265,3 +265,4 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 
 - **Radio Explore globe:** textured sphere (equirectangular dark/light map) + clustered markers over the existing radio data layer. Budget 8–12 h; must prove under 4 ms/frame while dragging before merge. No new data work.
 - **Embedded libmpv render:** after video-window risk measurement.
+- **Windows archive split (GUI-primary + separate CLI):** the end-user Windows zip currently ships `ytm.exe` (CLI/TUI) and `ytm-gui.exe` (egui desktop) side by side, which raises a "which one do I open?" question. Promote the GUI as the primary brand binary (`dalga.exe`) and either rename the CLI to `dalga-cli.exe` or move it into a separate `...-cli.zip`, leaving a single double-click-to-run file in the main archive. Packaging/naming only; does not block any release.
