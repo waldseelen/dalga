@@ -144,9 +144,9 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 - [x] **31.1 Verification**
   - [x] G1 gates; regression of v0.2.0–v0.4.0 flows; radio/local/video manual matrix on Linux; Windows build smoke by owner
   - [x] verify: all G1 commands exit 0; radio matrix covers MP3, HLS, ICY, offline badge, country switch, import/export
-- [ ] **31.2 Publish**
-  - [ ] Bump `0.5.0`, README (multi-source screenshots), tag, CI Linux + Windows, `SHA256SUMS.txt`
-  - [ ] verify: `gh release view v0.5.0 --json assets`
+- [x] **31.2 Publish**
+  - [x] Bump `0.5.0`, README (multi-source screenshots), tag, CI Linux + Windows, `SHA256SUMS.txt`
+  - [x] verify: `gh release view v0.5.0 --json assets` (Linux + Windows archives + `SHA256SUMS.txt` present; CI run `46243521840` success)
 
 ---
 

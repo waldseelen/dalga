@@ -15,6 +15,14 @@ Sole authority for dates, release status, and gate verification outputs.
   - `wc -l`: **PASS** 0 `.rs` files > 400 lines
 - **Delivered in v0.5.0:** Multi-source player foundation (`MediaSource`/`PlayableItem`, session/MPRIS per source), Radio workspace (Radio Browser, schema v5, SVG flags, retry state machine, M3U/XSPF import/export), Local Library (`lofty` tags/covers, `notify` watch, local search/playlists), Video window (single-mpv borderless), System Check & first run, Smart Route Studio tool (Tasks 39–40), Dedupe v2 overhaul (Task 41), and the §0.3 performance pre-flight (off-thread artwork decode, bounded runtimes, `Arc<[Track]>` clone removal, `frame_budget` harness).
 - **Release notes:** `CHANGELOG.md` `## [v0.5.0]` section (extracted into GitHub Release body by `release.yml`).
+- **CI:** Release (Linux & Windows) run `46243521840` **success** (Linux + Windows build, package, publish).
+- **Verified `SHA256SUMS.txt` (`v0.5.0`):**
+  - `ytm-architect-v0.5.0-linux-x86_64.tar.gz`: `abe4f4075571f1806e32bc00b45017203aa526baf65d3c48f41eadbcaa8b432b`
+  - `ytm-architect-v0.5.0-windows-x86_64.zip`: `f5e6eec8bba19fa9ad7954b1ba55923b28ebecb1e905de37bf798c695bb46cf2`
+  - `ytm` (Linux): `060073447314f1bd41a81030d9bf1f45cc363bce2608b4322cd3a0c2c111e433`
+  - `ytm-gui` (Linux): `0b81c6827dd10a1f6df1bda16f5b5ae5afd3cb029d337f68300da4b328deaeef`
+  - `ytm.exe` (Windows): `4e4f2e1233f304ceb2bc482aadc9e86dcb4f971c4236a1ed0e8dc696b24230d7`
+  - `ytm-gui.exe` (Windows): `cd11d524f3bf8e39c2f7f52835b434812503019081ba1caa5781cc1fe501bccc`
 
 ---
 
