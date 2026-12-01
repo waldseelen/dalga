@@ -167,35 +167,45 @@ fn show_songs_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
     let mut play_idx: Option<usize> = None;
     let mut fav_toggle: Option<String> = None;
     let favorite_ids = &app.favorite_ids;
+    const SONG_ROW_H: f32 = 28.0;
     ScrollArea::vertical()
         .id_salt("local_songs_rows")
         .auto_shrink([false, false])
-        .show_rows(ui, 36.0, filtered.len(), |ui, range| {
+        .max_height(ui.available_height())
+        .show_rows(ui, SONG_ROW_H, filtered.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             for idx in range {
                 let t = filtered[idx];
-                ui.horizontal(|ui| {
-                    if ui.small_button(">").clicked() {
-                        play_idx = Some(idx);
-                    }
-                    let fav = favorite_ids.contains(&format!("file:{}", t.path));
-                    let color = if fav {
-                        egui::Color32::from_rgb(235, 85, 115)
-                    } else {
-                        ui.visuals().weak_text_color()
-                    };
-                    if ui
-                        .add(egui::Button::image(Icon::Heart.image(13.0, color)))
-                        .clicked()
-                    {
-                        fav_toggle = Some(t.path.clone());
-                    }
-                    ui.strong(&t.title);
-                    ui.label(
-                        RichText::new(format!("{} · {}", t.artist, t.album))
-                            .small()
-                            .color(ui.visuals().weak_text_color()),
-                    );
-                });
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), SONG_ROW_H),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        if ui.small_button(">").clicked() {
+                            play_idx = Some(idx);
+                        }
+                        let fav = favorite_ids.contains(&format!("file:{}", t.path));
+                        let color = if fav {
+                            egui::Color32::from_rgb(235, 85, 115)
+                        } else {
+                            ui.visuals().weak_text_color()
+                        };
+                        if ui
+                            .add(egui::Button::image(Icon::Heart.image(13.0, color)))
+                            .clicked()
+                        {
+                            fav_toggle = Some(t.path.clone());
+                        }
+                        ui.add(egui::Label::new(RichText::new(&t.title).strong()).truncate());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("{} · {}", t.artist, t.album))
+                                    .small()
+                                    .color(ui.visuals().weak_text_color()),
+                            )
+                            .truncate(),
+                        );
+                    },
+                );
             }
         });
 
@@ -226,23 +236,33 @@ fn show_favorites_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiAp
     }
 
     let mut play_list: Option<Vec<LocalTrack>> = None;
+    const FAV_ROW_H: f32 = 28.0;
     ScrollArea::vertical()
         .id_salt("local_favorites_rows")
         .auto_shrink([false, false])
-        .show_rows(ui, 30.0, favorites.len(), |ui, range| {
+        .max_height(ui.available_height())
+        .show_rows(ui, FAV_ROW_H, favorites.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             for idx in range {
                 let t = favorites[idx];
-                ui.horizontal(|ui| {
-                    if ui.small_button(">").clicked() {
-                        play_list = Some(vec![t.clone()]);
-                    }
-                    ui.strong(&t.title);
-                    ui.label(
-                        RichText::new(format!("{} · {}", t.artist, t.album))
-                            .small()
-                            .color(ui.visuals().weak_text_color()),
-                    );
-                });
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), FAV_ROW_H),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        if ui.small_button(">").clicked() {
+                            play_list = Some(vec![t.clone()]);
+                        }
+                        ui.add(egui::Label::new(RichText::new(&t.title).strong()).truncate());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("{} · {}", t.artist, t.album))
+                                    .small()
+                                    .color(ui.visuals().weak_text_color()),
+                            )
+                            .truncate(),
+                        );
+                    },
+                );
             }
         });
 
@@ -260,23 +280,33 @@ fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) 
     let rows: Vec<_> = albums.into_iter().collect();
     let suffix = tr(lang, Key::LocalTracksSuffix);
     let mut play_list: Option<Vec<LocalTrack>> = None;
+    const GROUP_ROW_H: f32 = 28.0;
     ScrollArea::vertical()
         .id_salt("local_albums_scroll")
         .auto_shrink([false, false])
-        .show_rows(ui, 30.0, rows.len(), |ui, range| {
+        .max_height(ui.available_height())
+        .show_rows(ui, GROUP_ROW_H, rows.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             for idx in range {
                 let ((album, artist), tracks) = &rows[idx];
-                ui.horizontal(|ui| {
-                    if ui.small_button(">").clicked() {
-                        play_list = Some(tracks.iter().map(|t| (*t).clone()).collect());
-                    }
-                    ui.strong(album);
-                    ui.label(
-                        RichText::new(format!("{artist} · {} {suffix}", tracks.len()))
-                            .small()
-                            .color(ui.visuals().weak_text_color()),
-                    );
-                });
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), GROUP_ROW_H),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        if ui.small_button(">").clicked() {
+                            play_list = Some(tracks.iter().map(|t| (*t).clone()).collect());
+                        }
+                        ui.add(egui::Label::new(RichText::new(album).strong()).truncate());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("{artist} · {} {suffix}", tracks.len()))
+                                    .small()
+                                    .color(ui.visuals().weak_text_color()),
+                            )
+                            .truncate(),
+                        );
+                    },
+                );
             }
         });
     if let Some(list) = play_list {
@@ -293,23 +323,33 @@ fn show_artists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp)
     let rows: Vec<_> = artists.into_iter().collect();
     let suffix = tr(lang, Key::LocalTracksSuffix);
     let mut play_list: Option<Vec<LocalTrack>> = None;
+    const GROUP_ROW_H: f32 = 28.0;
     ScrollArea::vertical()
         .id_salt("local_artists_scroll")
         .auto_shrink([false, false])
-        .show_rows(ui, 30.0, rows.len(), |ui, range| {
+        .max_height(ui.available_height())
+        .show_rows(ui, GROUP_ROW_H, rows.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             for idx in range {
                 let (artist, tracks) = &rows[idx];
-                ui.horizontal(|ui| {
-                    if ui.small_button(">").clicked() {
-                        play_list = Some(tracks.iter().map(|t| (*t).clone()).collect());
-                    }
-                    ui.strong(artist);
-                    ui.label(
-                        RichText::new(format!("{} {suffix}", tracks.len()))
-                            .small()
-                            .color(ui.visuals().weak_text_color()),
-                    );
-                });
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), GROUP_ROW_H),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        if ui.small_button(">").clicked() {
+                            play_list = Some(tracks.iter().map(|t| (*t).clone()).collect());
+                        }
+                        ui.add(egui::Label::new(RichText::new(artist).strong()).truncate());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("{} {suffix}", tracks.len()))
+                                    .small()
+                                    .color(ui.visuals().weak_text_color()),
+                            )
+                            .truncate(),
+                        );
+                    },
+                );
             }
         });
     if let Some(list) = play_list {
