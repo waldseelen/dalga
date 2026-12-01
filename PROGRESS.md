@@ -4,6 +4,27 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-01 — Unified v0.6.0 Implementation Complete (Waves A–D: Phase 5.5 Fixes, Phase 8 Audit, Win11 Stabilization Phases 2–6, Phase 5.6 Watch & Download)
+
+- **Gate Verification (Full 7-Crate Workspace):**
+  - `cargo fmt --all -- --check`: **PASS** exit 0
+  - `cargo check --workspace --all-targets`: **PASS** exit 0, 0 warnings
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** exit 0, 0 warnings
+  - `cargo test --workspace`: **PASS** exit 0 (`283 passed, 0 failed` across all 7 crates: `ytm-core`, `ytm-store`, `ytm-ops`, `ytm-enrich`, `ytm-media`, `ytm-cli`, `ytm-gui`)
+  - `cargo run --release --bin frame_budget -- --check`: **PASS** `700-row 0.166 ms/frame`, `idle 0.002 ms/frame`, `BUDGET OK`
+  - `wc -l`: **PASS** `0` `.rs` files > 400 lines
+  - Static Audit (`rg "Command::new" crates/`): **PASS** only inside `crates/ytm-gui/src/process_util.rs` (`silent_std_command`/`silent_tokio_command`) and `crates/ytm-media/src/lib.rs` (`silent_tokio_command`, `CREATE_NO_WINDOW`)
+  - Legacy Ref Audit (`rg -ni "ytm-architect|ytm-gui|ytm\.exe|ytm\.sqlite|mpv\.net"`): **PASS** zero leaks in shipped binaries, workflows, pipes, or install commands (`mpv.net` removed)
+  - Windows cross-compile (`cargo check --workspace --target x86_64-pc-windows-gnu`): **BLOCKED (host toolchain)** — `x86_64-pc-windows-gnu` rustup target installed, but `libsqlite3-sys` C build requires `x86_64-w64-mingw32-gcc` (not installed on Linux host).
+- **Delivered:**
+  - **Wave A (Phase 5.5 quality fixes + Phase 8 audit):** split `i18n_keys.rs` (`i18n_keys_list.rs`) and `context_menu_model.rs` (`context_menu_model_tests.rs`); closed `H-D1` `SyncQueue` leaks in `context_menu_model`, `context_menu`, `player_bar_right`, and `app_frame`; removed double per-frame queue clone in `player_bar_left` and per-frame clones in `radio.rs`; virtualized `Local` Albums/Artists via `show_rows`; deduplicated zero-alloc `LIVE` badge & guarded `PlayerController::seek_absolute` for live streams; enforced `H-D5` flag-only pinned countries in `radio_rail.rs`; added cancellable `notify` folder watcher; localized remaining Radio/Local/Player strings (TR+EN); audited Phase 8 (`smart_route*`, `dedupe*`).
+  - **Wave B (Windows 11 Stabilization Phases 2–6):** added `process_util.rs` (`CREATE_NO_WINDOW`, `ShellExecuteW`, `WinJobObject`), `single_instance.rs` (`Local\DalgaSingleInstanceMutex`), `win_reveal.rs` (`ShowWindowAsync` watchdog + `-32000` coord guard); replaced `reg.exe` loop in `theme_detect.rs` with in-process `RegGetValueW` (30s interval); added `SpawnBackoff`; rewrote `dep_installer.rs` to in-process `sevenz-rust` / `zip` extraction (`shinchiro`/`gyan.dev`/`yt-dlp`, `"Install All Missing"`) and `dep_check.rs` live Registry `Path` refresh; removed `winget install mpv.net`.
+  - **Wave C (Phase 5.6 Watch & Download):** added workspace crate `crates/ytm-media` (typed arg builder, Ravn-inspired error classifier, progress parser, probe + offline fixtures, presets, bounded `JobQueue`, `run_download` + fake-runner test), SQLite `schema v7` (`download_jobs`), `dalga-cli dl` (dry-run default), `worker_media_dl.rs`, `views/download.rs`, `views/download_queue.rs`, `views/watch.rs`, enabled Mode Picker card, and YT Music track context-menu `"Download"` action.
+  - **Wave D (Docs & Roadmap):** reorganized `TASKS.md` (`v0.6.0` completed waves; Lyrics v2 on `schema v8` + Perf moved to `v0.7.0+`), updated `ARCHITECTURE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`, and `PROGRESS.md`.
+- **Not run (pending owner host/approval):** manual Windows 11 6-point runtime acceptance matrix, Linux display screenshots, and `git tag v0.6.0` / `git push` / CI release dispatch (`CLAUDE.md` §1.8).
+
+---
+
 ## 2026-12-01 — Phase 1 (P0): Full Rebrand (`ytm`/`ytm-architect` -> `dalga`) & Windows PE Metadata
 
 - **Scope:** bin/artifact/path/pipe/env/string rebrand only; crate dirs stay `crates/ytm-*` (owner-approved). Workspace version `0.5.5 -> 0.6.0`.

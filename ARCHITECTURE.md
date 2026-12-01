@@ -1,6 +1,6 @@
 # ARCHITECTURE.md
 
-Architectural blueprint and code locator for **Dalga** (internal workspace `ytm-architect`: binaries `ytm-gui` and `ytm`). Keep crate boundaries strict and source files `<= 400` lines.
+Architectural blueprint and code locator for **Dalga** (workspace `dalga`: binaries `dalga` and `dalga-cli`). Keep crate boundaries strict and source files `<= 400` lines.
 
 ---
 
@@ -8,21 +8,22 @@ Architectural blueprint and code locator for **Dalga** (internal workspace `ytm-
 
 ```text
 YTMUSICFY/
-├── Cargo.toml                   # 6-crate workspace manifest & shared dependencies
+├── Cargo.toml                   # 7-crate workspace manifest & shared dependencies
 ├── CLAUDE.md                    # Binding rules & read order
 ├── SPEC.md / GLOSSARY.md        # Domain contracts & canonical terminology
-├── TASKS.md                     # Active v0.5.5–v0.6.0 roadmap & locked product decisions
+├── TASKS.md                     # Active v0.6.0–v0.7.0+ roadmap & locked product decisions
 ├── PROGRESS.md                  # Dates, releases, and verified gate outputs
 ├── assets/brand/                # Dalga Concept A monochrome 3D PNGs, .ico, .desktop, drafts/
 ├── config/                      # config.example.toml, genres.example.toml
 ├── tests/fixtures/              # Sanitized InnerTube JSON payloads for deterministic tests
 └── crates/
     ├── ytm-core/                # InnerTube HTTP/2 client, SAPISIDHASH auth, recursive parsers, FetchManifest
-    ├── ytm-store/               # ProjectDirs paths, SQLite persistence, snapshots, export/import
-    ├── ytm-ops/                 # Pure deterministic planning (dedupe, LIS sort, set ops, health, restore diff)
+    ├── ytm-store/               # ProjectDirs paths, SQLite persistence (schema v7), snapshots, export/import
+    ├── ytm-ops/                 # Pure deterministic planning (dedupe, LIS sort, set ops, health, smart route)
     ├── ytm-enrich/              # Rate-limited MusicBrainz / Last.fm / Deezer / ListenBrainz genre & year splitter
-    ├── ytm-cli/                 # Clap CLI + Ratatui TUI
-    └── ytm-gui/                 # eframe/egui desktop app, 3-lane Tokio worker, mpv IPC player, MPRIS2/SMTC
+    ├── ytm-media/               # Pure-Rust yt-dlp + ffmpeg probe, arg builder, progress parser & bounded job queue
+    ├── ytm-cli/                 # Clap CLI (`dalga-cli`, incl. `dl`) + Ratatui TUI
+    └── ytm-gui/                 # eframe/egui desktop app (`dalga`), Tokio worker, mpv IPC player, MPRIS2/SMTC
 ```
 
 ---
@@ -30,19 +31,21 @@ YTMUSICFY/
 ## 2. Crate Dependency Graph & Layer Flow
 
 ```text
-ytm-gui (eframe/egui + 3-lane worker + mpv IPC + MPRIS2/SMTC) ──┐
-ytm-cli (Clap CLI + Ratatui TUI)                               ──┼──> ytm-ops (pure planners)
-                                                                 ├──> ytm-enrich -> ytm-store, ytm-core
-                                                                 ├──> ytm-store  -> ytm-core
-                                                                 └──> ytm-core   (zero sibling deps)
+ytm-gui (`dalga` desktop + worker + mpv IPC + MPRIS2/SMTC) ──┐
+ytm-cli (`dalga-cli` + Ratatui TUI)                        ──┼──> ytm-media  (yt-dlp + ffmpeg queue, zero sibling deps)
+                                                             ├──> ytm-ops    (pure planners)
+                                                             ├──> ytm-enrich -> ytm-store, ytm-core
+                                                             ├──> ytm-store  -> ytm-core
+                                                             └──> ytm-core   (zero sibling deps)
 ```
 
 - **`ytm-core`**: zero sibling crate dependencies; owns `InnerTubeClientTrait`, `HttpTransport`, recursive JSON tree search, `PlaylistAccess`, `FetchManifest`, chunked playlist mutations (`<= 50` actions/POST).
-- **`ytm-store`**: depends only on `ytm-core` models; owns `ProjectDirs::from("io", "ytm-architect", "ytm-architect")`, SQLite migrations, `0600` secret file writes, atomic pre-mutation snapshots, `staged_ops`, `playlist_cache`, `playback_session`.
+- **`ytm-store`**: depends only on `ytm-core` models; owns `ProjectDirs::from("", "", "dalga")`, SQLite migrations (`schema v7`: `local_favorites` v6, `download_jobs` v7), `0600` secret file writes, atomic pre-mutation snapshots, `staged_ops`, `playlist_cache`, `playback_session`.
 - **`ytm-ops`**: depends only on `ytm-core` models; pure deterministic algorithms with zero network/FS IO.
 - **`ytm-enrich`**: checks `ytm-store` SQLite cache before rate-limited external metadata queries.
-- **`ytm-cli`**: CLI subcommands (`--dry-run` default), pre-mutation snapshot guard, Ratatui TUI.
-- **`ytm-gui`**: desktop UI, `Brand`, `Theme`, `mpv` IPC playback, `ArtworkCache`, and 3-lane `WorkerLane` backend.
+- **`ytm-media`**: zero sibling crate dependencies; typed `yt-dlp` probe/arg builder, progress parser, bounded `JobQueue`, and `CREATE_NO_WINDOW` async runner.
+- **`ytm-cli`**: CLI subcommands (`--dry-run` default, including `dalga-cli dl`), pre-mutation snapshot guard, Ratatui TUI.
+- **`ytm-gui`**: desktop UI (`dalga`), `Brand`, `Theme`, `mpv` IPC playback, `ArtworkCache`, Win32 stabilization (`logging`, `single_instance`, `win_reveal`, `process_util`), and Tokio worker lanes.
 
 ---
 

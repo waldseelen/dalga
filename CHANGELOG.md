@@ -3,6 +3,26 @@
 All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 `.github/workflows/release.yml` extracts the matching `## [vX.Y.Z]` section directly into GitHub Release notes.
 
+## [v0.6.0] — 2026-12-01
+
+**Windows 11 Production Stabilization, Full Dalga Rebrand, Quality Hardening & Watch/Download (`ytm-media`).**
+
+### Added
+
+- **Full Dalga Rebrand & Windows PE Metadata:** primary desktop binary `dalga` (`dalga.exe`) with embedded `dalga.ico` + PE VersionInfo (`build.rs`), CLI `dalga-cli`, single-level `%APPDATA%\dalga` / `%LOCALAPPDATA%\dalga`, `dalga.sqlite` with automatic one-time legacy DB migration, `\\.\pipe\dalga-mpv-*`, and `DALGA_*` env vars.
+- **Portable File Logging & Fatal Crash Dialog (`logging.rs`):** line-flushed `dalga.log` next to `dalga.exe` (5 MiB rotation, fallback to `%LOCALAPPDATA%\dalga\logs`), `dalga-crash.log`, panic hook + Win32 `MessageBoxW`, and startup/HWND/first-frame/dependency/mpv/yt-dlp telemetry.
+- **Single-Instance Guard (`single_instance.rs`):** Windows `Local\DalgaSingleInstanceMutex` restores and focuses the existing Dalga window instead of opening duplicate instances.
+- **Win32 Visibility Watchdog (`win_reveal.rs`):** extracts native `HWND` inside `eframe::CreationContext` and invokes `ShowWindowAsync(SW_SHOW)` if stuck at `WS_VISIBLE = 0`, plus `-32000` minimized coordinate sanitization.
+- **Zero-Flash Subprocess Layer (`process_util.rs`):** every child process spawns with `CREATE_NO_WINDOW`; `theme_detect.rs` reads `AppsUseLightTheme` in-process via `RegGetValueW` (zero `reg.exe` spawns, 30s interval); `mpv.exe` attaches to a Win32 Job Object (`KILL_ON_JOB_CLOSE`); `browser_launch.rs` uses `ShellExecuteW`.
+- **Self-Contained Dependency Provisioning (`dep_installer.rs`, `dep_check.rs`, `views/system_check.rs`):** pure-Rust in-process `sevenz-rust` / `zip` downloads for standalone `mpv.exe` (`shinchiro` / `zhongfly`), `yt-dlp.exe` (SHA-256 + PE check), and `ffmpeg.exe`/`ffprobe.exe` (`gyan.dev`), `"Install All Missing"` button, live Windows Registry `Path` refresh on `Recheck`, and complete removal of `winget install mpv.net`.
+- **Watch & Download (`crates/ytm-media`, `schema v7`, `dalga-cli dl`, `views/watch.rs`, `views/download.rs`):** pure-Rust `yt-dlp` + `ffmpeg` probe, typed arg builder (`--` barrier), progress parser, bounded `JobQueue` (`max_concurrent=2`, `cap=500`), SQLite `download_jobs` persistence (`v6 -> v7`), dry-run-by-default `dalga-cli dl`, Watch & Download left-rail workspaces, enabled Mode Picker card, and YouTube track context-menu `"Download"` shortcut.
+
+### Improved & Fixed
+
+- **Strict Source Isolation (`H-D1`):** closed `SyncQueue` leaks in `context_menu_model.rs`, `context_menu.rs`, `player_bar_right.rs`, and `app_frame.rs` so Radio/Local items never expose YouTube playlist/radio/link actions.
+- **Frame Loop & Live Radio:** eliminated double per-frame `PlayQueue` clone in `player_bar_left.rs`, removed per-frame `favorites`/`recent` clones in `radio.rs`, virtualized `Local` Albums/Artists via `ScrollArea::show_rows`, deduplicated the zero-alloc `LIVE` badge, guarded `PlayerController::seek_absolute` for live streams, enforced `H-D5` flag-only pinned countries in `radio_rail.rs`, and added cancellable `notify` folder watchers.
+- **400-Line Cap & i18n:** split `i18n_keys.rs` (`i18n_keys_list.rs`) and `context_menu_model.rs` (`context_menu_model_tests.rs`) so zero `.rs` files exceed 400 lines; localized remaining Radio, Local, Player, Watch, and Download strings in TR & EN.
+
 ## [v0.5.5] — 2026-11-29
 
 Dalga grows up as a **daily driver**: the interface is rebuilt around how the app is actually used (Radio and local files first, YouTube Music when an account exists), playback stops lying about live radio, and the two things that used to leak across sources — likes and the queue — are now strictly isolated.

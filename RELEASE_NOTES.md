@@ -1,6 +1,6 @@
 # Dalga v0.6.0 Release Notes
 
-**Release Date:** 2026-11-29
+**Release Date:** 2026-12-01
 **Version:** 0.6.0
 **Codename:** "First Light"
 
@@ -8,7 +8,7 @@
 
 ## Highlights
 
-This release is a **Windows 11 production stabilization** and a **full rebrand** from the old `ytm` / `ytm-architect` names to **Dalga** (`dalga` desktop, `dalga-cli` command line). The desktop window now appears reliably on first launch, child processes no longer flash console windows or steal focus, all diagnostics are written to a log file next to `dalga.exe`, and the missing `mpv` / `yt-dlp` / `ffmpeg` tools can be installed with one click.
+This release consolidates **Windows 11 production stabilization**, the **full Dalga rebrand** (`dalga` desktop, `dalga-cli` command line), **Phase 5.5 multi-source quality hardening**, and **Phase 5.6 Watch & Download** (`ytm-media`, `schema v7`, `dalga-cli dl`). The desktop window now reveals reliably on Windows 11, child processes spawn with `CREATE_NO_WINDOW` (zero `reg.exe` / `conhost.exe` flashes), diagnostics flush in real time to `dalga.log` beside `dalga.exe`, missing `mpv`/`yt-dlp`/`ffmpeg` tools install in-process with one click, and Watch & Download workspaces stream or download media natively in pure Rust.
 
 ---
 
@@ -37,6 +37,11 @@ This release is a **Windows 11 production stabilization** and a **full rebrand**
 ### Self-contained dependency provisioning
 - **Settings → System Check → Auto Install** downloads official standalone `mpv.exe` (real CLI, never `mpv.net`), `yt-dlp.exe`, and `ffmpeg.exe`/`ffprobe.exe` into `%LOCALAPPDATA%\dalga\data\bin\` with live progress and zero console flashes.
 - **Recheck** performs a live Registry `PATH` refresh, so manually installed tools are detected without restarting Dalga.
+
+### Watch & Download (pure Rust `ytm-media` + `schema v7`)
+- New **Watch** and **Download** workspaces in the left rail (Mode Picker card enabled).
+- Probe video/audio/playlist URLs, choose MP4/WebM/MKV resolution or MP3/M4A/Opus audio presets, batch-select playlist entries, and track bounded concurrent downloads with progress/speed/ETA/cancel/retry persisted in SQLite `download_jobs` (`schema v7`).
+- New CLI command `dalga-cli dl <url>` (dry-run preview by default; pass `--execute` to download).
 
 ### Also in this release (from v0.5.5)
 - First-run mode picker (Radio / Local / YouTube Music / Watch & Download).

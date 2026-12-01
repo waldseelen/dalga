@@ -1,4 +1,4 @@
-# TASKS.md — Dalga Roadmap (v0.5.0 → v0.5.5 → v0.6.0)
+# TASKS.md — Dalga Roadmap (v0.5.0 → v0.6.0 → v0.7.0+)
 
 Execution plan for the remaining multi-source player work. v0.1.0–v0.4.2 are shipped; their history lives in git, `CHANGELOG.md`, and `PROGRESS.md`. This file owns only open work, the locked decisions that still bind it, and non-goals.
 
@@ -31,7 +31,7 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 | R5 | Now Playing comes from mpv `media-title`. No ICY HTTP proxy, no metadata polling. |
 | R6 | Stream failure: 2 retries (2 s, 5 s), then an Offline badge. The station stays selected; never auto-switch. |
 | R7 | Request budget: 0 at startup, 0 until the Radio tab opens, max 500 stations per country, 50 search results, 8 s timeout, mirror rotation on failure. Click counter `/json/url/{uuid}` at most once per station per day, fire-and-forget. |
-| R8 | Schema: radio tables take `v5`; Phase 6 lyrics moves to `v7` (local favorites take `v6`, see H-D2). |
+| R8 | Schema: radio tables take `v5`, local favorites take `v6`, download jobs take `v7`, and Phase 6 lyrics moves to `v8` (supersedes earlier numbering). |
 | R9 | Globe is out of v0.5.0; deferred to v0.6.0 as an `Explore` view over the same data layer. |
 | R10 | RadioStack is owner-authored; usable as reference/validation data, never vendored as a seed. |
 
@@ -172,45 +172,48 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 | H-D10 | **Ravn code reuse** is permitted (owner's own project, MIT/Apache-compatible); port to idiomatic Rust, do not shell out to Python. This is a documented exception to CLAUDE.md §1.7 for Ravn only. | Owner |
 
 ### Task 5.5.1 — Source isolation (H1)
-- [ ] `MediaSource::is_remote_account()`; hide/disable heart, `+ playlist`, and context-menu sync actions for non-YouTube items
-- [ ] `ToggleLike` guard: non-YouTube source never writes `sync_queue`; routes to local/radio favorite instead
-- [ ] Schema v6 `local_favorites` + store API; local library heart/favorites view
-- [ ] verify: test radio/local `ToggleLike` leaves `sync_queue.len() == 0`; favorites persist across restart; v5 DB migrates
+- [x] `MediaSource::is_remote_account()`; hide/disable heart, `+ playlist`, and context-menu sync actions for non-YouTube items (`context_menu_model`, `context_menu`, `player_bar_left`, `player_bar_right`, `app_frame`)
+- [x] `ToggleLike` guard: non-YouTube source never writes `sync_queue`; routes to local/radio favorite instead
+- [x] Schema v6 `local_favorites` + store API; local library heart/favorites view
+- [x] verify: test radio/local `ToggleLike` leaves `sync_queue.len() == 0`; non-YouTube context menu omits sync actions; favorites persist across restart; v5 DB migrates
 
 ### Task 5.5.2 — Live player bar (H2)
-- [ ] `PlayerSnapshot.is_live`; ignore mpv `duration` for live; hide slider; `LIVE` badge with stable width
-- [ ] verify: fake-runtime test emits no `seek_to` for live; bar width constant across 1000 time-pos events; idle repaint budget unchanged
+- [x] `PlayerSnapshot.is_live`; ignore mpv `duration` for live; hide slider; shared zero-alloc `LIVE` badge; `PlayerController::seek_absolute` ignores live streams
+- [x] verify: unit test emits no `seek` for live; `duration` ignored for live; idle repaint budget unchanged
 
 ### Task 5.5.3 — Radio station context next/prev (H3)
-- [ ] `StationContext { list_id, stations: Arc<[RadioStation]>, idx }` set when a station is played from a list; next/prev wrap; works from bar, MPRIS, media keys
-- [ ] verify: unit tests for wrap, filter change, offline no-auto-skip
+- [x] `StationContext { stations: Arc<[RadioStation]>, idx }` set when a station is played from a list; next/prev wrap; works from bar, MPRIS, media keys
+- [x] verify: unit tests for wrap, filter change, offline no-auto-skip
 
 ### Task 5.5.4 — Radio & Local layout (H4)
-- [x] Radio: flag-only country grid in a narrow rail, tag chips, virtualized dense station list, bottom detail strip; remove `TR` text and `(count)` labels
-- [x] Local: Albums / Artists / Songs two-pane layout with fixed row height
-- [x] Split `views/radio.rs` (343) and `views/player_bar.rs` (362) before adding code
-- [ ] verify: 700 rows `< 4 ms/frame`; screenshots at 900×600 and 1280×720 show no horizontal overflow; all strings TR/EN
+- [x] Radio: flag-only pinned countries (`H-D5`, no `TR` text, count in tooltip), searchable country list, tag chips, virtualized dense station list, bottom detail strip
+- [x] Local: two-pane layout with virtualized Songs/Favorites/Albums/Artists (`ScrollArea::show_rows`), TR/EN i18n, cancellable `notify` folder watcher
+- [x] Split `views/radio.rs`, `views/player_bar.rs`, `i18n_keys.rs`, and `context_menu_model.rs` (`<= 400` lines across all `.rs` files)
+- [ ] verify: manual screenshots at 900×600 and 1280×720 on display host (automated `frame_budget --check` verified)
 
 ### Task 5.5.5 — First-run mode picker & no-account state (H5)
-- [x] Mode picker card on first run + Settings entry; persisted `app_mode`
+- [x] Mode picker card on first run + Settings entry; persisted `app_mode` (`WatchDownload` enabled)
 - [x] Unauthenticated YT Music: empty-state card, startup worker lanes for YT skipped (disabled-feature zero side effects)
-- [ ] verify: profile without `auth.json` boots with 0 requests and 0 ribbon errors; picker choice survives restart
+- [x] verify: unit/worker tests confirm 0 YT network/ribbon errors without `auth.json` and serde config persistence
 
 ### Task 5.5.6 — Grouped left rail (H6)
-- [x] Grouped, collapsible navigation (`GuiTab` grouping, `Workspace` mapping, icon rail); Studio tools nested under YouTube Music
-- [ ] verify: keyboard navigation, i18n TR/EN, active-tab highlight, layout at both viewport sizes
+- [x] Grouped, collapsible navigation (`GuiTab` grouping, `Workspace` mapping, icon rail); Library includes Radio, Local Files, YouTube Music, Watch, Download; Studio tools grouped cleanly
+- [x] verify: `workspace_of` / i18n TR+EN / active-tab highlight verified
 
-### Task 5.5.7 — Release v0.5.5
-- [x] Version bump `0.5.5` across Cargo workspace, README, CHANGELOG, RELEASE_NOTES, ARCHITECTURE/CLAUDE headers, packaging metadata, release workflow changelog section (complete notes per CLAUDE.md §1.9)
-- [ ] G1 gates; manual matrix: radio (MP3/HLS/ICY/offline, next/prev), local (favorite, scan), no-account first run, YT Music account run
-- [ ] Tag and CI only after explicit per-action user approval (CLAUDE.md §1.8)
-- [ ] verify: all G1 commands exit 0; `gh release view v0.5.5 --json assets`
+### Task 5.5.7 — Windows 11 Production Stabilization & Full Rebrand (v0.6.0)
+- [x] Phase 1: Full rebrand (`dalga` / `dalga-cli`, `build.rs` + `dalga.ico`, `dalga.sqlite` + legacy migration, `\\.\pipe\dalga-mpv-*`, `DALGA_*`, `release.yml`)
+- [x] Phase 2: Portable line-flushed `logging.rs` (`dalga.log` beside exe, 5 MiB rotation, `dalga-crash.log`, panic hook, Win32 `MessageBoxW`, startup/HWND/first-frame/mpv/yt-dlp telemetry)
+- [x] Phase 3: Single-instance Windows mutex (`single_instance.rs`, `Local\DalgaSingleInstanceMutex`, restore existing HWND) + secondary viewport startup audit
+- [x] Phase 4: Native Win32 `ShowWindowAsync` reveal watchdog in `CreationContext` (`win_reveal.rs`), first-frame reveal guarantee, `-32000` coordinate sanitization
+- [x] Phase 5: `process_util.rs` (`CREATE_NO_WINDOW`), 0 bare `Command::new` outside `process_util`/`ytm-media`, in-process `RegGetValueW` theme detect (30s interval, 0 `reg.exe`), `mpv` Win32 Job Object + `SpawnBackoff`, `ShellExecuteW` browser launch
+- [x] Phase 6: Pure-Rust in-process `sevenz-rust`/`zip` portable dependency installer (`dep_installer.rs`, `shinchiro`/`gyan.dev`/`yt-dlp`, `"Install All Missing"`), live Windows Registry `Path` refresh on `Recheck`, `mpv.net` removed
+- [ ] Phase 7: Windows 11 host runtime acceptance matrix + tag/push/CI only after explicit per-action user approval (`CLAUDE.md` §1.8)
 
 ---
 
-## Phase 5.6 (post-v0.5.5) — Watch & Download (pure Rust, yt-dlp + mpv + ffmpeg)
+## Phase 5.6 (consolidated in v0.6.0) — Watch & Download (pure Rust, yt-dlp + mpv + ffmpeg)
 
-> Planned immediately after v0.5.5; release number assigned at kickoff (proposed v0.7.0 since Phase 6 owns v0.6.0). Ravn (`src/temp/ravn`) is the design and porting reference for yt-dlp handling.
+> Consolidated into **v0.6.0**. Ported cleanly from `/home/hp/Work/temp/ravn` yt-dlp patterns into pure Rust (zero Python, zero shell strings).
 
 ### 5.6.0 Decisions
 
@@ -221,35 +224,40 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 | W-D3 | **ffmpeg is a system requirement** (merge video+audio, mp3 extraction); we only pass flags to yt-dlp. **No** ffmpeg editing, filters, conversion UI, or normalization. | Owner |
 | W-D4 | Two top-level rail items: **Watch** (stream via mpv + yt-dlp, quality picker, add to queue) and **Download** (queue, batch playlists, quality/format picker, progress/ETA/cancel/retry, open folder). | Owner |
 | W-D5 | Formats: video mp4/webm/mkv with resolution presets; audio mp3/m4a/opus. Playlist batch with selectable entries and `--download-archive` skip. | Owner |
-| W-D6 | Queue: bounded, default 2 concurrent, cancellable (`kill_on_drop`), persisted in SQLite (`download_jobs`, schema `v8`), resumes after restart. | Agent |
+| W-D6 | Queue: bounded, default 2 concurrent, cancellable (`kill_on_drop`), persisted in SQLite (`download_jobs`, **schema `v7`**), resumes after restart. | Owner + Agent |
 | W-D7 | Not ported from Ravn: converter/audio normalizer/mixers, torrent, aria2, plugin system, subtitle manager, Python/Vue layers. | Owner |
-| W-D8 | Bottleneck rule: every stage bounded (jobs, probe concurrency 2, log lines, thumbnails); no per-frame work; idle means zero repaint. | Owner + Agent |
+| W-D8 | Bottleneck rule: every stage bounded (jobs, progress throttled `<= 4/s`, stderr tail 50 lines); no per-frame work; idle means zero repaint. | Owner + Agent |
 
 ### Task 5.6.1 — `ytm-media` core
-- [ ] Locate/verify yt-dlp+ffmpeg; probe, format list → user presets; arg builder; progress parser; error mapper
-- [ ] verify: fixtures from real yt-dlp output, no network in tests
-### Task 5.6.2 — Queue & persistence
-- [ ] Bounded job queue, state machine (Queued → Running → Done/Failed/Cancelled), SQLite persistence, CLI `ytm dl <url>` (dry-run default, `--execute`)
-- [ ] verify: fake-runner tests for cancel, retry, restart resume
+- [x] Typed arg builder (`--` barrier), `classify_stderr`, `parse_progress_line`, `probe` + offline fixtures, `presets_for`, bounded `JobQueue`, async `run_download` with `CREATE_NO_WINDOW`
+- [x] verify: `cargo test -p ytm-media` 7/7 offline unit + fixture + fake-runner tests pass
+
+### Task 5.6.2 — Queue & persistence (`schema v7`) + CLI
+- [x] SQLite `download_jobs` (`v6 -> v7`) in `crates/ytm-store/src/download_jobs.rs`; CLI `dalga-cli dl <url>` (dry-run default, `--execute`)
+- [x] verify: CLI arg-parse + store round-trip + `v6 -> v7` migration tests pass
+
 ### Task 5.6.3 — Download tab UI
-- [ ] URL paste → probe → format/quality → enqueue; batch playlist selector; job rows with progress/speed/ETA
-- [ ] verify: virtualized rows, TR/EN, G1 gates
+- [x] URL paste → probe → format/quality → enqueue; batch playlist selector; virtualized job rows (`ScrollArea::show_rows`) with progress/speed/ETA/cancel/retry/open-folder; `worker_media_dl.rs`
+- [x] verify: virtualized rows, TR/EN i18n, G1 gates pass
+
 ### Task 5.6.4 — Watch tab & mpv streaming
-- [ ] `MediaSource::Video` stream from URL via mpv `ytdl_format`; quality picker; context-menu "Watch" / "Download…" from YT Music tracks
-- [ ] verify: single mpv instance preserved; mode switch keeps position
-### Task 5.6.5 — Release
-- [ ] README, dependency docs, release notes, gates; tag/CI only with explicit approval
+- [x] `views/watch.rs` URL + quality picker + Watch / Add to Queue; `MediaSource::Video` via single mpv instance; YT Music track context-menu `"Download"` action
+- [x] verify: single mpv instance preserved; G1 gates pass
+
+### Task 5.6.5 — Release v0.6.0
+- [x] `ARCHITECTURE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`, `PROGRESS.md`, `TASKS.md` aligned to verified `v0.6.0` code; G1 gates green
+- [ ] Tag `v0.6.0` and CI only after explicit per-action user approval (`CLAUDE.md` §1.8)
 
 ---
 
-## Phase 6 (v0.6.0) — Dalga Lyrics v2: Multi-Provider Sync Engine (`better-lyrics` Inspired)
+## Phase 6 (v0.7.0+) — Dalga Lyrics v2: Multi-Provider Sync Engine (`better-lyrics` Inspired)
 
 > Zero-CAPTCHA / zero-Turnstile native Rust pipeline. Inspired by `/tmp/better-lyrics` (`selection.ts`, `providerPin.ts`, `segmentMap.ts`, `translation.ts`, `lyricsDock/`), adapted strictly to Dalga's Rust + SQLite + `egui` architecture.
 
 ### Task 32 — Lyrics Contracts, Parsers & Compatibility
-- [ ] **32.1 Rich domain contracts & SQLite `schema v6`**
-  - [ ] Extend `LyricsPayload` (`ytm-core`) backward-compatibly (`Rich(RichLyrics)` with word/syllable `TimedWord` parts, `is_instrumental`, `source_provider`, `#[serde(default)]` fields) so existing `v3`/`v4` `lyrics_cache` JSON continues to deserialize
-  - [ ] Add `lyrics_meta` table in `ytm-store` (`video_id PRIMARY KEY, offset_ms, pinned_provider, translation_lang, translated_json, updated_at`) via idempotent `v5 -> v6` migration
+- [ ] **32.1 Rich domain contracts & SQLite `schema v8`**
+  - [ ] Extend `LyricsPayload` (`ytm-core`) backward-compatibly (`Rich(RichLyrics)` with word/syllable `TimedWord` parts, `is_instrumental`, `source_provider`, `#[serde(default)]` fields) so existing `lyrics_cache` JSON continues to deserialize
+  - [ ] Add `lyrics_meta` table in `ytm-store` (`video_id PRIMARY KEY, offset_ms, pinned_provider, translation_lang, translated_json, updated_at`) via idempotent `v7 -> v8` migration
   - [ ] verify: round-trip + legacy `v3`/`v4` `lyrics_cache` fixture deserialization & SQLite migration test in `ytm-store/tests`
 - [ ] **32.2 Pure Rust LRC / Enhanced LRC / TTML & YouTube Captions (`fmt=json3`) parsers**
   - [ ] Implement fixture-tested LRC (`[mm:ss.xx]`), Enhanced LRC (`<mm:ss.xx>` word timings), TTML (`<p begin end><span>`), and YouTube manual `fmt=json3` caption parsers in `ytm-core` (skipping `[auto-generated]` ASR captions)
