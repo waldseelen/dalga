@@ -288,10 +288,12 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         }
         GuiTab::Settings => {
             let lang = app.lang();
+            let pal = app.theme_state.palette;
             let mut open_mode_picker = false;
             if views::settings::show(
                 ui,
                 lang,
+                &pal,
                 &mut app.gui_config,
                 &app.cmd_tx,
                 &mut open_mode_picker,

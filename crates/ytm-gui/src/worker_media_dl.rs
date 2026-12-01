@@ -49,6 +49,17 @@ pub(crate) fn handle_media_dl_cmd(
             pump_queue(state, tx, ctx);
             None
         }
+        WorkerCmd::MediaPickFolder => {
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                if let Some(handle) = rfd::AsyncFileDialog::new().pick_folder().await {
+                    let _ = tx.send(WorkerEvent::MediaFolderPicked(handle.path().to_path_buf()));
+                    ctx.request_repaint();
+                }
+            });
+            None
+        }
         WorkerCmd::MediaProbe { url } => {
             let tx = tx.clone();
             let ctx = ctx.clone();

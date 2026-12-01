@@ -193,4 +193,40 @@ mod tests {
         let (light_p, _, light_txt) = tune_accent_for_mode(raw, false);
         assert!(contrast_ratio(light_p, light_txt) >= 4.5);
     }
+
+    #[test]
+    fn all_palettes_meet_wcag_aa_contrast_on_every_surface() {
+        use crate::contracts::AccentPalette;
+        use crate::theme::Palette;
+        for dark in [true, false] {
+            for accent in AccentPalette::ALL {
+                let pal = if dark {
+                    Palette::ultra_dark(accent)
+                } else {
+                    Palette::light(accent)
+                };
+                for (name, bg) in [
+                    ("canvas", pal.bg_canvas),
+                    ("panel", pal.bg_panel),
+                    ("elevated", pal.bg_elevated),
+                ] {
+                    let primary = contrast_ratio(pal.text_primary, bg);
+                    assert!(
+                        primary >= 4.5,
+                        "primary text contrast {primary:.2} < 4.5 on {name} (dark={dark}, accent={accent:?})"
+                    );
+                    let muted = contrast_ratio(pal.text_muted, bg);
+                    assert!(
+                        muted >= 4.5,
+                        "muted text contrast {muted:.2} < 4.5 on {name} (dark={dark}, accent={accent:?})"
+                    );
+                }
+                let btn = contrast_ratio(pal.accent_text, pal.accent_primary);
+                assert!(
+                    btn >= 4.5,
+                    "accent text contrast {btn:.2} < 4.5 (dark={dark}, accent={accent:?})"
+                );
+            }
+        }
+    }
 }

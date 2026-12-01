@@ -263,6 +263,13 @@ impl eframe::App for YtmGuiApp {
             );
         });
 
+        crate::studio_menu::show_top_workspace_nav(
+            ctx,
+            &palette,
+            lang,
+            &mut self.active_tab,
+            self.sync_queue.len(),
+        );
         crate::app_frame::show_session_offline_banner(ctx, self, &palette, lang);
 
         if self.batch_progress.is_some() {
@@ -288,30 +295,16 @@ impl eframe::App for YtmGuiApp {
         } else {
             FocusPane::MainTable
         };
-        let playlists_for_bar = self.library.data().map(Vec::as_slice).unwrap_or(&[]);
-        let mut bar_out = None;
-        egui::TopBottomPanel::bottom("player_bar").show(ctx, |ui| {
-            bar_out = Some(views::player_bar::show(
-                ui,
-                views::player_bar::PlayerBarCtx {
-                    lang,
-                    queue: &self.play_queue,
-                    player: &self.player,
-                    playlists: playlists_for_bar,
-                    favourite_playlist_id: self.gui_config.favourite_playlist_id.as_deref(),
-                    muted: self.muted,
-                    right_drawer: self.right_drawer,
-                    art_tex: current_art.as_ref(),
-                    current_effects: &mut self.audio_effects,
-                    sync_queue: &mut self.sync_queue,
-                    toast: &mut self.toast,
-                    favorite_ids: &self.favorite_ids,
-                },
-            ));
-        });
-        if let Some(out) = bar_out {
+        if let Some(out) = self.render_player_bar_panel(ctx, lang, current_art.as_ref()) {
             apply_player_bar_outcome(out, self);
         }
+        views::staged_bar::show_panel(
+            ctx,
+            &palette,
+            &mut self.sync_queue,
+            &mut self.sync_drawer_open,
+            &self.cmd_tx,
+        );
 
         let prev_selected = self.selected_playlist_id.clone();
         let focus_sidebar = self.focus_search_once
@@ -322,41 +315,43 @@ impl eframe::App for YtmGuiApp {
         } else {
             (250.0, 220.0, 360.0)
         };
-        // Toggled inside the panel closure, written back after the frame (disjoint borrows).
+        // Contextual left sidebar: shown only on YouTube/Playlist/Studio workspaces.
         let mut nav_collapsed = self.gui_config.nav_collapsed;
-        egui::SidePanel::left("library_sidebar_v2")
-            .exact_width(side_w)
-            .min_width(side_min)
-            .max_width(side_max)
-            .show(ctx, |ui| {
-                sidebar::show(
-                    ui,
-                    lang,
-                    &self.library,
-                    &mut self.sidebar_filter,
-                    &mut self.sidebar_search_mode,
-                    self.drag_mode,
-                    &mut self.new_playlist_title,
-                    &mut self.selected_playlist_id,
-                    &mut self.loading_playlists,
-                    &mut self.playlist_cache,
-                    &mut self.draft_cache,
-                    &mut self.sync_queue,
-                    &mut self.split_state,
-                    &mut self.set_form,
-                    &mut self.active_tab,
-                    &mut self.sync_drawer_open,
-                    &mut self.drop_prompt,
-                    &mut self.meta_modal,
-                    &mut self.pending_modal,
-                    &mut self.toast,
-                    focus_sidebar,
-                    &mut self.sidebar_focused_idx,
-                    &mut nav_collapsed,
-                    &self.gui_config,
-                    &self.cmd_tx,
-                );
-            });
+        if crate::studio_menu::workspace_uses_playlist_sidebar(self.active_tab) {
+            egui::SidePanel::left("library_sidebar_v2")
+                .exact_width(side_w)
+                .min_width(side_min)
+                .max_width(side_max)
+                .show(ctx, |ui| {
+                    sidebar::show(
+                        ui,
+                        lang,
+                        &self.library,
+                        &mut self.sidebar_filter,
+                        &mut self.sidebar_search_mode,
+                        self.drag_mode,
+                        &mut self.new_playlist_title,
+                        &mut self.selected_playlist_id,
+                        &mut self.loading_playlists,
+                        &mut self.playlist_cache,
+                        &mut self.draft_cache,
+                        &mut self.sync_queue,
+                        &mut self.split_state,
+                        &mut self.set_form,
+                        &mut self.active_tab,
+                        &mut self.sync_drawer_open,
+                        &mut self.drop_prompt,
+                        &mut self.meta_modal,
+                        &mut self.pending_modal,
+                        &mut self.toast,
+                        focus_sidebar,
+                        &mut self.sidebar_focused_idx,
+                        &mut nav_collapsed,
+                        &self.gui_config,
+                        &self.cmd_tx,
+                    );
+                });
+        }
         self.gui_config.nav_collapsed = nav_collapsed;
         if prev_selected != self.selected_playlist_id {
             self.inspect_selected.clear();

@@ -263,6 +263,13 @@ impl PlayerController {
         let _ = self.cmd_tx.send(ActorCmd::SetVideoMode(enabled));
     }
 
+    /// Update live mpv `ytdl-format` property before loading a Watch URL so selected resolution applies.
+    pub fn set_ytdl_format(&self, fmt: &str) {
+        let _ = self.cmd_tx.send(ActorCmd::Ipc(
+            json!({ "command": ["set_property", "ytdl-format", fmt] }),
+        ));
+    }
+
     pub fn stop(&self) {
         if let Ok(mut snap) = self.snapshot.lock() {
             snap.state = PlayerState::Stopped;

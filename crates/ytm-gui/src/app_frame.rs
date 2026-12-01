@@ -74,6 +74,36 @@ pub(crate) fn sync_theme_and_input(
 }
 
 impl YtmGuiApp {
+    pub(crate) fn render_player_bar_panel(
+        &mut self,
+        ctx: &egui::Context,
+        lang: ResolvedLang,
+        current_art: Option<&egui::TextureHandle>,
+    ) -> Option<crate::views::player_bar::PlayerBarOutcome> {
+        let playlists_for_bar = self.library.data().map(Vec::as_slice).unwrap_or(&[]);
+        let mut bar_out = None;
+        egui::TopBottomPanel::bottom("player_bar").show(ctx, |ui| {
+            bar_out = Some(crate::views::player_bar::show(
+                ui,
+                crate::views::player_bar::PlayerBarCtx {
+                    lang,
+                    queue: &self.play_queue,
+                    player: &self.player,
+                    playlists: playlists_for_bar,
+                    favourite_playlist_id: self.gui_config.favourite_playlist_id.as_deref(),
+                    muted: self.muted,
+                    right_drawer: self.right_drawer,
+                    art_tex: current_art,
+                    current_effects: &mut self.audio_effects,
+                    sync_queue: &mut self.sync_queue,
+                    toast: &mut self.toast,
+                    favorite_ids: &self.favorite_ids,
+                },
+            ));
+        });
+        bar_out
+    }
+
     pub(crate) fn drain_toast_to_bus(&mut self) {
         if let Some(t) = self.toast.take() {
             let now = self.now_ms();
@@ -261,6 +291,7 @@ pub(crate) fn finish_frame(
     // Mode picker first: the first-run system check waits until a mode is chosen.
     crate::views::mode_picker::show(ctx, app);
     crate::views::system_check::show_modal(ctx, app);
+    crate::views::splash::show_startup_splash(ctx, &palette, now_ms, app.gui_config.reduced_motion);
 
     // Drag-and-drop file/folder open (Task 28.4).
     let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {

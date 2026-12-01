@@ -2,10 +2,11 @@
 
 use std::path::PathBuf;
 
-use eframe::egui::{self, Color32, RichText, ScrollArea};
+use eframe::egui::{self, RichText, ScrollArea};
 use ytm_media::{DownloadJob, JobId, JobState};
 
 use crate::i18n::{Key, ResolvedLang, tr};
+use crate::theme::Palette;
 
 const ROW_HEIGHT: f32 = 44.0;
 
@@ -19,6 +20,7 @@ pub(super) enum QueueRowAction {
 pub(super) fn show_job_rows(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
+    pal: &Palette,
     jobs: &[DownloadJob],
 ) -> Option<QueueRowAction> {
     if jobs.is_empty() {
@@ -68,17 +70,14 @@ pub(super) fn show_job_rows(
                                         }
                                         JobState::Done { path } => {
                                             ui.colored_label(
-                                                Color32::from_rgb(34, 197, 94),
+                                                pal.status_ok,
                                                 path.file_name()
                                                     .and_then(|n| n.to_str())
                                                     .unwrap_or("Done"),
                                             );
                                         }
                                         JobState::Failed { message, .. } => {
-                                            ui.colored_label(
-                                                Color32::from_rgb(239, 68, 68),
-                                                message,
-                                            );
+                                            ui.colored_label(pal.status_err, message);
                                         }
                                         JobState::Cancelled => {
                                             ui.small(tr(lang, Key::DlStatusCancelled));

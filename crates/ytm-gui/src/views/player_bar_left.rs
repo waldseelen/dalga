@@ -85,9 +85,9 @@ pub(super) fn render_left_track_info(
         attach_player_track_menu(&resp, track, lang, playlists, sync_queue, toast, out);
     }
 
-    // Fixed action column: the title truncates instead of pushing the heart/plus off the bar.
+    // Keep title + inline Heart/+ tightly grouped next to the artwork (never pushed 500px right).
     let action_w = 64.0;
-    let info_w = (ui.available_width() - action_w - 8.0).max(90.0);
+    let info_w = (ui.available_width() - action_w - 8.0).clamp(90.0, 230.0);
     let info_resp = ui
         .allocate_ui_with_layout(
             egui::vec2(info_w, 42.0),
@@ -125,21 +125,7 @@ pub(super) fn render_left_track_info(
         .interact(egui::Sense::click());
     attach_player_track_menu(&info_resp, track, lang, playlists, sync_queue, toast, out);
 
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if track.source.is_remote_account() {
-            ui.menu_button("+", |ui| {
-                ui.label(tr(lang, Key::PlayerStageAddTitle));
-                for pl in playlists
-                    .iter()
-                    .filter(|p| p.access() == PlaylistAccess::EditableOwned)
-                {
-                    if ui.button(&pl.title).clicked() {
-                        out.stage_add = Some((pl.id.clone(), pl.title.clone(), Track::from(track)));
-                        ui.close_menu();
-                    }
-                }
-            });
-        }
+    ui.horizontal(|ui| {
         if track.source.is_remote_account() {
             let liked = queue.is_liked(track.video_id().unwrap_or_default());
             let color = if liked {
@@ -158,6 +144,18 @@ pub(super) fn render_left_track_info(
             {
                 out.actions.push(PlayAction::ToggleLike(Track::from(track)));
             }
+            ui.menu_button("+", |ui| {
+                ui.label(tr(lang, Key::PlayerStageAddTitle));
+                for pl in playlists
+                    .iter()
+                    .filter(|p| p.access() == PlaylistAccess::EditableOwned)
+                {
+                    if ui.button(&pl.title).clicked() {
+                        out.stage_add = Some((pl.id.clone(), pl.title.clone(), Track::from(track)));
+                        ui.close_menu();
+                    }
+                }
+            });
         } else {
             let fav = favorite_ids.contains(&track.source.stable_id());
             let color = if fav {

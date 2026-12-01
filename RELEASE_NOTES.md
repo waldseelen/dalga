@@ -39,9 +39,15 @@ This release consolidates **Windows 11 production stabilization**, the **full Da
 - **Recheck** performs a live Registry `PATH` refresh, so manually installed tools are detected without restarting Dalga.
 
 ### Watch & Download (pure Rust `ytm-media` + `schema v7`)
-- New **Watch** and **Download** workspaces in the left rail (Mode Picker card enabled).
-- Probe video/audio/playlist URLs, choose MP4/WebM/MKV resolution or MP3/M4A/Opus audio presets, batch-select playlist entries, and track bounded concurrent downloads with progress/speed/ETA/cancel/retry persisted in SQLite `download_jobs` (`schema v7`).
+- New **Watch** and **Download** workspaces in the top navigation bar (Mode Picker card enabled).
+- Stream up to **8K (4320p) / 4K (2160p) / 2K (1440p)** or **Audio Only** in Watch (`mpv` live `ytdl-format`), and download Video (**MP4 / MKV / WEBM / MOV**, Best–240p) or Audio (**FLAC / WAV / MP3 / M4A / OPUS / AAC / Vorbis**) with native folder Browse (`rfd`), playlist batch selection, and SQLite `download_jobs` persistence (`schema v7`).
 - New CLI command `dalga-cli dl <url>` (dry-run preview by default; pass `--execute` to download).
+
+### `flat-dense` UI/UX Overhaul, Startup Splash & Diagnostics
+- **Branded Startup Splash:** clean single-window launch splash with Dalga logo, version, and smooth fade-in on Windows and Linux.
+- **Top Workspace Navigation + Contextual Sidebar:** primary tabs live in a centered top bar; the left playlist rail hides automatically on Radio, Local Files, Watch, Download, and Settings for full-viewport symmetry.
+- **1-Click Staged Action Bar & Symmetric Player Bar:** sticky bar above the Player Bar lets you apply staged Sync changes in one click (`Ctrl+Shift+Enter`) without opening the drawer first; Player Bar transport controls and Heart button are centered and aligned.
+- **Settings Diagnostics:** built-in `Changelog & Version` and live `Runtime Logs` tabs with configurable maintenance log folder and bundle export.
 
 ### Also in this release (from v0.5.5)
 - First-run mode picker (Radio / Local / YouTube Music / Watch & Download).

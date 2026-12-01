@@ -2,6 +2,8 @@
 
 Binding engineering rules and operational invariants for **Dalga** (workspace `dalga`), a local-first cross-platform (Windows & Linux) native music & media desktop player and library engineering suite in pure Rust.
 
+Design preset: `flat-dense` (`BRAIN/brain/design/presets/flat-dense.md`), with Dalga's dynamic album-art / radio accent override applied strictly to live/active state signals (never static headings or decoration).
+
 ---
 
 ## 0. Required Read Order

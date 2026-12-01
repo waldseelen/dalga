@@ -12,17 +12,31 @@ pub const PROGRESS_PREFIX: &str = "DALGA_PROGRESS ";
 #[serde(rename_all = "lowercase")]
 pub enum Container {
     Mp4,
-    Webm,
     Mkv,
+    Webm,
+    Mov,
 }
 
 impl Container {
+    pub const ALL: [Self; 4] = [Self::Mp4, Self::Mkv, Self::Webm, Self::Mov];
+
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Mp4 => "mp4",
-            Self::Webm => "webm",
             Self::Mkv => "mkv",
+            Self::Webm => "webm",
+            Self::Mov => "mov",
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Mp4 => "MP4",
+            Self::Mkv => "MKV",
+            Self::Webm => "WEBM",
+            Self::Mov => "MOV",
         }
     }
 }
@@ -31,24 +45,55 @@ impl Container {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AudioFormat {
+    Flac,
+    Wav,
     Mp3,
     M4a,
     Opus,
+    Aac,
+    Vorbis,
 }
 
 impl AudioFormat {
+    pub const ALL: [Self; 7] = [
+        Self::Flac,
+        Self::Wav,
+        Self::Mp3,
+        Self::M4a,
+        Self::Opus,
+        Self::Aac,
+        Self::Vorbis,
+    ];
+
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Flac => "flac",
+            Self::Wav => "wav",
             Self::Mp3 => "mp3",
             Self::M4a => "m4a",
             Self::Opus => "opus",
+            Self::Aac => "aac",
+            Self::Vorbis => "vorbis",
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Flac => "FLAC (Lossless)",
+            Self::Wav => "WAV (Lossless)",
+            Self::Mp3 => "MP3",
+            Self::M4a => "M4A",
+            Self::Opus => "OPUS",
+            Self::Aac => "AAC",
+            Self::Vorbis => "OGG / Vorbis",
         }
     }
 
     #[must_use]
     pub const fn supports_thumbnail_embed(self) -> bool {
-        matches!(self, Self::Mp3 | Self::M4a)
+        matches!(self, Self::Mp3 | Self::M4a | Self::Flac)
     }
 }
 

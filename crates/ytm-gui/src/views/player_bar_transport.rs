@@ -1,7 +1,7 @@
 use eframe::egui;
 
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, icon_button};
+use crate::icons::Icon;
 use crate::play_queue::{PlayQueue, RepeatMode};
 use crate::player::{PlayerSnapshot, PlayerState};
 use crate::views::inspect_helpers::{format_duration, format_elapsed_hms};
@@ -16,75 +16,134 @@ pub(super) fn render_center_transport(
     out: &mut PlayerBarOutcome,
 ) {
     let has_current = queue.current_track().is_some();
-    ui.vertical_centered(|ui| {
-        ui.horizontal(|ui| {
-            let side_pad = ((ui.available_width() - 168.0) * 0.5).max(0.0);
-            if side_pad > 0.0 {
-                ui.add_space(side_pad);
-            }
-            let shuf_tint = if queue.is_shuffle() {
-                ui.visuals().selection.stroke.color
-            } else {
-                ui.visuals().text_color()
-            };
-            if ui
-                .add(
-                    egui::Button::image(Icon::Shuffle.image(15.0, shuf_tint))
-                        .selected(queue.is_shuffle()),
-                )
-                .on_hover_text(tr(lang, Key::PlayerShuffle))
-                .clicked()
-            {
-                out.toggle_shuffle = true;
-            }
-            if ui
-                .add_enabled(
-                    has_current,
-                    egui::Button::image(Icon::Prev.image(18.0, ui.visuals().text_color())),
-                )
-                .on_hover_text(tr(lang, Key::PlayerPrev))
-                .clicked()
-            {
-                out.previous = true;
-            }
-            let play_icon = match &snap.state {
-                PlayerState::Playing { .. } => Icon::Pause,
-                PlayerState::Loading { .. } => Icon::Refresh,
-                _ => Icon::Play,
-            };
-            let play_hover = match &snap.state {
-                PlayerState::Playing { .. } => tr(lang, Key::PlayerPause),
-                PlayerState::Loading { .. } => tr(lang, Key::PlayerLoading),
-                _ => tr(lang, Key::PlayerPlay),
-            };
-            let is_playing = matches!(snap.state, PlayerState::Playing { .. });
-            let play_btn = egui::Button::image(play_icon.image(18.0, ui.visuals().text_color()))
-                .corner_radius(14.0)
-                .min_size(egui::vec2(34.0, 28.0))
-                .selected(is_playing);
-            if ui
-                .add(play_btn)
-                .on_hover_text(format!("{} (Space)", play_hover))
-                .clicked()
-            {
-                out.toggle_pause = true;
-            }
-            if icon_button(ui, Icon::Next, 18.0, has_current, tr(lang, Key::PlayerNext)).clicked() {
-                out.next = true;
-            }
-            let rep = queue.repeat_mode();
-            if ui
-                .add(
-                    egui::Button::image(rep.icon_kind().image(15.0, ui.visuals().text_color()))
-                        .selected(rep != RepeatMode::Off),
-                )
-                .on_hover_text(tr(lang, Key::PlayerRepeat))
-                .clicked()
-            {
-                out.cycle_repeat = true;
-            }
-        });
+    let accent = ui.visuals().selection.stroke.color;
+    let accent_soft = ui.visuals().selection.bg_fill;
+    let ink = ui.visuals().text_color();
+    let muted = ui.visuals().weak_text_color();
 
+    ui.vertical_centered(|ui| {
+        // Exact symmetric transport strip: 28 + 30 + 34 + 30 + 28 + 4*8 = 182 px, vertically centered.
+        let avail_w = ui.available_width();
+        let strip_w = 182.0_f32;
+        let side_pad = ((avail_w - strip_w) * 0.5).max(0.0);
+        ui.allocate_ui_with_layout(
+            egui::vec2(avail_w, 34.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().button_padding = egui::Vec2::ZERO;
+                if side_pad > 0.5 {
+                    ui.add_space(side_pad - 8.0_f32.min(side_pad));
+                }
+
+                // 1. Shuffle (28x28)
+                let shuf_on = queue.is_shuffle();
+                let shuf_btn = egui::Button::image(
+                    Icon::Shuffle.image(14.0, if shuf_on { accent } else { muted }),
+                )
+                .min_size(egui::vec2(28.0, 28.0))
+                .corner_radius(6.0)
+                .fill(if shuf_on {
+                    accent_soft
+                } else {
+                    egui::Color32::TRANSPARENT
+                })
+                .stroke(if shuf_on {
+                    egui::Stroke::new(1.0_f32, accent)
+                } else {
+                    egui::Stroke::NONE
+                });
+                if ui
+                    .add(shuf_btn)
+                    .on_hover_text(tr(lang, Key::PlayerShuffle))
+                    .clicked()
+                {
+                    out.toggle_shuffle = true;
+                }
+
+                // 2. Previous (30x28)
+                let prev_btn = egui::Button::image(Icon::Prev.image(16.0, ink))
+                    .min_size(egui::vec2(30.0, 28.0))
+                    .corner_radius(6.0)
+                    .fill(egui::Color32::TRANSPARENT)
+                    .stroke(egui::Stroke::NONE);
+                if ui
+                    .add_enabled(has_current, prev_btn)
+                    .on_hover_text(tr(lang, Key::PlayerPrev))
+                    .clicked()
+                {
+                    out.previous = true;
+                }
+
+                // 3. Play / Pause (34x34 exact circle, primary focal anchor)
+                let play_icon = match &snap.state {
+                    PlayerState::Playing { .. } => Icon::Pause,
+                    PlayerState::Loading { .. } => Icon::Refresh,
+                    _ => Icon::Play,
+                };
+                let play_hover = match &snap.state {
+                    PlayerState::Playing { .. } => tr(lang, Key::PlayerPause),
+                    PlayerState::Loading { .. } => tr(lang, Key::PlayerLoading),
+                    _ => tr(lang, Key::PlayerPlay),
+                };
+                let play_ink = crate::theme_accent::best_contrast_bw(accent);
+                let play_btn = egui::Button::image(play_icon.image(16.0, play_ink))
+                    .min_size(egui::vec2(34.0, 34.0))
+                    .corner_radius(17.0)
+                    .fill(accent)
+                    .stroke(egui::Stroke::NONE);
+                if ui
+                    .add(play_btn)
+                    .on_hover_text(format!("{play_hover} (Space)"))
+                    .clicked()
+                {
+                    out.toggle_pause = true;
+                }
+
+                // 4. Next (30x28)
+                let next_btn = egui::Button::image(Icon::Next.image(16.0, ink))
+                    .min_size(egui::vec2(30.0, 28.0))
+                    .corner_radius(6.0)
+                    .fill(egui::Color32::TRANSPARENT)
+                    .stroke(egui::Stroke::NONE);
+                if ui
+                    .add_enabled(has_current, next_btn)
+                    .on_hover_text(tr(lang, Key::PlayerNext))
+                    .clicked()
+                {
+                    out.next = true;
+                }
+
+                // 5. Repeat (28x28)
+                let rep = queue.repeat_mode();
+                let rep_on = rep != RepeatMode::Off;
+                let rep_btn = egui::Button::image(
+                    rep.icon_kind()
+                        .image(14.0, if rep_on { accent } else { muted }),
+                )
+                .min_size(egui::vec2(28.0, 28.0))
+                .corner_radius(6.0)
+                .fill(if rep_on {
+                    accent_soft
+                } else {
+                    egui::Color32::TRANSPARENT
+                })
+                .stroke(if rep_on {
+                    egui::Stroke::new(1.0_f32, accent)
+                } else {
+                    egui::Stroke::NONE
+                });
+                if ui
+                    .add(rep_btn)
+                    .on_hover_text(tr(lang, Key::PlayerRepeat))
+                    .clicked()
+                {
+                    out.cycle_repeat = true;
+                }
+            },
+        );
+
+        ui.add_space(2.0);
         ui.horizontal(|ui| {
             // Live radio: no seek slider, no duration — fixed-width elapsed + LIVE badge (H-D3).
             if snap.is_live {
@@ -105,7 +164,6 @@ pub(super) fn render_center_transport(
             seek_bar(ui, snap, has_current, bar_w, out);
             ui.monospace(dur_str);
         });
-        ui.add_space(2.0);
     });
 }
 

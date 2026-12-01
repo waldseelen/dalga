@@ -250,7 +250,7 @@ pub(crate) fn paint_art_box_rounded(
     } else {
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         ui.painter()
-            .rect_filled(rect, radius, egui::Color32::from_gray(35));
+            .rect_filled(rect, radius, ui.visuals().widgets.inactive.weak_bg_fill);
     }
 }
 

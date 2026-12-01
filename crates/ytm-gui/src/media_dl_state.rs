@@ -6,26 +6,46 @@ use ytm_media::{Container, DownloadJob, Preset, ProbeInfo};
 
 use crate::state::AsyncState;
 
-/// Streaming video quality selector for the Watch tab.
+/// Streaming video quality selector for the Watch tab (8K → 360p + Audio Only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WatchQuality {
     #[default]
     Auto,
+    P4320,
+    P2160,
+    P1440,
     P1080,
     P720,
     P480,
+    P360,
+    AudioOnly,
 }
 
 impl WatchQuality {
-    pub const ALL: [Self; 4] = [Self::Auto, Self::P1080, Self::P720, Self::P480];
+    pub const ALL: [Self; 9] = [
+        Self::Auto,
+        Self::P4320,
+        Self::P2160,
+        Self::P1440,
+        Self::P1080,
+        Self::P720,
+        Self::P480,
+        Self::P360,
+        Self::AudioOnly,
+    ];
 
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Auto",
+            Self::Auto => "Best (Auto)",
+            Self::P4320 => "4320p (8K)",
+            Self::P2160 => "2160p (4K)",
+            Self::P1440 => "1440p (2K)",
             Self::P1080 => "1080p",
             Self::P720 => "720p",
             Self::P480 => "480p",
+            Self::P360 => "360p",
+            Self::AudioOnly => "Audio Only",
         }
     }
 
@@ -33,9 +53,14 @@ impl WatchQuality {
     pub const fn ytdl_format(self) -> &'static str {
         match self {
             Self::Auto => "bestvideo+bestaudio/best",
+            Self::P4320 => "bestvideo[height<=4320]+bestaudio/best[height<=4320]",
+            Self::P2160 => "bestvideo[height<=2160]+bestaudio/best[height<=2160]",
+            Self::P1440 => "bestvideo[height<=1440]+bestaudio/best[height<=1440]",
             Self::P1080 => "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
             Self::P720 => "bestvideo[height<=720]+bestaudio/best[height<=720]",
             Self::P480 => "bestvideo[height<=480]+bestaudio/best[height<=480]",
+            Self::P360 => "bestvideo[height<=360]+bestaudio/best[height<=360]",
+            Self::AudioOnly => "bestaudio/best",
         }
     }
 }
@@ -62,7 +87,7 @@ impl Default for DownloadViewState {
             out_dir: default_dir,
             probe_state: AsyncState::Idle,
             selected_preset: Preset::Video {
-                max_height: Some(1080),
+                max_height: None,
                 container: Container::Mp4,
             },
             selected_entries: HashSet::new(),

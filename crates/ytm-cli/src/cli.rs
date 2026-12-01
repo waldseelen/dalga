@@ -122,11 +122,16 @@ pub enum CliSetOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum CliMediaFormat {
     Mp4,
-    Webm,
     Mkv,
+    Webm,
+    Mov,
+    Flac,
+    Wav,
     Mp3,
     M4a,
     Opus,
+    Aac,
+    Vorbis,
 }
 
 #[derive(Debug, Args)]

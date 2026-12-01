@@ -119,7 +119,7 @@ pub(crate) fn build_mpv_args(
             "--force-window=yes".into(),
             "--vid=auto".into(),
             "--title=Dalga Video".into(),
-            "--ytdl-format=bestvideo[height<=1080]+bestaudio/best".into(),
+            "--ytdl-format=bestvideo+bestaudio/best".into(),
         ]
     } else {
         vec![

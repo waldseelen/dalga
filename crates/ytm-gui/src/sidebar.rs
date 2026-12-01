@@ -46,15 +46,28 @@ pub fn show(
     cfg: &GuiAppConfig,
     cmd_tx: &Sender<WorkerCmd>,
 ) {
-    crate::studio_menu::show_primary_sidebar_nav(
-        ui,
-        lang,
-        active_tab,
-        sync_queue.len(),
-        nav_collapsed,
-        cfg,
-        cmd_tx,
-    );
+    // Slim contextual header (primary navigation lives in the Top Workspace Nav bar).
+    let toggle_label = if *nav_collapsed {
+        tr(lang, Key::NavExpand)
+    } else {
+        tr(lang, Key::NavCollapse)
+    };
+    ui.horizontal(|ui| {
+        let icon = if *nav_collapsed {
+            crate::icons::Icon::ChevronRight
+        } else {
+            crate::icons::Icon::ChevronDown
+        };
+        if crate::icons::icon_button(ui, icon, 14.0, true, toggle_label).clicked() {
+            *nav_collapsed = !*nav_collapsed;
+            let mut next_cfg = cfg.clone();
+            next_cfg.nav_collapsed = *nav_collapsed;
+            let _ = cmd_tx.send(WorkerCmd::UpdateGuiConfig(next_cfg));
+        }
+        if !*nav_collapsed {
+            ui.strong(tr(lang, Key::SidebarLists));
+        }
+    });
 
     // Radio, local files, settings and auth have no YouTube playlists to show.
     if !matches!(

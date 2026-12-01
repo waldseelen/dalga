@@ -4,18 +4,22 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
-## 2026-12-01 — Unified v0.6.0 Implementation Complete (Waves A–D: Phase 5.5 Fixes, Phase 8 Audit, Win11 Stabilization Phases 2–6, Phase 5.6 Watch & Download)
+## 2026-12-01 — Unified v0.6.0 Implementation Complete (`flat-dense` UI Overhaul, Startup Splash, 8K/Lossless Media, Win11 Stabilization & Watch/Download)
 
 - **Gate Verification (Full 7-Crate Workspace):**
   - `cargo fmt --all -- --check`: **PASS** exit 0
-  - `cargo check --workspace --all-targets`: **PASS** exit 0, 0 warnings
   - `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** exit 0, 0 warnings
-  - `cargo test --workspace`: **PASS** exit 0 (`283 passed, 0 failed` across all 7 crates: `ytm-core`, `ytm-store`, `ytm-ops`, `ytm-enrich`, `ytm-media`, `ytm-cli`, `ytm-gui`)
-  - `cargo run --release --bin frame_budget -- --check`: **PASS** `700-row 0.166 ms/frame`, `idle 0.002 ms/frame`, `BUDGET OK`
+  - `cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings`: **PASS** exit 0, 0 warnings
+  - `cargo test --workspace`: **PASS** exit 0 (all 7 crates green)
+  - `cargo run --release --bin frame_budget -- --check`: **PASS** `700-row 0.167 ms/frame`, `idle 0.003 ms/frame`, `BUDGET OK`
   - `wc -l`: **PASS** `0` `.rs` files > 400 lines
-  - Static Audit (`rg "Command::new" crates/`): **PASS** only inside `crates/ytm-gui/src/process_util.rs` (`silent_std_command`/`silent_tokio_command`) and `crates/ytm-media/src/lib.rs` (`silent_tokio_command`, `CREATE_NO_WINDOW`)
+  - Static Audit (`rg "Command::new" crates/`): **PASS** only inside `crates/ytm-gui/src/process_util.rs` and `crates/ytm-media/src/lib.rs` (`CREATE_NO_WINDOW`)
   - Legacy Ref Audit (`rg -ni "ytm-architect|ytm-gui|ytm\.exe|ytm\.sqlite|mpv\.net"`): **PASS** zero leaks in shipped binaries, workflows, pipes, or install commands (`mpv.net` removed)
-  - Windows cross-compile (`cargo check --workspace --target x86_64-pc-windows-gnu` & `cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings`): **PASS** exit 0, 0 warnings (`Win32_Security` added for `CreateMutexW`/`CreateJobObjectW`, `eframe::egui` path fixed in `win_reveal.rs`, unix-gated test imports in `ytm-media`).
+- **Late v0.6.0 Polish Delivered:**
+  - Settings `Changelog & Version` + live `Runtime Logs` & maintenance export (`views/settings_diagnostics.rs`, `logging.rs`).
+  - Native async `rfd` folder picker for Local Files `+ Add Folder` & Download output directory.
+  - `flat-dense` UI/UX overhaul (`theme.rs`, `layout_helpers.rs`), preserving dynamic album/radio accent strictly on live state signals; top horizontal workspace navigation (`studio_menu.rs`) + contextual playlist sidebar; centered Settings/Watch/2-column Download; full-width 4-column Local Files (`local_library_tables.rs`) & Home rows (`browse_rows.rs`); 1-click sticky **Staged Action Bar** (`views/staged_bar.rs`); symmetric Player Bar (`66px` + centered `34px` circular Play); branded startup splash (`views/splash.rs`).
+  - Expanded Watch (up to `4320p` 8K + `Audio Only` live `ytdl-format` IPC) and Download formats (`MP4/MKV/WEBM/MOV` × `4320p..240p`, `FLAC/WAV/MP3/M4A/OPUS/AAC/Vorbis`) across `ytm-media`, `ytm-gui`, and `ytm-cli`.
 - **Delivered:**
   - **Wave A (Phase 5.5 quality fixes + Phase 8 audit):** split `i18n_keys.rs` (`i18n_keys_list.rs`) and `context_menu_model.rs` (`context_menu_model_tests.rs`); closed `H-D1` `SyncQueue` leaks in `context_menu_model`, `context_menu`, `player_bar_right`, and `app_frame`; removed double per-frame queue clone in `player_bar_left` and per-frame clones in `radio.rs`; virtualized `Local` Albums/Artists via `show_rows`; deduplicated zero-alloc `LIVE` badge & guarded `PlayerController::seek_absolute` for live streams; enforced `H-D5` flag-only pinned countries in `radio_rail.rs`; added cancellable `notify` folder watcher; localized remaining Radio/Local/Player strings (TR+EN); audited Phase 8 (`smart_route*`, `dedupe*`).
   - **Wave B (Windows 11 Stabilization Phases 2–6):** added `process_util.rs` (`CREATE_NO_WINDOW`, `ShellExecuteW`, `WinJobObject`), `single_instance.rs` (`Local\DalgaSingleInstanceMutex`), `win_reveal.rs` (`ShowWindowAsync` watchdog + `-32000` coord guard); replaced `reg.exe` loop in `theme_detect.rs` with in-process `RegGetValueW` (30s interval); added `SpawnBackoff`; rewrote `dep_installer.rs` to in-process `sevenz-rust` / `zip` extraction (`shinchiro`/`gyan.dev`/`yt-dlp`, `"Install All Missing"`) and `dep_check.rs` live Registry `Path` refresh; removed `winget install mpv.net`.

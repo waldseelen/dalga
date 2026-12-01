@@ -102,6 +102,12 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
         WorkerEvent::MediaJobsUpdated(jobs) => {
             app.media_dl.jobs = jobs;
         }
+        WorkerEvent::MediaFolderPicked(path) => {
+            let folder = path.to_string_lossy().into_owned();
+            if !folder.is_empty() {
+                app.media_dl.out_dir = folder;
+            }
+        }
         WorkerEvent::WatchResolved { item, add_to_queue } => {
             app.watch_ui.resolving = false;
             if add_to_queue {

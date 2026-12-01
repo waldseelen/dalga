@@ -1,0 +1,111 @@
+//! Reusable `flat-dense` layout primitives: centered containers, surface-raised cards,
+//! row seam dividers, focus rings, and dynamic accent top rules.
+
+use eframe::egui::{self, Color32, CornerRadius, Margin, Rect, Stroke, Vec2};
+
+use crate::theme::Palette;
+
+/// Center content horizontally inside a bounded `max_width` column on wide viewports,
+/// while expanding cleanly to full width on narrow viewports.
+pub fn centered_container<R>(
+    ui: &mut egui::Ui,
+    max_width: f32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let avail = ui.available_width();
+    let target_w = avail.min(max_width).max(240.0);
+    let side_pad = ((avail - target_w) * 0.5).max(0.0);
+    let mut inner_out = None;
+    ui.horizontal(|ui| {
+        if side_pad > 0.5 {
+            ui.add_space(side_pad);
+        }
+        ui.allocate_ui_with_layout(
+            Vec2::new(target_w, ui.available_height()),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(target_w);
+                inner_out = Some(add_contents(ui));
+            },
+        );
+    });
+    inner_out.expect("centered_container closure always runs")
+}
+
+/// Render a `flat-dense` raised surface card with 1px seam border, 8px radius, and neutral title.
+pub fn section_card<R>(
+    ui: &mut egui::Ui,
+    title: Option<&str>,
+    pal: &Palette,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let frame = egui::Frame::NONE
+        .fill(pal.bg_elevated)
+        .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(14, 12));
+    frame
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if let Some(heading) = title {
+                ui.label(
+                    egui::RichText::new(heading)
+                        .strong()
+                        .color(pal.text_primary),
+                );
+                ui.add_space(6.0);
+            }
+            add_contents(ui)
+        })
+        .inner
+}
+
+/// Paint a `flat-dense` list row background (`accent_selection` when playing, `bg_hover` on hover)
+/// and a 1px bottom seam border (no radius, no shadow).
+pub fn paint_list_row_chrome(
+    ui: &egui::Ui,
+    rect: Rect,
+    is_playing: bool,
+    is_hovered: bool,
+    pal: &Palette,
+) {
+    let fill = if is_playing {
+        pal.accent_selection
+    } else if is_hovered {
+        pal.bg_hover
+    } else {
+        Color32::TRANSPARENT
+    };
+    if fill != Color32::TRANSPARENT {
+        ui.painter().rect_filled(rect, 0.0, fill);
+    }
+    let y = rect.bottom() - 0.5;
+    ui.painter().line_segment(
+        [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+        Stroke::new(1.0_f32, pal.border_subtle),
+    );
+}
+
+/// Paint a crisp 2px focus ring with 2px offset when the widget has keyboard focus (`TASTE.md` §1.9).
+pub fn paint_focus_ring(ui: &egui::Ui, resp: &egui::Response, accent: Color32) {
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            resp.rect.expand(2.0),
+            CornerRadius::same(6),
+            Stroke::new(2.0_f32, accent),
+            egui::StrokeKind::Outside,
+        );
+    }
+}
+
+/// Paint a subtle 1.5px horizontal accent rule along the top edge of a panel (e.g. Player Bar).
+pub fn paint_top_accent_rule(ui: &egui::Ui, accent: Color32) {
+    let rect = ui.max_rect();
+    ui.painter().line_segment(
+        [
+            egui::pos2(rect.left(), rect.top() + 0.75),
+            egui::pos2(rect.right(), rect.top() + 0.75),
+        ],
+        Stroke::new(1.5_f32, accent),
+    );
+}

@@ -95,14 +95,17 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
     let layout = crate::bar_layout::PlayerBarLayout::from_width(available, font_scale);
 
     // Pin the bar height so the panel never resizes between frames (no layout jump)
-    // and no zone can be clipped by a shrinking parent rect.
+    // and transport buttons have clean vertical padding below the top accent rule.
     let bar_height = if layout.compact_two_row {
-        72.0 * font_scale
+        84.0 * font_scale
     } else {
-        56.0 * font_scale
+        66.0 * font_scale
     };
     ui.set_min_height(bar_height);
     ui.set_max_height(bar_height);
+    crate::views::layout_helpers::paint_top_accent_rule(ui, ui.visuals().selection.stroke.color);
+    ui.add_space(5.0);
+    let inner_h = (bar_height - 7.0).max(48.0);
 
     if layout.compact_two_row {
         ui.vertical(|ui| {
@@ -154,7 +157,7 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
         });
     } else {
         ui.horizontal(|ui| {
-            let row_h = bar_height;
+            let row_h = inner_h;
             ui.allocate_ui_with_layout(
                 egui::vec2(layout.side_width, row_h),
                 egui::Layout::left_to_right(egui::Align::Center),

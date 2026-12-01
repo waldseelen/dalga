@@ -250,42 +250,48 @@ fn show_header(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
         if ui.small_button(tr(lang, Key::RadioRefresh)).clicked() {
             select_country(app, &app.radio.selected_country.clone(), true);
         }
-    });
 
-    // M3U8/XSPF import/export path row.
-    ui.horizontal_wrapped(|ui| {
-        radio_filters::path_field(
-            ui,
-            &mut app.radio.import_export_path,
-            "/path/to/stations.m3u8 or .xspf",
-            190.0,
-        );
-        if ui.small_button(tr(lang, Key::RadioImportBtn)).clicked() {
-            let p = app.radio.import_export_path.trim();
-            if !p.is_empty() {
-                let _ = app
-                    .cmd_tx
-                    .send(WorkerCmd::RadioImportFile(PathBuf::from(p)));
-            }
-        }
-        if ui.small_button(tr(lang, Key::RadioExportBtn)).clicked() {
-            let p = app.radio.import_export_path.trim();
-            if !p.is_empty() {
-                let stations = if !app.radio.favorites.is_empty() {
-                    app.radio.favorites.clone()
-                } else {
-                    app.radio
-                        .country_stations
-                        .data()
-                        .map(|s| s.to_vec())
-                        .unwrap_or_default()
-                };
-                let _ = app.cmd_tx.send(WorkerCmd::RadioExportFile {
-                    path: PathBuf::from(p),
-                    stations,
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.menu_button("M3U8 / XSPF", |ui| {
+                radio_filters::path_field(
+                    ui,
+                    &mut app.radio.import_export_path,
+                    "/path/to/stations.m3u8 or .xspf",
+                    220.0,
+                );
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.small_button(tr(lang, Key::RadioImportBtn)).clicked() {
+                        let p = app.radio.import_export_path.trim();
+                        if !p.is_empty() {
+                            let _ = app
+                                .cmd_tx
+                                .send(WorkerCmd::RadioImportFile(PathBuf::from(p)));
+                            ui.close_menu();
+                        }
+                    }
+                    if ui.small_button(tr(lang, Key::RadioExportBtn)).clicked() {
+                        let p = app.radio.import_export_path.trim();
+                        if !p.is_empty() {
+                            let stations = if !app.radio.favorites.is_empty() {
+                                app.radio.favorites.clone()
+                            } else {
+                                app.radio
+                                    .country_stations
+                                    .data()
+                                    .map(|s| s.to_vec())
+                                    .unwrap_or_default()
+                            };
+                            let _ = app.cmd_tx.send(WorkerCmd::RadioExportFile {
+                                path: PathBuf::from(p),
+                                stations,
+                            });
+                            ui.close_menu();
+                        }
+                    }
                 });
-            }
-        }
+            });
+        });
     });
 }
 

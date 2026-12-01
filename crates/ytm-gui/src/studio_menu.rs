@@ -1,187 +1,153 @@
-use std::sync::mpsc::Sender;
+//! Top horizontal workspace navigation bar and contextual playlist sidebar predicate.
 
 use eframe::egui;
 
-use crate::gui_config::GuiAppConfig;
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, paint_icon};
-use crate::state::{GuiTab, WorkerCmd};
+use crate::icons::Icon;
+use crate::state::GuiTab;
 use crate::tab_bar::{Workspace, workspace_of};
+use crate::theme::Palette;
 
-/// One navigation row: target workspace, icon, and label (already localized).
-struct NavItem {
-    ws: Workspace,
-    icon: Icon,
-    label: String,
+/// Returns `true` only for workspaces that own YouTube playlists and need the contextual left sidebar.
+#[must_use]
+pub const fn workspace_uses_playlist_sidebar(tab: GuiTab) -> bool {
+    matches!(
+        workspace_of(tab),
+        Workspace::HomeExplore
+            | Workspace::LibraryPlaylist
+            | Workspace::StudioTools
+            | Workspace::SafetyHistory
+    )
 }
 
-/// Primary sidebar destinations, grouped Library → Studio → System.
-///
-/// Collapsed mode renders icons only in a 48 px rail with hover labels; the chevron at the
-/// top toggles the mode and persists `gui_config.nav_collapsed`.
-pub fn show_primary_sidebar_nav(
-    ui: &mut egui::Ui,
+/// Top horizontal primary navigation bar replacing the always-on left navigation rail.
+pub fn show_top_workspace_nav(
+    ctx: &egui::Context,
+    pal: &Palette,
     lang: ResolvedLang,
     active_tab: &mut GuiTab,
     sync_len: usize,
-    collapsed: &mut bool,
-    cfg: &GuiAppConfig,
-    cmd_tx: &Sender<WorkerCmd>,
 ) {
     let active_ws = workspace_of(*active_tab);
-    let library = vec![
-        NavItem {
-            ws: Workspace::Radio,
-            icon: Icon::Radio,
-            label: tr(lang, Key::RadioTitle).to_string(),
-        },
-        NavItem {
-            ws: Workspace::LocalLibrary,
-            icon: Icon::Music,
-            label: Workspace::LocalLibrary.label().to_string(),
-        },
-        NavItem {
-            ws: Workspace::HomeExplore,
-            icon: Icon::Globe,
-            label: Workspace::HomeExplore.label().to_string(),
-        },
-        NavItem {
-            ws: Workspace::Watch,
-            icon: Icon::Monitor,
-            label: tr(lang, Key::WatchTitle).to_string(),
-        },
-        NavItem {
-            ws: Workspace::Download,
-            icon: Icon::Download,
-            label: tr(lang, Key::DlTitle).to_string(),
-        },
-    ];
-    let studio = vec![
-        NavItem {
-            ws: Workspace::StudioTools,
-            icon: Icon::Sparkles,
-            label: Workspace::StudioTools.label().to_string(),
-        },
-        NavItem {
-            ws: Workspace::SafetyHistory,
-            icon: Icon::Shield,
-            label: if sync_len > 0 {
-                format!("{} ({sync_len})", Workspace::SafetyHistory.label())
-            } else {
-                Workspace::SafetyHistory.label().to_string()
-            },
-        },
-    ];
-    let system = vec![NavItem {
-        ws: Workspace::SettingsAuth,
-        icon: Icon::Settings,
-        label: tr(lang, Key::SidebarSettings).to_string(),
-    }];
-    let groups = [
-        (Key::NavLibrary, library),
-        (Key::NavStudio, studio),
-        (Key::NavSystem, system),
+    let safety_label = if sync_len > 0 {
+        format!("{} ({sync_len})", Workspace::SafetyHistory.label())
+    } else {
+        Workspace::SafetyHistory.label().to_string()
+    };
+    let items = [
+        (
+            Workspace::Radio,
+            Icon::Radio,
+            tr(lang, Key::RadioTitle).to_string(),
+        ),
+        (
+            Workspace::LocalLibrary,
+            Icon::Music,
+            Workspace::LocalLibrary.label().to_string(),
+        ),
+        (
+            Workspace::HomeExplore,
+            Icon::Globe,
+            Workspace::HomeExplore.label().to_string(),
+        ),
+        (
+            Workspace::Watch,
+            Icon::Monitor,
+            tr(lang, Key::WatchTitle).to_string(),
+        ),
+        (
+            Workspace::Download,
+            Icon::Download,
+            tr(lang, Key::DlTitle).to_string(),
+        ),
+        (
+            Workspace::StudioTools,
+            Icon::Sparkles,
+            Workspace::StudioTools.label().to_string(),
+        ),
+        (Workspace::SafetyHistory, Icon::Shield, safety_label),
+        (
+            Workspace::SettingsAuth,
+            Icon::Settings,
+            tr(lang, Key::SidebarSettings).to_string(),
+        ),
     ];
 
-    // Collapse toggle (chevron) sits above the groups in both modes.
-    let toggle_label = if *collapsed {
-        tr(lang, Key::NavExpand)
-    } else {
-        tr(lang, Key::NavCollapse)
-    };
-    let toggle_icon = if *collapsed {
-        Icon::ChevronRight
-    } else {
-        Icon::ChevronDown
-    };
-    ui.horizontal(|ui| {
-        let resp = ui
-            .allocate_response(egui::vec2(22.0, 20.0), egui::Sense::click())
-            .on_hover_text(toggle_label);
-        ui.scope_builder(egui::UiBuilder::new().max_rect(resp.rect), |ui| {
-            ui.centered_and_justified(|ui| {
-                paint_icon(ui, toggle_icon, 12.0, ui.visuals().weak_text_color());
+    let frame = egui::Frame::NONE
+        .fill(pal.bg_panel)
+        .stroke(egui::Stroke::new(1.0_f32, pal.border_subtle))
+        .inner_margin(egui::Margin::symmetric(14, 5));
+
+    egui::TopBottomPanel::top("primary_workspace_nav")
+        .frame(frame)
+        .show(ctx, |ui| {
+            let avail_w = ui.available_width();
+            let est_w = 820.0_f32;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if avail_w > est_w + 24.0 {
+                    ui.add_space(((avail_w - est_w) * 0.5).max(0.0));
+                }
+                for (idx, (ws, icon, label)) in items.iter().enumerate() {
+                    if idx == 5 || idx == 7 {
+                        ui.separator();
+                    }
+                    let selected = active_ws == *ws
+                        || (*ws == Workspace::HomeExplore
+                            && active_ws == Workspace::LibraryPlaylist);
+                    let icon_col = if selected {
+                        pal.accent_primary
+                    } else {
+                        pal.text_muted
+                    };
+                    let text_col = if selected {
+                        pal.text_primary
+                    } else {
+                        pal.text_muted
+                    };
+                    let btn = egui::Button::image_and_text(
+                        icon.image(14.0, icon_col),
+                        egui::RichText::new(label).color(text_col).strong(),
+                    )
+                    .corner_radius(6.0)
+                    .fill(if selected {
+                        pal.accent_selection
+                    } else {
+                        egui::Color32::TRANSPARENT
+                    })
+                    .stroke(egui::Stroke::NONE);
+                    let resp = ui.add(btn);
+                    if selected {
+                        let r = resp.rect;
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(r.left() + 6.0, r.bottom() - 1.0),
+                                egui::pos2(r.right() - 6.0, r.bottom() - 1.0),
+                            ],
+                            egui::Stroke::new(2.0_f32, pal.accent_primary),
+                        );
+                    }
+                    if resp.clicked() {
+                        *active_tab = ws.default_tab();
+                    }
+                }
             });
         });
-        if resp.clicked() {
-            *collapsed = !*collapsed;
-            let mut next = cfg.clone();
-            next.nav_collapsed = *collapsed;
-            let _ = cmd_tx.send(WorkerCmd::UpdateGuiConfig(next));
-        }
-        if !*collapsed {
-            ui.label(toggle_label);
-        }
-    });
-
-    for (group_key, items) in groups {
-        if !*collapsed {
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(tr(lang, group_key))
-                    .small()
-                    .strong()
-                    .color(ui.visuals().weak_text_color()),
-            );
-        }
-        for item in &items {
-            nav_row(ui, item, active_ws == item.ws, *collapsed, active_tab);
-        }
-    }
-    ui.add_space(4.0);
 }
 
-fn nav_row(
-    ui: &mut egui::Ui,
-    item: &NavItem,
-    selected: bool,
-    collapsed: bool,
-    active_tab: &mut GuiTab,
-) {
-    let tint = if selected {
-        ui.visuals().selection.stroke.color
-    } else {
-        ui.visuals().text_color()
-    };
-    if collapsed {
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 30.0), egui::Sense::click());
-        if selected {
-            ui.painter()
-                .rect_filled(rect, 6.0, ui.visuals().widgets.hovered.bg_fill);
-        }
-        item.icon.image(14.0, tint).paint_at(
-            ui,
-            egui::Rect::from_center_size(rect.center(), egui::vec2(14.0, 14.0)),
-        );
-        if resp.clicked() {
-            *active_tab = item.ws.default_tab();
-        }
-        resp.on_hover_text(&item.label);
-        return;
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::click());
-    if selected {
-        ui.painter()
-            .rect_filled(rect, 6.0, ui.visuals().widgets.hovered.bg_fill);
+    #[test]
+    fn contextual_sidebar_hidden_on_non_youtube_workspaces() {
+        assert!(!workspace_uses_playlist_sidebar(GuiTab::Radio));
+        assert!(!workspace_uses_playlist_sidebar(GuiTab::LocalLibrary));
+        assert!(!workspace_uses_playlist_sidebar(GuiTab::Watch));
+        assert!(!workspace_uses_playlist_sidebar(GuiTab::Download));
+        assert!(!workspace_uses_playlist_sidebar(GuiTab::Settings));
+        assert!(workspace_uses_playlist_sidebar(GuiTab::Browse));
+        assert!(workspace_uses_playlist_sidebar(GuiTab::Inspector));
+        assert!(workspace_uses_playlist_sidebar(GuiTab::Dedupe));
     }
-    item.icon.image(14.0, tint).paint_at(
-        ui,
-        egui::Rect::from_min_size(
-            rect.left_top() + egui::vec2(6.0, 5.0),
-            egui::vec2(14.0, 14.0),
-        ),
-    );
-    ui.painter().text(
-        egui::pos2(rect.left() + 26.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        &item.label,
-        egui::FontId::proportional(13.0),
-        tint,
-    );
-    if resp.clicked() {
-        *active_tab = item.ws.default_tab();
-    }
-    resp.on_hover_text(&item.label);
 }

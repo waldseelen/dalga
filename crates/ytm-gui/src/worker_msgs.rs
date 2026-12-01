@@ -182,6 +182,7 @@ pub enum WorkerCmd {
     MediaRetry {
         id: ytm_media::JobId,
     },
+    MediaPickFolder,
     WatchOpen {
         url: String,
         add_to_queue: bool,
@@ -316,6 +317,7 @@ pub enum WorkerEvent {
     },
     MediaProbed(Result<ytm_media::ProbeInfo, String>),
     MediaJobsUpdated(Vec<ytm_media::DownloadJob>),
+    MediaFolderPicked(PathBuf),
     WatchResolved {
         item: crate::media_source::PlayableItem,
         add_to_queue: bool,

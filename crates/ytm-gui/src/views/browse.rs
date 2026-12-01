@@ -3,24 +3,23 @@ use std::sync::mpsc::Sender;
 use eframe::egui;
 use ytm_core::{
     BROWSE_EXPLORE, BROWSE_HISTORY, BROWSE_HOME, BROWSE_LIKED_ALBUMS, BrowsePage, BrowsePageKind,
-    PlaylistAccess, PlaylistSummary, Track,
+    PlaylistAccess, PlaylistSummary,
 };
 
 use crate::artwork::ArtworkCache;
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, icon_button, icon_text_button};
+use crate::icons::{Icon, icon_text_button};
 use crate::navigation::ToastState;
 use crate::play_queue::PlayQueue;
 use crate::playback_ops::PlayAction;
 use crate::state::{AsyncState, BrowserKind, WorkerCmd};
 use crate::sync_queue::{StagedOp, SyncQueue};
 use crate::views::async_banner;
-use crate::views::context_menu::{ContextMenuEnv, ContextTarget, attach_context_menu};
+use crate::views::browse_rows::render_track_row;
 use crate::views::home_cards::{
-    ShelfUiEnv, paint_art_box, paint_art_box_rounded, render_collapsible_subtitle,
-    render_continue_card, render_import_session_prompt, render_shelf_card, render_skeleton_shelves,
+    ShelfUiEnv, paint_art_box_rounded, render_collapsible_subtitle, render_continue_card,
+    render_import_session_prompt, render_shelf_card, render_skeleton_shelves,
 };
-use crate::views::inspect_helpers::format_duration;
 
 pub struct BrowseCtx<'a> {
     pub lang: ResolvedLang,
@@ -273,116 +272,5 @@ fn render_header(ui: &mut egui::Ui, page: &BrowsePage, env: &mut ShelfUiEnv<'_>)
                 });
             }
         });
-    });
-}
-
-fn render_track_row(
-    ui: &mut egui::Ui,
-    track: &Track,
-    list: &[Track],
-    idx: usize,
-    env: &mut ShelfUiEnv<'_>,
-) {
-    ui.horizontal(|ui| {
-        if icon_button(ui, Icon::Play, 12.0, true, "Play track").clicked() {
-            env.actions.push(PlayAction::PlayFromList {
-                tracks: list.to_vec(),
-                start_idx: idx,
-            });
-        }
-        if let Some(url) = track.effective_thumbnail_url() {
-            paint_art_box(ui, &url, egui::vec2(22.0, 22.0), env.artwork);
-        }
-        let title_resp = ui
-            .add(
-                egui::Label::new(egui::RichText::new(&track.title).strong())
-                    .sense(egui::Sense::click()),
-            )
-            .on_hover_text("Double-click to play • Right-click for menu");
-        if title_resp.double_clicked() {
-            env.actions.push(PlayAction::PlayFromList {
-                tracks: list.to_vec(),
-                start_idx: idx,
-            });
-        }
-        attach_context_menu(
-            &title_resp,
-            ContextTarget::Track {
-                track: track.clone(),
-                queue_list: std::sync::Arc::from(list.to_vec()),
-                row_idx: idx,
-            },
-            ContextMenuEnv {
-                lang: env.lang,
-                playlists: env.playlists,
-                sync_queue: env.sync_queue,
-                toast: env.toast,
-                actions: env.actions,
-            },
-            None,
-        );
-        if let Some(artist) = track.artists.first() {
-            ui.small("—");
-            if let Some(bid) = &artist.browse_id {
-                if ui.link(&artist.name).clicked() {
-                    env.actions.push(PlayAction::OpenBrowse(bid.clone()));
-                }
-            } else {
-                ui.small(&artist.name);
-            }
-        }
-        if let Some(album) = &track.album {
-            ui.small("•");
-            if let Some(bid) = &album.browse_id {
-                if ui.link(&album.name).clicked() {
-                    env.actions.push(PlayAction::OpenBrowse(bid.clone()));
-                }
-            } else {
-                ui.small(&album.name);
-            }
-        }
-        if let Some(dur) = track.duration_sec {
-            ui.small(format_duration(u64::from(dur)));
-        }
-        if icon_text_button(ui, Icon::Next, "Next", 12.0, true).clicked() {
-            env.actions.push(PlayAction::PlayNext(track.clone()));
-        }
-        if ui
-            .small_button("+Q")
-            .on_hover_text("Add to queue")
-            .clicked()
-        {
-            env.actions.push(PlayAction::AppendQueue(track.clone()));
-        }
-        if icon_button(ui, Icon::Radio, 12.0, true, "Start Radio").clicked() {
-            env.actions.push(PlayAction::StartRadio(track.clone()));
-        }
-        let has_editable = env
-            .playlists
-            .iter()
-            .any(|p| p.access() == PlaylistAccess::EditableOwned);
-        if has_editable {
-            ui.menu_button("+ Stage", |ui| {
-                for dest in env
-                    .playlists
-                    .iter()
-                    .filter(|p| p.access() == PlaylistAccess::EditableOwned)
-                {
-                    if ui.button(&dest.title).clicked() {
-                        let eid = env.sync_queue.push(StagedOp::AddTracks {
-                            playlist_id: dest.id.clone(),
-                            playlist_title: dest.title.clone(),
-                            tracks: vec![track.clone()],
-                            allow_duplicates: false,
-                        });
-                        *env.toast = Some(ToastState::staged(
-                            format!("Staged '{}' -> '{}'", track.title, dest.title),
-                            Some(eid),
-                        ));
-                        ui.close_menu();
-                    }
-                }
-            });
-        }
     });
 }

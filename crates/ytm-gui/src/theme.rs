@@ -34,51 +34,51 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// Static Ultra-Dark surface palette paired with the given accent.
+    /// Static `flat-dense` Ultra-Dark surface palette paired with the given accent.
     #[must_use]
     pub fn ultra_dark(accent: AccentPalette) -> Self {
         let (accent_primary, accent_selection, accent_text) = dark_accent_colors(accent);
         Self {
             dark_mode: true,
-            bg_canvas: Color32::from_rgb(12, 14, 18),
-            bg_panel: Color32::from_rgb(18, 21, 27),
-            bg_elevated: Color32::from_rgb(27, 32, 41),
-            bg_faint: Color32::from_rgb(22, 26, 33),
-            bg_extreme: Color32::from_rgb(8, 10, 13),
-            bg_hover: Color32::from_rgb(38, 45, 57),
-            border_subtle: Color32::from_rgb(48, 56, 68),
-            text_primary: Color32::from_rgb(234, 239, 247),
-            text_muted: Color32::from_rgb(162, 173, 189),
+            bg_canvas: Color32::from_rgb(3, 3, 3),
+            bg_panel: Color32::from_rgb(10, 10, 13),
+            bg_elevated: Color32::from_rgb(17, 17, 22),
+            bg_faint: Color32::from_rgb(14, 14, 18),
+            bg_extreme: Color32::from_rgb(13, 13, 17),
+            bg_hover: Color32::from_rgb(25, 25, 32),
+            border_subtle: Color32::from_rgb(35, 35, 41),
+            text_primary: Color32::from_rgb(255, 255, 255),
+            text_muted: Color32::from_rgb(180, 180, 190),
             accent_primary,
             accent_selection,
             accent_text,
-            status_ok: Color32::from_rgb(86, 204, 128),
-            status_warn: Color32::from_rgb(235, 176, 60),
-            status_err: Color32::from_rgb(240, 105, 105),
+            status_ok: Color32::from_rgb(52, 211, 153),
+            status_warn: Color32::from_rgb(251, 191, 36),
+            status_err: Color32::from_rgb(251, 113, 133),
         }
     }
 
-    /// Static Apple-style Light surface palette paired with the given accent.
+    /// Static `flat-dense` Light surface palette paired with the given accent.
     #[must_use]
     pub fn light(accent: AccentPalette) -> Self {
         let (accent_primary, accent_selection, accent_text) = light_accent_colors(accent);
         Self {
             dark_mode: false,
-            bg_canvas: Color32::from_rgb(245, 245, 247),
+            bg_canvas: Color32::from_rgb(255, 255, 255),
             bg_panel: Color32::from_rgb(255, 255, 255),
-            bg_elevated: Color32::from_rgb(232, 234, 239),
-            bg_faint: Color32::from_rgb(238, 240, 244),
-            bg_extreme: Color32::from_rgb(224, 227, 233),
-            bg_hover: Color32::from_rgb(218, 222, 230),
-            border_subtle: Color32::from_rgb(204, 209, 219),
-            text_primary: Color32::from_rgb(20, 22, 26),
-            text_muted: Color32::from_rgb(82, 89, 102),
+            bg_elevated: Color32::from_rgb(244, 244, 247),
+            bg_faint: Color32::from_rgb(248, 248, 250),
+            bg_extreme: Color32::from_rgb(255, 255, 255),
+            bg_hover: Color32::from_rgb(234, 234, 240),
+            border_subtle: Color32::from_rgb(226, 226, 232),
+            text_primary: Color32::from_rgb(9, 9, 11),
+            text_muted: Color32::from_rgb(82, 82, 91),
             accent_primary,
             accent_selection,
             accent_text,
-            status_ok: Color32::from_rgb(16, 122, 58),
-            status_warn: Color32::from_rgb(148, 86, 0),
-            status_err: Color32::from_rgb(188, 36, 46),
+            status_ok: Color32::from_rgb(4, 120, 87),
+            status_warn: Color32::from_rgb(180, 83, 9),
+            status_err: Color32::from_rgb(190, 18, 60),
         }
     }
 
@@ -293,28 +293,43 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
     };
 
     visuals.widgets.noninteractive.bg_fill = pal.bg_panel;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(0.5_f32, border_subtle);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border_subtle);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, text_primary);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
 
-    // `bg_fill` drives slider rails and scrollbar handles; `bg_elevated` was indistinguishable
-    // from the panel, so both controls read as invisible. `weak_bg_fill` (buttons) is untouched.
+    // `flat-dense`: 1px seam border on inputs & buttons; neutral rail for sliders/scrollbars.
+    let border_strong = if pal.dark_mode {
+        Color32::from_rgb(52, 52, 61)
+    } else {
+        Color32::from_rgb(200, 200, 210)
+    };
     visuals.widgets.inactive.bg_fill = border_subtle;
-    visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+    visuals.widgets.inactive.weak_bg_fill = pal.bg_elevated;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border_subtle);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, text_primary);
     visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
     visuals.slider_trailing_fill = true;
 
     visuals.widgets.hovered.bg_fill = pal.bg_hover;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(0.75_f32, accent_primary);
+    visuals.widgets.hovered.weak_bg_fill = pal.bg_hover;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, border_strong);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, text_primary);
     visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
 
+    // Keep `widgets.active.fg_stroke` neutral `text_primary` because egui's `strong_text_color()`
+    // reads this stroke directly; accent stays strictly on selection/focus/progress state signals.
     visuals.widgets.active.bg_fill = pal.accent_selection;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, accent_primary);
-    visuals.widgets.active.fg_stroke = Stroke::new(2.0_f32, accent_primary);
+    visuals.widgets.active.bg_stroke = Stroke::new(2.0_f32, accent_primary);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.5_f32, text_primary);
     visuals.widgets.active.corner_radius = CornerRadius::same(6);
 
+    visuals.widgets.open.bg_fill = pal.bg_elevated;
+    visuals.widgets.open.weak_bg_fill = pal.bg_elevated;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, accent_primary);
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, text_primary);
+    visuals.widgets.open.corner_radius = CornerRadius::same(6);
+
+    visuals.selection.stroke = Stroke::new(1.5_f32, accent_primary);
     visuals.window_stroke = Stroke::new(1.0_f32, border_subtle);
     visuals.window_corner_radius = CornerRadius::same(8);
 
@@ -356,44 +371,4 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
     };
     ctx.set_theme(pref);
     ctx.set_visuals_of(target_theme, visuals);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::theme_accent::contrast_ratio;
-
-    #[test]
-    fn all_palettes_meet_wcag_aa_contrast_on_every_surface() {
-        for dark in [true, false] {
-            for accent in AccentPalette::ALL {
-                let pal = if dark {
-                    Palette::ultra_dark(accent)
-                } else {
-                    Palette::light(accent)
-                };
-                for (name, bg) in [
-                    ("canvas", pal.bg_canvas),
-                    ("panel", pal.bg_panel),
-                    ("elevated", pal.bg_elevated),
-                ] {
-                    let primary = contrast_ratio(pal.text_primary, bg);
-                    assert!(
-                        primary >= 4.5,
-                        "primary text contrast {primary:.2} < 4.5 on {name} (dark={dark}, accent={accent:?})"
-                    );
-                    let muted = contrast_ratio(pal.text_muted, bg);
-                    assert!(
-                        muted >= 4.5,
-                        "muted text contrast {muted:.2} < 4.5 on {name} (dark={dark}, accent={accent:?})"
-                    );
-                }
-                let btn = contrast_ratio(pal.accent_text, pal.accent_primary);
-                assert!(
-                    btn >= 4.5,
-                    "accent text contrast {btn:.2} < 4.5 (dark={dark}, accent={accent:?})"
-                );
-            }
-        }
-    }
 }

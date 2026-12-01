@@ -17,7 +17,7 @@ pub use args::{
     AudioFormat, Container, DownloadSpec, Preset, build_download_args, build_probe_args,
 };
 pub use error::{MediaError, classify_stderr};
-pub use formats::presets_for;
+pub use formats::{available_heights, height_label, presets_for};
 pub use probe::{ProbeEntry, ProbeInfo, parse_probe_json, probe};
 pub use progress::{Progress, parse_progress_line, percent};
 pub use queue::{DownloadJob, JobId, JobQueue, JobState, QueueFull};

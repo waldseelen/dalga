@@ -220,24 +220,35 @@ fn render_right_controls(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &To
     } else {
         "Sync".to_string()
     };
-    let fill = if *ctx.sync_drawer_open {
-        ctx.palette.accent_primary
+    let (fill, fg, stroke) = if *ctx.sync_drawer_open {
+        (
+            ctx.palette.accent_primary,
+            ctx.palette.accent_text,
+            egui::Stroke::NONE,
+        )
     } else if sync_len > 0 {
-        egui::Color32::from_rgb(92, 66, 128)
+        (
+            ctx.palette.accent_selection,
+            ctx.palette.text_primary,
+            egui::Stroke::new(1.0_f32, ctx.palette.accent_primary),
+        )
     } else {
-        ctx.palette.bg_faint
+        (
+            ctx.palette.bg_elevated,
+            ctx.palette.text_primary,
+            egui::Stroke::new(1.0_f32, ctx.palette.border_subtle),
+        )
     };
     if ui
         .add_enabled(
             true,
             egui::Button::image_and_text(
-                Icon::Sync.image(14.0, ctx.palette.text_primary),
-                egui::RichText::new(drawer_label)
-                    .color(ctx.palette.text_primary)
-                    .strong(),
+                Icon::Sync.image(14.0, fg),
+                egui::RichText::new(drawer_label).color(fg).strong(),
             )
             .fill(fill)
-            .corner_radius(5.0),
+            .stroke(stroke)
+            .corner_radius(6.0),
         )
         .on_hover_text("Toggle persistent Sync Staging Drawer (Ctrl+Shift+S)")
         .clicked()

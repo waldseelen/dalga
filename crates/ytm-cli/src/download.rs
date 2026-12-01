@@ -25,6 +25,16 @@ pub fn dl_args_to_spec(args: &DlArgs) -> DownloadSpec {
             max_height: args.height,
             container: Container::Mkv,
         },
+        CliMediaFormat::Mov => Preset::Video {
+            max_height: args.height,
+            container: Container::Mov,
+        },
+        CliMediaFormat::Flac => Preset::Audio {
+            format: AudioFormat::Flac,
+        },
+        CliMediaFormat::Wav => Preset::Audio {
+            format: AudioFormat::Wav,
+        },
         CliMediaFormat::Mp3 => Preset::Audio {
             format: AudioFormat::Mp3,
         },
@@ -33,6 +43,12 @@ pub fn dl_args_to_spec(args: &DlArgs) -> DownloadSpec {
         },
         CliMediaFormat::Opus => Preset::Audio {
             format: AudioFormat::Opus,
+        },
+        CliMediaFormat::Aac => Preset::Audio {
+            format: AudioFormat::Aac,
+        },
+        CliMediaFormat::Vorbis => Preset::Audio {
+            format: AudioFormat::Vorbis,
         },
     };
     let out_dir = args
