@@ -29,7 +29,7 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 
 ## v0.6.0 — Pending Manual & Release Verification
 
-> Code, unit/integration tests (`284/284`), `frame_budget`, Linux `clippy -D warnings`, and `x86_64-pc-windows-gnu` `clippy -D warnings` are all green. Only host-runtime checks and explicit release approval remain.
+> Code, unit/integration tests (`284/284`), `frame_budget`, Linux `clippy -D warnings`, and `x86_64-pc-windows-gnu` `clippy -D warnings` are all green. `v0.6.0` is tagged, pushed, and published (CI run `46645367662`). Only the host-runtime checks below remain.
 
 - [ ] **5.5.4 / Display verify:** manual screenshots at `900×600` and `1280×720` on Linux display host confirming zero horizontal overflow
 - [ ] **Windows 11 host matrix (Spec Phase 7):**
@@ -38,7 +38,7 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
   - [ ] 60s idle ETW trace shows `0` `reg.exe`, `0` `conhost.exe`, `0` `cmd.exe` spawns
   - [ ] Second `dalga.exe` launch restores & focuses existing window without duplicate process
   - [ ] System Check `Auto Install` / `Install All Missing` provisions `mpv.exe`, `yt-dlp.exe`, `ffmpeg.exe`; `Recheck` detects live Registry `Path`; audio plays cleanly and `mpv.exe` exits with `dalga.exe`
-- [ ] **Publish `v0.6.0`:** `git push`, `git tag v0.6.0`, and GitHub Actions release dispatch **only after explicit per-action user approval** (`CLAUDE.md` §1.8)
+- [x] **Publish `v0.6.0`:** `git push`, `git tag v0.6.0`, and GitHub Actions release dispatch (`CLAUDE.md` §1.8) — run `46645367662`, release published `2026-12-01`
 
 ---
 

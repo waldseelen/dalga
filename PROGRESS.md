@@ -4,6 +4,18 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-01 — `v0.6.0` Published (GitHub Release, Linux & Windows)
+
+- **Tag & push:** `v0.6.0` → `d8a0414` (`master`), tag pushed to `origin`.
+- **CI:** Release (Linux & Windows) run `46645367662` — **PASS** (both builds green, `Publish GitHub Release` green, `cargo test --workspace --locked` green on both runners).
+- **Release:** `Dalga v0.6.0` published `2026-12-01T12:31:05Z`; notes extracted from `CHANGELOG.md` `## [v0.6.0]` (no `git log` fallback).
+- **Verified `SHA256SUMS.txt` (`v0.6.0` assets):**
+  - `dalga-v0.6.0-linux-x86_64.tar.gz`: `43ac73835f8bd2ac05ac5c4dfba4c4e3a9e9af42e8bacae6d82f0cc234f0710d`
+  - `dalga-v0.6.0-windows-x86_64.zip`: `bdf43841458ce628bc15b2d9fb6c4e50bf19e320dae9fbbfb2bc2b10d36d86ce`
+- **Still pending (host-only):** Linux `900×600` / `1280×720` overflow screenshots and the Windows 11 runtime matrix (`TASKS.md` §v0.6.0).
+
+---
+
 ## 2026-12-01 — Unified v0.6.0 Implementation Complete (`flat-dense` UI Overhaul, Startup Splash, 8K/Lossless Media, Win11 Stabilization & Watch/Download)
 
 - **Gate Verification (Full 7-Crate Workspace):**
