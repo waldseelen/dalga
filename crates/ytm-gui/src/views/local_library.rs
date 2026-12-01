@@ -103,7 +103,9 @@ fn show_watched_folders_bar(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut Ytm
         );
         if ui.button(tr(lang, Key::LocalAddFolderBtn)).clicked() {
             let p = app.local_lib.new_folder_input.trim().to_string();
-            if !p.is_empty() && !app.gui_config.watched_folders.contains(&p) {
+            if p.is_empty() {
+                let _ = app.cmd_tx.send(WorkerCmd::LocalPickFolder);
+            } else if !app.gui_config.watched_folders.contains(&p) {
                 app.gui_config.watched_folders.push(p);
                 app.local_lib.new_folder_input.clear();
                 trigger_scan(app);

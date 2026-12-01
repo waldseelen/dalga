@@ -32,6 +32,17 @@ pub(crate) fn handle_local_cmd(
             });
             None
         }
+        WorkerCmd::LocalPickFolder => {
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                if let Some(handle) = rfd::AsyncFileDialog::new().pick_folder().await {
+                    let _ = tx.send(WorkerEvent::LocalFolderPicked(handle.path().to_path_buf()));
+                    ctx.request_repaint();
+                }
+            });
+            None
+        }
         WorkerCmd::LocalScanFolders(folders) => {
             state.config.watched_folders = folders
                 .iter()

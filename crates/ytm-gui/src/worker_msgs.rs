@@ -153,6 +153,7 @@ pub enum WorkerCmd {
         stations: Vec<RadioStation>,
     },
     LocalLoadIndex,
+    LocalPickFolder,
     LocalScanFolders(Vec<PathBuf>),
     LocalSavePlaylist(LocalPlaylist),
     LocalExportPlaylistM3u8 {
@@ -306,6 +307,7 @@ pub enum WorkerEvent {
         tracks: Vec<LocalTrack>,
         playlists: Vec<LocalPlaylist>,
     },
+    LocalFolderPicked(PathBuf),
     LocalScanFinished(String),
     LocalFavoritesLoaded(Vec<String>),
     DependencyInstalled {

@@ -36,6 +36,20 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
             app.local_lib.playlists = playlists;
             app.local_lib.scanning = false;
         }
+        WorkerEvent::LocalFolderPicked(path) => {
+            let folder = path.to_string_lossy().into_owned();
+            if !folder.is_empty() && !app.gui_config.watched_folders.contains(&folder) {
+                app.gui_config.watched_folders.push(folder);
+                app.local_lib.scanning = true;
+                let folders: Vec<std::path::PathBuf> = app
+                    .gui_config
+                    .watched_folders
+                    .iter()
+                    .map(std::path::PathBuf::from)
+                    .collect();
+                let _ = app.cmd_tx.send(WorkerCmd::LocalScanFolders(folders));
+            }
+        }
         WorkerEvent::LocalScanFinished(summary) => {
             app.local_lib.scanning = false;
             app.local_lib.last_report = Some(summary.clone());
