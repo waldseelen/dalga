@@ -1,10 +1,11 @@
-//! Portable, line-flushed file logging and fatal-crash reporting for the GUI.
+//! Portable, line-flushed file logging, bounded live ring buffer, and fatal-crash reporting.
 //!
-//! Writes `dalga.log` next to `dalga.exe` (falling back to `%LOCALAPPDATA%\dalga\logs`
-//! when the executable directory is read-only), flushes on every write so nothing is lost
-//! on an abrupt kill, and mirrors panics / fatal errors to `dalga-crash.log` plus a native
-//! Windows message box.
+//! Log directory priority:
+//! 1. User-configured `custom_log_dir` in `config.toml` (for Windows/Linux maintenance)
+//! 2. `<exe_dir>` next to `dalga.exe`
+//! 3. `%LOCALAPPDATA%\dalga\logs` (or `~/.local/share/dalga/logs`) when `<exe_dir>` is read-only.
 
+use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -13,23 +14,68 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tracing_subscriber::EnvFilter;
 
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_RING_LINES: usize = 300;
 const DEFAULT_FILTER: &str =
     "info,dalga=debug,ytm_gui=debug,ytm_core=info,ytm_store=info,eframe=info,winit=info";
 
-/// A `Write` impl that flushes the underlying file after every `write` call.
+struct RingBuffer {
+    lines: VecDeque<String>,
+    pending: String,
+}
+
+impl RingBuffer {
+    fn new() -> Self {
+        Self {
+            lines: VecDeque::with_capacity(MAX_RING_LINES),
+            pending: String::new(),
+        }
+    }
+
+    fn push_str(&mut self, text: &str) {
+        self.pending.push_str(text);
+        while let Some(pos) = self.pending.find('\n') {
+            let line = self.pending[..pos].trim_end_matches('\r').to_string();
+            self.pending.drain(..=pos);
+            if self.lines.len() >= MAX_RING_LINES {
+                self.lines.pop_front();
+            }
+            self.lines.push_back(line);
+        }
+    }
+}
+
+/// A `Write` impl that flushes the underlying file after every write and mirrors lines into
+/// a bounded in-memory ring buffer so Settings -> Logs reads live logs with zero UI disk I/O.
 #[derive(Clone)]
-pub struct SyncFlushFileWriter(Arc<Mutex<File>>);
+pub struct SyncFlushFileWriter {
+    file: Arc<Mutex<File>>,
+    ring: Arc<Mutex<RingBuffer>>,
+}
+
+impl SyncFlushFileWriter {
+    fn push_ring(&self, buf: &[u8]) {
+        let text = String::from_utf8_lossy(buf);
+        if let Ok(mut ring) = self.ring.lock() {
+            ring.push_str(&text);
+        }
+    }
+}
 
 impl Write for SyncFlushFileWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let mut f = self.0.lock().map_err(|_| io::Error::other("log mutex"))?;
+        let mut f = self
+            .file
+            .lock()
+            .map_err(|_| io::Error::other("log mutex"))?;
         let n = f.write(buf)?;
         f.flush()?;
+        drop(f);
+        self.push_ring(&buf[..n]);
         Ok(n)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.0
+        self.file
             .lock()
             .map_err(|_| io::Error::other("log mutex"))?
             .flush()
@@ -44,35 +90,47 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for SyncFlushFileWriter {
     }
 }
 
-/// Resolved log + crash paths plus the shared append handle.
+/// Resolved log + crash paths plus shared append handle and live line ring buffer.
 #[derive(Clone)]
 pub struct LogPaths {
     pub log: PathBuf,
     pub crash: PathBuf,
     file: Arc<Mutex<File>>,
+    ring: Arc<Mutex<RingBuffer>>,
 }
 
 static LOG: OnceLock<LogPaths> = OnceLock::new();
 
-/// Resolve the log directory, preferring `<exe_dir>` and falling back to
-/// `%LOCALAPPDATA%\dalga\logs` (or `~/.local/state/dalga/logs`) when read-only.
-fn resolve_log_dir() -> PathBuf {
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        return dir.to_path_buf();
-    }
-    if let Some(dirs) = directories::ProjectDirs::from("", "", "dalga") {
-        let base = dirs.data_local_dir().join("logs");
-        let _ = std::fs::create_dir_all(&base);
-        return base;
-    }
-    std::env::temp_dir().join("dalga-logs")
+/// Return active `(dalga.log, dalga-crash.log)` paths if logging has been initialized.
+#[must_use]
+pub fn active_paths() -> Option<(PathBuf, PathBuf)> {
+    LOG.get().map(|p| (p.log.clone(), p.crash.clone()))
+}
+
+/// Snapshot the most recent runtime log lines from memory (zero disk I/O).
+#[must_use]
+pub fn recent_log_lines() -> Vec<String> {
+    LOG.get()
+        .and_then(|p| {
+            p.ring
+                .lock()
+                .ok()
+                .map(|r| r.lines.iter().cloned().collect())
+        })
+        .unwrap_or_default()
+}
+
+fn read_configured_log_dir() -> Option<PathBuf> {
+    let paths = ytm_store::AppPaths::from_project_dirs().ok()?;
+    let raw = std::fs::read_to_string(paths.config_file()).ok()?;
+    let val: toml::Value = toml::from_str(&raw).ok()?;
+    let dir = val.get("custom_log_dir")?.as_str()?.trim();
+    (!dir.is_empty()).then(|| PathBuf::from(dir))
 }
 
 fn open_log_file(dir: &Path) -> Option<(PathBuf, File)> {
+    let _ = std::fs::create_dir_all(dir);
     let path = dir.join("dalga.log");
-    // Rotate when oversized.
     if let Ok(meta) = std::fs::metadata(&path)
         && meta.len() > MAX_LOG_BYTES
     {
@@ -88,25 +146,36 @@ fn open_log_file(dir: &Path) -> Option<(PathBuf, File)> {
 
 /// Initialize file logging and the tracing subscriber. Safe to call exactly once at startup.
 pub fn init() -> LogPaths {
-    let primary = resolve_log_dir();
-    let (log_path, file) = open_log_file(&primary).unwrap_or_else(|| {
-        // Primary exe dir was read-only: fall back to the OS data dir.
-        let fallback = directories::ProjectDirs::from("", "", "dalga")
-            .map(|d| d.data_local_dir().join("logs"))
-            .unwrap_or_else(|| std::env::temp_dir().join("dalga-logs"));
-        let _ = std::fs::create_dir_all(&fallback);
-        open_log_file(&fallback).expect("open dalga.log in fallback dir")
-    });
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(custom) = read_configured_log_dir() {
+        candidates.push(custom);
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.to_path_buf());
+    }
+    if let Some(dirs) = directories::ProjectDirs::from("", "", "dalga") {
+        candidates.push(dirs.data_local_dir().join("logs"));
+    }
+    candidates.push(std::env::temp_dir().join("dalga-logs"));
+
+    let (log_path, file) = candidates
+        .iter()
+        .find_map(|dir| open_log_file(dir))
+        .expect("open dalga.log in any candidate dir");
     let crash_path = log_path.with_file_name("dalga-crash.log");
     let file = Arc::new(Mutex::new(file));
+    let ring = Arc::new(Mutex::new(RingBuffer::new()));
     let paths = LogPaths {
-        log: log_path.clone(),
+        log: log_path,
         crash: crash_path,
         file: Arc::clone(&file),
+        ring: Arc::clone(&ring),
     };
     let _ = LOG.set(paths.clone());
 
-    install_subscriber(SyncFlushFileWriter(file));
+    install_subscriber(SyncFlushFileWriter { file, ring });
     write_session_banner(&paths);
     paths
 }
@@ -163,6 +232,45 @@ fn append_line(paths: &LogPaths, text: &str) {
         let _ = f.write_all(text.as_bytes());
         let _ = f.flush();
     }
+    if let Ok(mut ring) = paths.ring.lock() {
+        ring.push_str(text);
+    }
+}
+
+/// Export a timestamped maintenance diagnostic log bundle into `target_dir` (off UI thread).
+pub fn export_maintenance_bundle(target_dir: &Path) -> io::Result<PathBuf> {
+    std::fs::create_dir_all(target_dir)?;
+    let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let out_path = target_dir.join(format!("dalga-diag-{ts}.log"));
+    let mut body = format!(
+        "Dalga Maintenance Diagnostic Bundle\n\
+         version: {}\n\
+         os: {}/{}\n\
+         exported_at: {}\n\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        chrono::Utc::now().to_rfc3339(),
+    );
+    if let Some((log_path, crash_path)) = active_paths() {
+        body.push_str(&format!("active_log: {}\n", log_path.display()));
+        if let Ok(text) = std::fs::read_to_string(&log_path) {
+            body.push_str("\n--- dalga.log ---\n");
+            body.push_str(&text);
+        }
+        if let Ok(crash) = std::fs::read_to_string(&crash_path) {
+            body.push_str("\n--- dalga-crash.log ---\n");
+            body.push_str(&crash);
+        }
+    } else {
+        body.push_str("\n--- memory ring ---\n");
+        for line in recent_log_lines() {
+            body.push_str(&line);
+            body.push('\n');
+        }
+    }
+    std::fs::write(&out_path, body)?;
+    Ok(out_path)
 }
 
 /// Append a fatal report to both `dalga.log` and `dalga-crash.log`, then show a message box.
@@ -209,24 +317,14 @@ pub fn install_panic_hook() {
 
 #[cfg(target_os = "windows")]
 fn show_error_box(message: &str, crash_path: &Path) {
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-
-    fn wide(s: &str) -> Vec<u16> {
-        OsStr::new(s)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect()
-    }
 
     let body = format!(
         "{message}\n\nCrash report written to:\n{}",
         crash_path.display()
     );
-    let title = wide("Dalga - Fatal Error");
-    let text = wide(&body);
+    let title = crate::process_util::to_wide_null("Dalga - Fatal Error");
+    let text = crate::process_util::to_wide_null(&body);
     unsafe {
         MessageBoxW(
             std::ptr::null_mut(),
@@ -245,7 +343,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sync_flush_writer_writes_and_flushes() {
+    fn sync_flush_writer_flushes_and_caps_ring_buffer() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let path = tmp.path().join("dalga.log");
         let file = OpenOptions::new()
@@ -253,9 +351,26 @@ mod tests {
             .append(true)
             .open(&path)
             .expect("open");
-        let mut w = SyncFlushFileWriter(Arc::new(Mutex::new(file)));
-        writeln!(w, "hello").expect("write");
-        let body = std::fs::read_to_string(&path).expect("read");
-        assert_eq!(body, "hello\n");
+        let ring = Arc::new(Mutex::new(RingBuffer::new()));
+        let mut w = SyncFlushFileWriter {
+            file: Arc::new(Mutex::new(file)),
+            ring: Arc::clone(&ring),
+        };
+        for i in 0..(MAX_RING_LINES + 25) {
+            writeln!(w, "line-{i}").expect("write");
+        }
+        let captured = ring.lock().unwrap();
+        assert_eq!(captured.lines.len(), MAX_RING_LINES);
+        assert_eq!(captured.lines.back().map(String::as_str), Some("line-324"));
+    }
+
+    #[test]
+    fn export_maintenance_bundle_writes_diagnostic_file() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let out = export_maintenance_bundle(tmp.path()).expect("export");
+        assert!(out.is_file());
+        let text = std::fs::read_to_string(&out).expect("read");
+        assert!(text.contains("Dalga Maintenance Diagnostic Bundle"));
+        assert!(text.contains(env!("CARGO_PKG_VERSION")));
     }
 }

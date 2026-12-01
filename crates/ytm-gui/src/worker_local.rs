@@ -131,6 +131,27 @@ pub(crate) fn handle_local_cmd(
             });
             None
         }
+        WorkerCmd::ExportMaintenanceLog { target_dir } => {
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let res = tokio::task::spawn_blocking(move || {
+                    crate::logging::export_maintenance_bundle(&target_dir)
+                })
+                .await;
+                let (ok, message) = match res {
+                    Ok(Ok(path)) => (
+                        true,
+                        format!("Exported maintenance log: {}", path.display()),
+                    ),
+                    Ok(Err(e)) => (false, format!("Maintenance log export failed: {e}")),
+                    Err(e) => (false, format!("Maintenance log task failed: {e}")),
+                };
+                let _ = tx.send(WorkerEvent::StatusToast { ok, message });
+                ctx.request_repaint();
+            });
+            None
+        }
         other => crate::worker_media_dl::handle_media_dl_cmd(state, other, tx, ctx),
     }
 }

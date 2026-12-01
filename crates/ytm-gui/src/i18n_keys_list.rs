@@ -241,5 +241,17 @@ impl Key {
         Self::WatchUrlHint,
         Self::WatchPlayBtn,
         Self::WatchQueueBtn,
+        Self::SettingsTabGeneral,
+        Self::SettingsTabChangelog,
+        Self::SettingsTabLogs,
+        Self::SettingsVersionLabel,
+        Self::SettingsActiveLogPath,
+        Self::SettingsCrashLogPath,
+        Self::SettingsCopyLogs,
+        Self::SettingsOpenLogFolder,
+        Self::SettingsMaintDirLabel,
+        Self::SettingsMaintDirHint,
+        Self::SettingsExportLogBtn,
+        Self::SettingsLogsEmpty,
     ];
 }

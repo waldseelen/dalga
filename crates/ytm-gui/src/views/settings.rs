@@ -5,8 +5,9 @@ use eframe::egui;
 use crate::contracts::{AccentPalette, ThemeMode, UiLang};
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::state::{AppMode, GuiAppConfig, MutationPolicy, WindowCloseAction, WorkerCmd};
+use crate::views::settings_diagnostics::{SettingsSubTab, render_changelog_tab, render_logs_tab};
 
-/// Dedicated Settings panel editing `config.toml` governance, appearance, ribbon, and enrichment.
+/// Dedicated Settings panel editing `config.toml` governance, appearance, changelog, and logs.
 pub fn show(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
@@ -15,15 +16,50 @@ pub fn show(
     open_mode_picker: &mut bool,
 ) -> bool {
     let mut open_system_check = false;
+    let tab_id = egui::Id::new("dalga_settings_sub_tab");
+    let mut active_sub = ui.ctx().data_mut(|d| {
+        d.get_temp::<SettingsSubTab>(tab_id)
+            .unwrap_or(SettingsSubTab::General)
+    });
+
     ui.horizontal(|ui| {
         ui.heading(tr(lang, Key::SettingsTitle));
+        ui.separator();
+        ui.selectable_value(
+            &mut active_sub,
+            SettingsSubTab::General,
+            tr(lang, Key::SettingsTabGeneral),
+        );
+        ui.selectable_value(
+            &mut active_sub,
+            SettingsSubTab::Changelog,
+            tr(lang, Key::SettingsTabChangelog),
+        );
+        ui.selectable_value(
+            &mut active_sub,
+            SettingsSubTab::Logs,
+            tr(lang, Key::SettingsTabLogs),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("System Check (mpv / yt-dlp / ffmpeg)").clicked() {
                 open_system_check = true;
             }
         });
     });
+    ui.ctx().data_mut(|d| d.insert_temp(tab_id, active_sub));
     ui.separator();
+
+    match active_sub {
+        SettingsSubTab::Changelog => {
+            render_changelog_tab(ui, lang);
+            return open_system_check;
+        }
+        SettingsSubTab::Logs => {
+            render_logs_tab(ui, lang, cfg, cmd_tx);
+            return open_system_check;
+        }
+        SettingsSubTab::General => {}
+    }
 
     ui.horizontal(|ui| {
         ui.label(format!("{}:", tr(lang, Key::SettingsAppMode)));

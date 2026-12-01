@@ -164,6 +164,9 @@ pub enum WorkerCmd {
     },
     LocalLoadFavorites,
     InstallDependency(crate::dep_check::DepKind),
+    ExportMaintenanceLog {
+        target_dir: PathBuf,
+    },
     MediaLoadJobs,
     MediaProbe {
         url: String,

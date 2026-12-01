@@ -253,5 +253,17 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::WatchUrlHint => "Paste a video URL to watch...",
         Key::WatchPlayBtn => "Watch",
         Key::WatchQueueBtn => "Add to Queue",
+        Key::SettingsTabGeneral => "General",
+        Key::SettingsTabChangelog => "Changelog & Version",
+        Key::SettingsTabLogs => "Runtime Logs",
+        Key::SettingsVersionLabel => "Version",
+        Key::SettingsActiveLogPath => "Active log file",
+        Key::SettingsCrashLogPath => "Crash report file",
+        Key::SettingsCopyLogs => "Copy Logs",
+        Key::SettingsOpenLogFolder => "Open Log Folder",
+        Key::SettingsMaintDirLabel => "Maintenance log folder (next launch & export):",
+        Key::SettingsMaintDirHint => "Leave empty for default (beside dalga.exe)",
+        Key::SettingsExportLogBtn => "Export Maintenance Log",
+        Key::SettingsLogsEmpty => "No runtime log entries captured in this session yet.",
     }
 }

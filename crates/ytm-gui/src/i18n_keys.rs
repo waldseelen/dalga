@@ -240,6 +240,18 @@ pub enum Key {
     WatchUrlHint,
     WatchPlayBtn,
     WatchQueueBtn,
+    SettingsTabGeneral,
+    SettingsTabChangelog,
+    SettingsTabLogs,
+    SettingsVersionLabel,
+    SettingsActiveLogPath,
+    SettingsCrashLogPath,
+    SettingsCopyLogs,
+    SettingsOpenLogFolder,
+    SettingsMaintDirLabel,
+    SettingsMaintDirHint,
+    SettingsExportLogBtn,
+    SettingsLogsEmpty,
 }
 
 #[path = "i18n_keys_list.rs"]

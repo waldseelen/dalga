@@ -36,6 +36,7 @@ pub mod search;
 pub mod search_dropdown;
 pub mod set_ops;
 pub mod settings;
+pub mod settings_diagnostics;
 pub mod smart_route;
 pub mod smart_route_drawer;
 pub mod smart_route_state;

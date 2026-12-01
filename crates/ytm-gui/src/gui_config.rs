@@ -77,6 +77,8 @@ pub struct GuiAppConfig {
     pub app_mode: Option<AppMode>,
     #[serde(default)]
     pub nav_collapsed: bool,
+    #[serde(default)]
+    pub custom_log_dir: Option<String>,
 }
 
 impl Default for GuiAppConfig {
@@ -110,6 +112,7 @@ impl Default for GuiAppConfig {
             system_check_done: false,
             app_mode: None,
             nav_collapsed: false,
+            custom_log_dir: None,
         }
     }
 }

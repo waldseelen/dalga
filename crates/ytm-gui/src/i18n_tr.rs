@@ -255,5 +255,17 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::WatchUrlHint => "Izlemek icin video URL'si yapistir...",
         Key::WatchPlayBtn => "Izle",
         Key::WatchQueueBtn => "Kuyruga Ekle",
+        Key::SettingsTabGeneral => "Genel",
+        Key::SettingsTabChangelog => "Surum Notlari",
+        Key::SettingsTabLogs => "Calisma Loglari",
+        Key::SettingsVersionLabel => "Surum",
+        Key::SettingsActiveLogPath => "Aktif log dosyasi",
+        Key::SettingsCrashLogPath => "Cokme raporu dosyasi",
+        Key::SettingsCopyLogs => "Loglari Kopyala",
+        Key::SettingsOpenLogFolder => "Log Klasorunu Ac",
+        Key::SettingsMaintDirLabel => "Bakim log klasoru (sonraki acilis ve disa aktarim):",
+        Key::SettingsMaintDirHint => "Varsayilan (dalga.exe yani) icin bos birak",
+        Key::SettingsExportLogBtn => "Bakim Logunu Disa Aktar",
+        Key::SettingsLogsEmpty => "Bu oturumda henuz calisma logu yakalanmadi.",
     }
 }
