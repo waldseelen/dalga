@@ -75,28 +75,52 @@ pub(super) fn render_center_transport(
                     out.previous = true;
                 }
 
-                // 3. Play / Pause (34x34 exact circle, primary focal anchor)
+                // 3. Play / Pause / Buffering Spinner / Error Reload (34x34 exact circle)
+                let is_busy = matches!(
+                    snap.state,
+                    PlayerState::Loading { .. }
+                        | PlayerState::Buffering { .. }
+                        | PlayerState::Retrying { .. }
+                );
                 let play_icon = match &snap.state {
                     PlayerState::Playing { .. } => Icon::Pause,
-                    PlayerState::Loading { .. } => Icon::Refresh,
+                    PlayerState::Error(_) => Icon::Refresh,
                     _ => Icon::Play,
                 };
                 let play_hover = match &snap.state {
                     PlayerState::Playing { .. } => tr(lang, Key::PlayerPause),
-                    PlayerState::Loading { .. } => tr(lang, Key::PlayerLoading),
+                    PlayerState::Loading { .. }
+                    | PlayerState::Buffering { .. }
+                    | PlayerState::Retrying { .. } => tr(lang, Key::PlayerLoading),
                     _ => tr(lang, Key::PlayerPlay),
                 };
                 let play_ink = crate::theme_accent::best_contrast_bw(accent);
-                let play_btn = egui::Button::image(play_icon.image(16.0, play_ink))
-                    .min_size(egui::vec2(34.0, 34.0))
-                    .corner_radius(17.0)
-                    .fill(accent)
-                    .stroke(egui::Stroke::NONE);
-                if ui
-                    .add(play_btn)
-                    .on_hover_text(format!("{play_hover} (Space)"))
-                    .clicked()
-                {
+                let play_resp = if is_busy {
+                    let (rect, resp) =
+                        ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::click());
+                    ui.painter().circle_filled(rect.center(), 17.0, accent);
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(egui::Rect::from_center_size(
+                                rect.center(),
+                                egui::vec2(16.0, 16.0),
+                            ))
+                            .layout(egui::Layout::centered_and_justified(
+                                egui::Direction::LeftToRight,
+                            )),
+                    );
+                    child.add(egui::Spinner::new().size(16.0).color(play_ink));
+                    resp.on_hover_text(format!("{play_hover} (Space)"))
+                } else {
+                    let play_btn = egui::Button::image(play_icon.image(16.0, play_ink))
+                        .min_size(egui::vec2(34.0, 34.0))
+                        .corner_radius(17.0)
+                        .fill(accent)
+                        .stroke(egui::Stroke::NONE);
+                    ui.add(play_btn)
+                        .on_hover_text(format!("{play_hover} (Space)"))
+                };
+                if play_resp.clicked() {
                     out.toggle_pause = true;
                 }
 

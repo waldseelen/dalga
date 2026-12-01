@@ -66,11 +66,6 @@ pub fn show_top_workspace_nav(
             Workspace::StudioTools.label().to_string(),
         ),
         (Workspace::SafetyHistory, Icon::Shield, safety_label),
-        (
-            Workspace::SettingsAuth,
-            Icon::Settings,
-            tr(lang, Key::SidebarSettings).to_string(),
-        ),
     ];
 
     let frame = egui::Frame::NONE
@@ -82,14 +77,14 @@ pub fn show_top_workspace_nav(
         .frame(frame)
         .show(ctx, |ui| {
             let avail_w = ui.available_width();
-            let est_w = 820.0_f32;
+            let est_w = 720.0_f32;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if avail_w > est_w + 24.0 {
                     ui.add_space(((avail_w - est_w) * 0.5).max(0.0));
                 }
                 for (idx, (ws, icon, label)) in items.iter().enumerate() {
-                    if idx == 5 || idx == 7 {
+                    if idx == 5 {
                         ui.separator();
                     }
                     let selected = active_ws == *ws

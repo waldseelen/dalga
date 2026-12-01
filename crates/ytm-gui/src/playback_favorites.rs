@@ -78,3 +78,37 @@ pub(crate) fn dispatch_local_favorite(source: MediaSource, app: &mut YtmGuiApp) 
         MediaSource::YouTube { .. } | MediaSource::Video { .. } => {}
     }
 }
+
+/// Returns `true` if a radio station step was handled (caller then skips the `PlayQueue`).
+pub(crate) fn step_radio(app: &mut YtmGuiApp, forward: bool) -> bool {
+    let is_radio = matches!(
+        app.player.snapshot().current_source,
+        Some(MediaSource::Radio { .. })
+    );
+    if !is_radio {
+        return false;
+    }
+    let Some(station) = app
+        .radio_ctx
+        .as_mut()
+        .and_then(|c| c.step(forward))
+        .cloned()
+    else {
+        return false;
+    };
+    crate::views::radio::play_radio_station(station, app);
+    true
+}
+
+/// Immediately start shuffled playback of `pl_id` if cached, or arm `pending_shuffle_playlist_id`.
+pub(crate) fn handle_sidebar_shuffle_play(pl_id: String, app: &mut YtmGuiApp) {
+    if let Some(tracks) = app.playlist_cache.get(&pl_id).map(|p| p.tracks.clone()) {
+        app.pending_shuffle_playlist_id = None;
+        crate::playback_ops::dispatch_play_actions(
+            vec![crate::playback_ops::PlayAction::PlayPlaylistShuffled { tracks }],
+            app,
+        );
+    } else {
+        app.pending_shuffle_playlist_id = Some(pl_id);
+    }
+}

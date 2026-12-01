@@ -11,10 +11,11 @@ pub enum DepKind {
     Mpv,
     YtDlp,
     Ffmpeg,
+    Deno,
 }
 
 impl DepKind {
-    pub const ALL: [Self; 3] = [Self::Mpv, Self::YtDlp, Self::Ffmpeg];
+    pub const ALL: [Self; 4] = [Self::Mpv, Self::YtDlp, Self::Ffmpeg, Self::Deno];
 
     #[must_use]
     pub const fn binary_name(self) -> &'static str {
@@ -22,6 +23,7 @@ impl DepKind {
             Self::Mpv => "mpv",
             Self::YtDlp => "yt-dlp",
             Self::Ffmpeg => "ffmpeg",
+            Self::Deno => "deno",
         }
     }
 
@@ -31,12 +33,13 @@ impl DepKind {
             Self::Mpv => "mpv (Audio & Video Engine)",
             Self::YtDlp => "yt-dlp (YouTube Stream Resolver)",
             Self::Ffmpeg => "ffmpeg (Media & Codec Tools)",
+            Self::Deno => "deno (YouTube EJS JS Runtime)",
         }
     }
 
     #[must_use]
     pub const fn required(self) -> bool {
-        matches!(self, Self::Mpv | Self::YtDlp | Self::Ffmpeg)
+        matches!(self, Self::Mpv | Self::YtDlp | Self::Ffmpeg | Self::Deno)
     }
 }
 
@@ -58,22 +61,26 @@ pub const fn install_command_for(kind: DepKind, is_windows: bool) -> &'static st
             DepKind::Mpv => "scoop install mpv   # or click Auto Install for portable mpv.exe",
             DepKind::YtDlp => "winget install yt-dlp.yt-dlp",
             DepKind::Ffmpeg => "winget install Gyan.FFmpeg",
+            DepKind::Deno => "winget install DenoLand.Deno   # or click Auto Install for deno.exe",
         }
     } else {
         match kind {
             DepKind::Mpv => "sudo pacman -S mpv   # or: sudo apt install mpv",
             DepKind::YtDlp => "sudo pacman -S yt-dlp   # or: sudo apt install yt-dlp",
             DepKind::Ffmpeg => "sudo pacman -S ffmpeg   # or: sudo apt install ffmpeg",
+            DepKind::Deno => {
+                "sudo pacman -S deno   # or: curl -fsSL https://deno.land/install.sh | sh"
+            }
         }
     }
 }
 
-/// Pure version parser for `mpv --version`, `yt-dlp --version`, and `ffmpeg -version` outputs.
+/// Pure version parser for `mpv --version`, `yt-dlp --version`, `ffmpeg -version`, and `deno --version`.
 #[must_use]
 pub fn parse_dep_version(kind: DepKind, stdout: &str) -> Option<String> {
     let first = stdout.lines().map(str::trim).find(|l| !l.is_empty())?;
     match kind {
-        DepKind::Mpv => first
+        DepKind::Mpv | DepKind::Deno => first
             .split_whitespace()
             .nth(1)
             .map(|s| s.trim_start_matches('v').to_string())
@@ -94,10 +101,19 @@ pub fn parse_dep_version(kind: DepKind, stdout: &str) -> Option<String> {
     }
 }
 
-/// Detect `mpv`, `yt-dlp`, and `ffmpeg` across managed bin, exe dir, `PATH`, and Windows Registry.
+/// Detect `mpv`, `yt-dlp`, `ffmpeg`, and `deno` in parallel across managed bin, exe dir, `PATH`, and Registry.
 #[must_use]
 pub fn detect_all_dependencies() -> Vec<DepStatus> {
-    DepKind::ALL.into_iter().map(detect_dependency).collect()
+    std::thread::scope(|s| {
+        let handles: Vec<_> = DepKind::ALL
+            .into_iter()
+            .map(|kind| s.spawn(move || detect_dependency(kind)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("dep probe thread"))
+            .collect()
+    })
 }
 
 /// Detect a single dependency and probe its version without flashing a console window.
@@ -107,7 +123,7 @@ pub fn detect_dependency(kind: DepKind) -> DepStatus {
     let path = resolve_tool_binary(kind);
     let flag = match kind {
         DepKind::Ffmpeg => "-version",
-        DepKind::Mpv | DepKind::YtDlp => "--version",
+        DepKind::Mpv | DepKind::YtDlp | DepKind::Deno => "--version",
     };
     let version = path.as_deref().and_then(|p| {
         let out = silent_std_command(p).arg(flag).output().ok()?;

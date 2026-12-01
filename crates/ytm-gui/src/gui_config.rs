@@ -79,6 +79,8 @@ pub struct GuiAppConfig {
     pub nav_collapsed: bool,
     #[serde(default)]
     pub custom_log_dir: Option<String>,
+    #[serde(default)]
+    pub inspect_columns: Box<crate::views::inspect_columns::ColumnPreferences>,
 }
 
 impl Default for GuiAppConfig {
@@ -113,6 +115,7 @@ impl Default for GuiAppConfig {
             app_mode: None,
             nav_collapsed: false,
             custom_log_dir: None,
+            inspect_columns: Box::default(),
         }
     }
 }

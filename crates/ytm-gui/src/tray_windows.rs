@@ -59,14 +59,22 @@ impl WindowsTray {
         let tx_click = cmd_tx.clone();
         let ctx_click = egui_ctx.clone();
         TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
-            if matches!(
+            let activated = matches!(
                 ev,
                 TrayIconEvent::Click {
                     button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     ..
+                } | TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
                 }
-            ) {
+            );
+            if activated {
+                if !crate::win_reveal::is_main_window_visible() {
+                    crate::win_reveal::force_show_and_focus_main_window("tray_click");
+                    ctx_click.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                }
                 let _ = tx_click.send(TrayCommand::ToggleWindow);
                 ctx_click.request_repaint();
             }
@@ -74,8 +82,34 @@ impl WindowsTray {
 
         MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
             if let Some(cmd) = map_menu_id(&ev.id) {
-                let _ = cmd_tx.send(cmd);
-                egui_ctx.request_repaint();
+                match cmd {
+                    TrayCommand::ToggleWindow => {
+                        if !crate::win_reveal::is_main_window_visible() {
+                            crate::win_reveal::force_show_and_focus_main_window("tray_show");
+                            egui_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                        }
+                        let _ = cmd_tx.send(cmd);
+                        egui_ctx.request_repaint();
+                    }
+                    TrayCommand::Quit => {
+                        tracing::info!("Quit Dalga triggered from system tray");
+                        let _ = cmd_tx.send(cmd);
+                        egui_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        egui_ctx.request_repaint();
+                        // Watchdog guarantees clean termination even if winit is dormant while hidden.
+                        // mpv.exe is bound to WinJobObject (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).
+                        let _ = std::thread::Builder::new()
+                            .name("dalga-tray-quit-watchdog".into())
+                            .spawn(|| {
+                                std::thread::sleep(std::time::Duration::from_millis(350));
+                                std::process::exit(0);
+                            });
+                    }
+                    _ => {
+                        let _ = cmd_tx.send(cmd);
+                        egui_ctx.request_repaint();
+                    }
+                }
             }
         }));
 

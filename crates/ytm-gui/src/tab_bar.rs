@@ -183,7 +183,15 @@ pub fn show_tab_bar(ui: &mut egui::Ui, active_tab: &mut GuiTab, sync_len: usize)
         return;
     }
 
+    let center_strip = active_ws == Workspace::SettingsAuth;
     ui.horizontal_wrapped(|ui| {
+        if center_strip {
+            let avail_w = ui.available_width();
+            let est_w = 130.0_f32;
+            if avail_w > est_w + 16.0 {
+                ui.add_space(((avail_w - est_w) * 0.5).max(0.0));
+            }
+        }
         for &sub in subs {
             let selected = *active_tab == sub;
             let label = if sub == GuiTab::Sync && sync_len > 0 {

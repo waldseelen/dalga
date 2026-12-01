@@ -147,6 +147,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     &mut app.artwork,
                     &mut app.toast,
                     app.focus_search_once,
+                    &mut app.gui_config,
                     &app.cmd_tx,
                 );
             }

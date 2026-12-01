@@ -153,7 +153,49 @@ pub async fn import_browser_auth_inner(
 
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         if !stderr.is_empty() {
+            tracing::warn!(browser = %spec, stderr = %stderr, "yt-dlp cookie extraction failed");
             last_err = stderr;
+        }
+        // On Windows, if Brave/Chrome/Edge holds a lock on Cookies DB, copy via FILE_SHARE_* and retry.
+        if cfg!(windows)
+            && let Some(staged) =
+                crate::win_cookie_stage::stage_chromium_profile(browser.ytdlp_arg())
+        {
+            let staged_spec = format!("{}:{}", browser.ytdlp_arg(), staged.path().display());
+            let retry_dir = tempfile::Builder::new()
+                .prefix("ytm-cookie-staged-")
+                .tempdir_in(&runtime_dir)
+                .ok();
+            if let Some(rdir) = retry_dir {
+                let rpath = rdir.path().join("cookies.txt");
+                if let Ok(out2) = crate::process_util::silent_tokio_command(&ytdlp_bin)
+                    .args([
+                        "--ignore-config",
+                        "--no-warnings",
+                        "--cookies-from-browser",
+                        &staged_spec,
+                        "--cookies",
+                        &rpath.to_string_lossy(),
+                        "--skip-download",
+                        "--quiet",
+                        "about:blank",
+                    ])
+                    .output()
+                    .await
+                {
+                    if let Ok(raw_netscape) = std::fs::read_to_string(&rpath)
+                        && let Ok(cookie_header) = netscape_cookies_to_header(&raw_netscape)
+                    {
+                        tracing::info!(browser = %browser.ytdlp_arg(), "Extracted cookies via Win32 shared staging");
+                        return import_auth_inner(paths, cfg, &cookie_header).await;
+                    }
+                    let err2 = String::from_utf8_lossy(&out2.stderr).trim().to_string();
+                    if !err2.is_empty() {
+                        tracing::warn!(browser = %staged_spec, stderr = %err2, "Staged yt-dlp cookie extraction failed");
+                        last_err = err2;
+                    }
+                }
+            }
         }
         if last_err.contains("secretstorage") {
             anyhow::bail!(

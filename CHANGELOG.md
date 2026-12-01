@@ -3,6 +3,26 @@
 All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 `.github/workflows/release.yml` extracts the matching `## [vX.Y.Z]` section directly into GitHub Release notes.
 
+## [v0.7.0] — 2026-12-01
+
+**Windows 11 Stabilization, Playback Preload, Tray/Mini-Player Fixes, UI Consistency & Explorer-Style Columns.**
+
+### Added
+
+- **Background Next-Track Preload (`player_preload.rs`, `player_actor.rs`, `playback_ops.rs`):** `PreloadCache` pre-resolves the next queued YouTube track's direct audio stream URL via `yt-dlp -g` as soon as the current track enters `Playing`, making `Next` and auto-advance transitions near-instantaneous.
+- **Deno Runtime Support (`dep_check.rs`, `dep_installer.rs`):** Added `DepKind::Deno` (`deno.exe`) to parallelized System Check and one-click `Auto Install` into `data/bin` so modern `yt-dlp` solves YouTube EJS challenges reliably.
+- **Open-Browser Cookie Staging & Persistence (`win_cookie_stage.rs`, `auth_store.rs`, `worker_auth.rs`):** Cookies persist in `config/cookies.txt` (migrating legacy temp files) and Windows Chromium profiles are staged via `OpenOptionsExt::share_mode(0x7)` so browser import succeeds even while Brave/Chrome/Edge is open.
+- **Explorer-Style List Columns (`views/inspect_columns.rs`, `views/inspect.rs`, `views/inspect_rows.rs`, `gui_config.rs`):** Show/hide columns (including `Type` and `Status`), drag column borders to resize, move columns left/right via header right-click menu or toolbar `"Columns"` picker, and persist layout in `config.toml`.
+- **Sidebar Playlist Double-Click Shuffle (`sidebar_playlists.rs`, `playback_favorites.rs`, `app_events.rs`):** Double-clicking any YouTube Music playlist in the left sidebar immediately starts playing it in Shuffle mode.
+- **Smart Route Bulk Selection & 3-Layer Zero-Duplicate Routing (`views/smart_route_bulk.rs`, `views/smart_route_table.rs`, `views/smart_route.rs`):** Added multi-select checkboxes (`Select All / Clear`) in `Tracks`, a right-drawer Bulk Route summary card with per-target counts and 1-click `Move Selected / Move All Matched / Copy`, and 3-layer duplicate protection (SQLite `already_in_target` + batch `video_id` dedupe + RAM cache + live YouTube check before POST).
+- **Categorized Auto-Clearing Notifications (`contracts.rs`, `status_bus.rs`, `status_ribbon.rs`):** `StatusCategory` automatically clears stale Playback, Auth, Dependencies, Radio, and Network errors upon recovery, with a `"Clear All"` popup action.
+
+### Improved & Fixed
+
+- **Playback Buffering & Reconnect (`player.rs`, `player_ipc.rs`, `player_process.rs`, `player_bar_transport.rs`, `mini_player_view.rs`):** Added `PlayerState::Buffering` (`core-idle`), `mpv` cache/readahead + `stream-lavf-o` HTTP reconnect flags, 2× automatic YouTube transient retry, and a loading spinner instead of a misleading `Reload` icon while buffering.
+- **Windows 11 Reveal, Tray & Mini Player (`win_reveal.rs`, `single_instance.rs`, `tray_windows.rs`, `window_lifecycle.rs`, `mini_player_view.rs`):** Fixed `WS_VISIBLE = 0` launch reveal (`SW_RESTORE` + `AllowSetForegroundWindow` + `SetWindowPos`), `EnumWindows` single-instance activation, direct Win32 `"Show Dalga"` / `"Quit Dalga"` tray actions while hidden, Mini Player `HWND_TOPMOST` + smooth header drag, and `status_ribbon` 30fps repaint cap.
+- **UI Consistency & Settings/Auth Layout (`views/search.rs`, `views/settings.rs`, `views/auth.rs`, `views/layout_helpers.rs`, `studio_menu.rs`, `tab_bar.rs`):** Unified direct-song search rows onto `render_track_row`, removed the redundant top-nav `Settings` tab, centered `Settings | Auth` sub-tabs and `Auth` view, and fixed `centered_container` height + two-row Settings header so `System Check` never overlaps sub-tabs.
+
 ## [v0.6.0] — 2026-12-01
 
 **Windows 11 Production Stabilization, Full Dalga Rebrand, Quality Hardening & Watch/Download (`ytm-media`).**

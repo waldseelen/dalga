@@ -4,6 +4,27 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-01 — `v0.7.0` Ready for Release (Playback Preload, Win11 Tray/Reveal/Mini-Player, Auto-Clearing Status, Open-Browser Cookies & Deno, Explorer Columns, Settings/Auth Layout & Smart Route Bulk)
+
+- **Workspace version:** `0.6.0 → 0.7.0` (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `.github/workflows/release.yml`).
+- **Gate Verification (Full 7-Crate Workspace):**
+  - `cargo fmt --all -- --check`: **PASS** exit 0
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** exit 0, 0 warnings
+  - `cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings`: **PASS** exit 0, 0 warnings
+  - `cargo test --workspace --locked`: **PASS** exit 0 (`294/294` passing across all 7 crates; `ytm-gui` `171/171`)
+  - `cargo build --release --locked --bin dalga --bin dalga-cli`: **PASS** exit 0 (`20.09s`) + `./scripts/install-desktop-linux.sh` **PASS**
+  - `cargo run --release --bin frame_budget -- --check`: **PASS** `700-row 0.157 ms/frame`, `idle 0.002 ms/frame`, `BUDGET OK`
+  - `wc -l`: **PASS** `0` `.rs` files > 400 lines
+  - Static Audit (`rg "Command::new" crates/`): **PASS** only inside `crates/ytm-gui/src/process_util.rs` and `crates/ytm-media/src/lib.rs`
+- **Delivered:**
+  - **Wave 1 (P0 — Playback & Preload):** `player_preload.rs` (`PreloadCache` background `yt-dlp -g` next-track pre-resolution on `Playing`), `player_process.rs` (`--cache=yes`, `--demuxer-max-bytes=32MiB`, `--demuxer-readahead-secs=20`, `--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5`, explicit `ytdl_hook-ytdl_path`, `request_log_messages`), `player_ipc.rs` (`core-idle` -> `PlayerState::Buffering`, `file-loaded`, 2× automatic YouTube transient retry), `player_bar_transport.rs` & `mini_player_view.rs` spinner during `Loading`/`Buffering`/`Retrying` (`Icon::Refresh` strictly on terminal `Error`).
+  - **Wave 2 (P0 — Windows Core, Tray & Mini Player):** `win_reveal.rs` (`MAIN_HWND`, `SW_RESTORE` + `AllowSetForegroundWindow` + `SetWindowPos`, `[150, 400, 900, 1800]` ms watchdog, `enforce_mini_player_topmost`), `single_instance.rs` (`EnumWindows` filtering `WS_CAPTION` + `WINDOW_TITLE`), `tray_windows.rs` (direct Win32 `"Show Dalga"` & `"Quit Dalga"` with 350ms exit watchdog + `app.player.shutdown()`), `mini_player_view.rs` (`HWND_TOPMOST`, full-header drag strip, `main_ctx` restore fix), `status_ribbon.rs` 30fps repaint cap.
+  - **Wave 3 (P1 — Auto-Clearing Notifications, Cookies & Deno):** `StatusCategory` auto-clearing on Playback/Auth/Dependencies/Radio/Network recovery + `"Clear All"` popup action; permanent `config/cookies.txt` (`auth_store.rs`) with temp auto-migration; Win32 `OpenOptionsExt::share_mode(0x7)` open-browser Chromium staging (`win_cookie_stage.rs`) + `yt-dlp` stderr logging; `DepKind::Deno` (`deno.exe`) in parallelized `dep_check.rs` & one-click `Auto Install` in `dep_installer.rs`.
+  - **Wave 4 (P1 — YTM UX, Explorer Columns, Settings/Auth Layout & Smart Route Bulk):** unified direct-song search rows (`views/search.rs` -> `browse_rows::render_track_row`), left-sidebar playlist double-click immediate Shuffle playback (`sidebar_playlists.rs`, `playback_favorites.rs`, `app_events.rs`), Explorer-style `ColumnPreferences` (`views/inspect_columns.rs`, `gui_config.rs`, `views/inspect.rs`, `views/inspect_rows.rs`), centered full-height `centered_container` + two-row Settings header + removed duplicate top-nav Settings tab (`layout_helpers.rs`, `settings.rs`, `auth.rs`, `studio_menu.rs`, `tab_bar.rs`), Smart Route multi-select checkboxes + right-drawer Bulk Route card + 3-layer zero-duplicate guard (`views/smart_route_bulk.rs`, `views/smart_route_table.rs`, `views/smart_route.rs`), dev profile debug stripping (`Cargo.toml`), and atomic Linux install (`scripts/install-desktop-linux.sh`).
+- **Not run (pending owner approval per `CLAUDE.md` §1.8):** `git push`, `git tag v0.7.0`, and remote GitHub Actions release dispatch; manual Windows 11 runtime acceptance test.
+
+---
+
 ## 2026-12-01 — `v0.6.0` Published (GitHub Release, Linux & Windows)
 
 - **Tag & push:** `v0.6.0` → `d8a0414` (`master`), tag pushed to `origin`.

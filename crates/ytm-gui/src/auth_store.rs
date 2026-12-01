@@ -147,9 +147,9 @@ pub fn ensure_runtime_cookie_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// Write a `0600` Netscape cookie jar for `mpv`/`yt-dlp` from `AuthCredentials` in runtime storage.
+/// Write a `0600` Netscape cookie jar for `mpv`/`yt-dlp` into permanent config storage (`config/cookies.txt`).
 pub fn write_mpv_cookie_jar(paths: &AppPaths, creds: &AuthCredentials) -> Result<PathBuf> {
-    let _ = ensure_runtime_cookie_dir()?;
+    paths.ensure_dirs()?;
     let jar_path = mpv_cookie_jar_path(paths);
     let content = cookie_header_to_netscape(&creds.cookie);
     write_secret_file(&jar_path, content.as_bytes())?;
@@ -157,18 +157,34 @@ pub fn write_mpv_cookie_jar(paths: &AppPaths, creds: &AuthCredentials) -> Result
 }
 
 #[must_use]
-pub fn mpv_cookie_jar_path(_paths: &AppPaths) -> PathBuf {
-    runtime_cookie_dir().join("dalga-cookies.txt")
+pub fn mpv_cookie_jar_path(paths: &AppPaths) -> PathBuf {
+    paths.config_dir().join("cookies.txt")
 }
 
+/// Remove transient temp cookie jars on actor shutdown while preserving permanent `config/cookies.txt`.
 pub fn remove_mpv_cookie_jar_at(path: &Path) {
+    if path.file_name().and_then(|n| n.to_str()) == Some("cookies.txt") {
+        return;
+    }
     let _ = std::fs::remove_file(path);
 }
 
 #[must_use]
 pub fn active_cookie_jar_path(paths: &AppPaths) -> Option<PathBuf> {
     let path = mpv_cookie_jar_path(paths);
-    path.exists().then_some(path)
+    if path.exists() {
+        return Some(path);
+    }
+    let legacy_temp = runtime_cookie_dir().join("dalga-cookies.txt");
+    if legacy_temp.exists()
+        && paths.ensure_dirs().is_ok()
+        && let Ok(bytes) = std::fs::read(&legacy_temp)
+        && write_secret_file(&path, &bytes).is_ok()
+    {
+        let _ = std::fs::remove_file(&legacy_temp);
+        return Some(path);
+    }
+    None
 }
 
 /// Sweep stale temporary browser cookie files and legacy persistent cookie jars.
@@ -293,7 +309,7 @@ mod tests {
             x_goog_visitor_id: None,
         };
         let jar = write_mpv_cookie_jar(&paths, &creds).expect("write cookie jar");
-        assert!(jar.starts_with(runtime_cookie_dir()));
+        assert!(jar.starts_with(paths.config_dir()));
         assert!(jar.exists());
 
         #[cfg(unix)]

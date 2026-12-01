@@ -28,6 +28,8 @@ pub(crate) fn browse_loaded(
         Ok(page) => {
             app.browse_from_cache = false;
             app.browse_state = AsyncState::Ready(page);
+            app.status_bus
+                .clear_category(crate::contracts::StatusCategory::Network);
         }
         Err(e) => {
             if app.browse_state.data().is_some() && browse_id == app.browse_target {
@@ -92,6 +94,8 @@ pub(crate) fn session_loaded(app: &mut YtmGuiApp, res: Result<SessionStatus, Str
         app.offline_mode = false;
         app.no_account = false;
         app.session_refresh.finish_ok();
+        app.status_bus
+            .clear_category(crate::contracts::StatusCategory::Auth);
     }
     app.session = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
 }

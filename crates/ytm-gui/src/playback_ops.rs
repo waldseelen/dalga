@@ -5,7 +5,7 @@ use ytm_core::Track;
 use crate::app::YtmGuiApp;
 use crate::media_source::{MediaSource, PlayableItem};
 use crate::navigation::ToastState;
-use crate::playback_favorites::{dispatch_local_favorite, handle_toggle_like};
+use crate::playback_favorites::{dispatch_local_favorite, handle_toggle_like, step_radio};
 use crate::state::{AsyncState, GuiTab, WorkerCmd};
 use crate::sync_queue::StagedOp;
 use crate::views::player_bar::PlayerBarOutcome;
@@ -16,6 +16,9 @@ pub enum PlayAction {
     PlayFromList {
         tracks: Vec<Track>,
         start_idx: usize,
+    },
+    PlayPlaylistShuffled {
+        tracks: Vec<Track>,
     },
     PlayNext(Track),
     AppendQueue(Track),
@@ -43,6 +46,19 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
                 let seed = current_unix_secs();
                 if let Some(item) = app.play_queue.start_with(tracks, start_idx, seed).cloned() {
                     start_playing_item(&item, app);
+                }
+            }
+            PlayAction::PlayPlaylistShuffled { tracks } => {
+                if !tracks.is_empty() {
+                    let seed = current_unix_secs();
+                    if !app.play_queue.is_shuffle() {
+                        app.play_queue.toggle_shuffle(seed);
+                    }
+                    let start_idx = (seed as usize) % tracks.len();
+                    if let Some(item) = app.play_queue.start_with(tracks, start_idx, seed).cloned()
+                    {
+                        start_playing_item(&item, app);
+                    }
                 }
             }
             PlayAction::PlayNext(track) => {
@@ -168,7 +184,7 @@ pub fn start_playing_item(item: &PlayableItem, app: &mut YtmGuiApp) {
     }
 }
 
-/// Auto-advance queue on `mpv` EOF, drive radio retry reloads (R6), and prefetch next track ~15s before end.
+/// Auto-advance queue on `mpv` EOF, drive retry reloads, and pre-resolve next track once Playing.
 pub fn poll_track_end_advance(app: &mut YtmGuiApp) {
     let snap = app.player.snapshot();
     if let Some(at) = snap.retry_at
@@ -185,14 +201,16 @@ pub fn poll_track_end_advance(app: &mut YtmGuiApp) {
         }
         return;
     }
-    if snap.duration_sec > 20.0
-        && (snap.duration_sec - snap.position_sec) <= 15.0
-        && let Some(next) = app.play_queue.peek_next().cloned()
-        && let Some(vid) = next.video_id()
-        && app.last_prefetched_video_id.as_deref() != Some(vid)
-    {
-        app.last_prefetched_video_id = Some(vid.to_string());
-        app.player.prefetch_next(vid);
+    if matches!(snap.state, crate::player::PlayerState::Playing { .. }) {
+        app.status_bus
+            .clear_category(crate::contracts::StatusCategory::Playback);
+        if let Some(next) = app.play_queue.peek_next().cloned()
+            && let Some(vid) = next.video_id()
+            && app.last_prefetched_video_id.as_deref() != Some(vid)
+        {
+            app.last_prefetched_video_id = Some(vid.to_string());
+            app.player.prefetch_next(vid);
+        }
     }
 }
 
@@ -364,27 +382,6 @@ pub fn toggle_mute_state(app: &mut YtmGuiApp) {
         app.player.set_volume(0.0);
         app.muted = true;
     }
-}
-
-/// Returns `true` if a radio station step was handled (caller then skips the `PlayQueue`).
-fn step_radio(app: &mut YtmGuiApp, forward: bool) -> bool {
-    let is_radio = matches!(
-        app.player.snapshot().current_source,
-        Some(MediaSource::Radio { .. })
-    );
-    if !is_radio {
-        return false;
-    }
-    let Some(station) = app
-        .radio_ctx
-        .as_mut()
-        .and_then(|c| c.step(forward))
-        .cloned()
-    else {
-        return false;
-    };
-    crate::views::radio::play_radio_station(station, app);
-    true
 }
 
 fn current_unix_secs() -> u64 {

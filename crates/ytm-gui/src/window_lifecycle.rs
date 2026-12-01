@@ -77,6 +77,7 @@ pub(crate) fn process_tray_and_close(ctx: &egui::Context, app: &mut YtmGuiApp) {
             }
             TrayCommand::Quit => {
                 app.explicit_quit = true;
+                app.player.shutdown();
                 if !app.main_window_visible {
                     app.main_window_visible = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
@@ -129,6 +130,7 @@ pub(crate) fn set_main_window_visible(ctx: &egui::Context, app: &mut YtmGuiApp, 
     app.main_window_visible = visible;
     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(visible));
     if visible {
+        crate::win_reveal::force_show_and_focus_main_window("set_main_window_visible");
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }

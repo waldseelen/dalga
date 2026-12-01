@@ -42,6 +42,16 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 
 ---
 
+## v0.7.0 — Windows 11 Stabilization, Playback Preload, Tray/Mini-Player, UI Consistency & Explorer-Style Columns
+
+- [x] **Wave 1 (P0 — Playback & Preload):** `PreloadCache` (`player_preload.rs`) background `yt-dlp -g` next-track pre-resolution on `Playing`, `mpv` cache/readahead/`ytdl_hook-ytdl_path` + `request_log_messages`, `core-idle` `PlayerState::Buffering`, 2× automatic YouTube transient retry, and spinner instead of `Reload` icon during loading/buffering (`player_bar_transport.rs`, `mini_player_view.rs`).
+- [x] **Wave 2 (P0 — Windows Core, Tray & Mini Player):** `win_reveal.rs` `MAIN_HWND` + `SW_RESTORE`/`SetWindowPos`/`AllowSetForegroundWindow` + `[150, 400, 900, 1800]` ms watchdog; `single_instance.rs` `EnumWindows` (`WS_CAPTION` + `"Dalga"`); `tray_windows.rs` direct Win32 `"Show Dalga"` & `"Quit Dalga"` with 350ms exit watchdog + `app.player.shutdown()`; Mini Player Win32 `HWND_TOPMOST` enforcement, full-header native drag, and `main_ctx` restore fix; `status_ribbon.rs` 30fps repaint cap.
+- [x] **Wave 3 (P1 — Notifications, Cookies & Deno):** `StatusCategory` auto-clearing on Playback/Auth/Dependencies/Radio/Network recovery + `"Clear All"` popup button; permanent `config/cookies.txt` with temp migration; Win32 `OpenOptionsExt::share_mode(0x7)` open-browser Chromium cookie staging (`win_cookie_stage.rs`) + `yt-dlp` stderr logging; `DepKind::Deno` (`deno.exe`) in parallelized `dep_check.rs` and one-click `Auto Install` in `dep_installer.rs`.
+- [x] **Wave 4 (P1 — YTM UX & Explorer Columns):** Unified direct-song search rows (`views/search.rs`) onto `views/browse_rows.rs::render_track_row`; left-sidebar playlist double-click immediate Shuffle playback (`sidebar_playlists.rs`, `playback_favorites.rs`, `app_events.rs`); Explorer-style `ColumnPreferences` (`views/inspect_columns.rs`, `gui_config.rs`) with show/hide, drag-resize, left/right reorder, header right-click menu, toolbar `"Columns"` picker, and TOML persistence.
+- [ ] **Windows 11 host verification (`v0.7.0`):** verify single-click launch (`now_visible=1`), tray `Show Dalga` & `Quit Dalga` while hidden, Mini Player drag & `Always on Top`, 15s playback stability + instant `Next` preload, open-Brave cookie import, `deno.exe` Auto Install, sidebar double-click shuffle, and Explorer column resize/hide persistence.
+
+---
+
 ## Phase 6 (v0.7.0+) — Dalga Lyrics v2: Multi-Provider Sync Engine (`better-lyrics` Inspired)
 
 > Zero-CAPTCHA / zero-Turnstile native Rust pipeline. Inspired by `/tmp/better-lyrics` (`selection.ts`, `providerPin.ts`, `segmentMap.ts`, `translation.ts`, `lyricsDock/`), adapted strictly to Dalga's Rust + SQLite + `egui` architecture.

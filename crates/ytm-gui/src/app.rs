@@ -56,6 +56,7 @@ pub struct YtmGuiApp {
     pub(crate) repertoire_tree: RepertoireTreeState,
     pub(crate) new_playlist_title: String,
     pub(crate) selected_playlist_id: Option<String>,
+    pub(crate) pending_shuffle_playlist_id: Option<String>,
     pub(crate) session: AsyncState<SessionStatus>,
     pub(crate) library: AsyncState<Vec<PlaylistSummary>>,
     pub(crate) playlist_cache: HashMap<String, Playlist>,
@@ -317,13 +318,14 @@ impl eframe::App for YtmGuiApp {
         };
         // Contextual left sidebar: shown only on YouTube/Playlist/Studio workspaces.
         let mut nav_collapsed = self.gui_config.nav_collapsed;
+        let mut sidebar_shuffle_pl: Option<String> = None;
         if crate::studio_menu::workspace_uses_playlist_sidebar(self.active_tab) {
             egui::SidePanel::left("library_sidebar_v2")
                 .exact_width(side_w)
                 .min_width(side_min)
                 .max_width(side_max)
                 .show(ctx, |ui| {
-                    sidebar::show(
+                    sidebar_shuffle_pl = sidebar::show(
                         ui,
                         lang,
                         &self.library,
@@ -351,6 +353,9 @@ impl eframe::App for YtmGuiApp {
                         &self.cmd_tx,
                     );
                 });
+        }
+        if let Some(pl_id) = sidebar_shuffle_pl {
+            crate::playback_favorites::handle_sidebar_shuffle_play(pl_id, self);
         }
         self.gui_config.nav_collapsed = nav_collapsed;
         if prev_selected != self.selected_playlist_id {

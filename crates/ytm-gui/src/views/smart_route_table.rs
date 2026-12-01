@@ -32,9 +32,19 @@ pub fn show_left_table(
         SmartRouteViewMode::Tracks => {
             let indices = &state.cached_filtered_track_indices;
             let mut next_selected = state.selected_track_idx;
+            let matched_visible: Vec<usize> = indices
+                .iter()
+                .copied()
+                .filter(|&i| plan.tracks.get(i).is_some_and(|e| !e.candidates.is_empty()))
+                .collect();
+            let all_checked = !matched_visible.is_empty()
+                && matched_visible
+                    .iter()
+                    .all(|i| state.checked_source_indices.contains(i));
             TableBuilder::new(ui)
                 .striped(true)
                 .resizable(true)
+                .column(Column::exact(24.0))
                 .column(Column::exact(28.0))
                 .column(Column::exact(42.0))
                 .column(Column::initial(200.0).clip(true))
@@ -42,6 +52,28 @@ pub fn show_left_table(
                 .column(Column::initial(130.0).clip(true))
                 .column(Column::remainder())
                 .header(22.0, |mut h| {
+                    h.col(|ui| {
+                        let mut chk = all_checked;
+                        if ui
+                            .checkbox(&mut chk, "")
+                            .on_hover_text(txt(
+                                lang,
+                                "Tüm eşleşenleri seç / temizle",
+                                "Select / clear all visible matched tracks",
+                            ))
+                            .changed()
+                        {
+                            if chk {
+                                for i in &matched_visible {
+                                    state.checked_source_indices.insert(*i);
+                                }
+                            } else {
+                                for i in &matched_visible {
+                                    state.checked_source_indices.remove(i);
+                                }
+                            }
+                        }
+                    });
                     for title in [
                         "",
                         "#",
@@ -59,6 +91,21 @@ pub fn show_left_table(
                     body.rows(22.0, indices.len(), |mut row| {
                         let entry = &plan.tracks[indices[row.index()]];
                         let selected = next_selected == Some(entry.source_index);
+                        let has_match = !entry.candidates.is_empty();
+                        row.col(|ui| {
+                            let mut chk =
+                                state.checked_source_indices.contains(&entry.source_index);
+                            if ui
+                                .add_enabled(has_match, egui::Checkbox::without_text(&mut chk))
+                                .changed()
+                            {
+                                if chk {
+                                    state.checked_source_indices.insert(entry.source_index);
+                                } else {
+                                    state.checked_source_indices.remove(&entry.source_index);
+                                }
+                            }
+                        });
                         row.col(|ui| {
                             if icon_button(ui, Icon::Play, 12.0, true, "Play").clicked() {
                                 actions.push(PlayAction::PlayFromList {

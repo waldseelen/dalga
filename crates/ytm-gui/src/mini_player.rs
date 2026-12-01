@@ -18,6 +18,7 @@ pub struct MiniPlayerState {
     pub last_monitor_key: Option<String>,
     pub applied_geometry_for_key: Option<String>,
     pub was_pointer_down: bool,
+    pub topmost_applied: bool,
 }
 
 impl MiniPlayerState {

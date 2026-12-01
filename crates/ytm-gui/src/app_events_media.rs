@@ -15,10 +15,18 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
             country_code,
             result,
         } => {
+            if result.is_ok() {
+                app.status_bus
+                    .clear_category(crate::contracts::StatusCategory::Radio);
+            }
             app.radio
                 .apply_country_stations(req_id, &country_code, result);
         }
         WorkerEvent::RadioGlobalSearchLoaded { req_id, result } => {
+            if result.is_ok() {
+                app.status_bus
+                    .clear_category(crate::contracts::StatusCategory::Radio);
+            }
             app.radio.apply_global_search(req_id, result);
         }
         WorkerEvent::RadioFavoritesLoaded(favs) => {
@@ -68,6 +76,8 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
             let now = app.now_ms();
             match result {
                 Ok(path) => {
+                    app.status_bus
+                        .clear_category(crate::contracts::StatusCategory::Dependencies);
                     app.status_bus.push_info(
                         true,
                         format!("Installed {} into {path}", kind.binary_name()),

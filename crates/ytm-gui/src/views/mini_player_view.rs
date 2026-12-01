@@ -23,6 +23,7 @@ mod mini_player_progress;
 /// Render the borderless, always-on-top Mini Player secondary viewport when open.
 pub(crate) fn show_mini_player_viewport(ctx: &egui::Context, app: &mut YtmGuiApp) {
     if !app.mini_player.open {
+        app.mini_player.topmost_applied = false;
         return;
     }
     #[cfg(feature = "screenshot-harness")]
@@ -73,7 +74,7 @@ pub(crate) fn show_mini_player_viewport(ctx: &egui::Context, app: &mut YtmGuiApp
                 .anchor(egui::Align2::RIGHT_BOTTOM, [-18.0, -78.0])
                 .default_size(desired_size)
                 .show(mini_ctx, |ui| {
-                    render_mini_contents(ui, mini_ctx, app, false);
+                    render_mini_contents(ui, mini_ctx, ctx, app, false);
                 });
             app.mini_player.open = open;
             return;
@@ -109,6 +110,14 @@ pub(crate) fn show_mini_player_viewport(ctx: &egui::Context, app: &mut YtmGuiApp
             }
         }
 
+        if !app.mini_player.topmost_applied {
+            app.mini_player.topmost_applied = true;
+            mini_ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                egui::WindowLevel::AlwaysOnTop,
+            ));
+            crate::win_reveal::enforce_mini_player_topmost(true);
+        }
+
         let (hovered, focused, pointer_down, outer_rect) = mini_ctx.input(|i| {
             (
                 i.pointer.has_pointer(),
@@ -128,7 +137,7 @@ pub(crate) fn show_mini_player_viewport(ctx: &egui::Context, app: &mut YtmGuiApp
         egui::CentralPanel::default()
             .frame(frame)
             .show(mini_ctx, |ui| {
-                render_mini_contents(ui, mini_ctx, app, true);
+                render_mini_contents(ui, mini_ctx, ctx, app, true);
             });
 
         #[cfg(feature = "screenshot-harness")]
@@ -188,6 +197,7 @@ fn persist_mini_layout(app: &mut YtmGuiApp, key: &str, pos: egui::Pos2, size: eg
 fn render_mini_contents(
     ui: &mut egui::Ui,
     mini_ctx: &egui::Context,
+    main_ctx: &egui::Context,
     app: &mut YtmGuiApp,
     native_chrome: bool,
 ) {
@@ -197,13 +207,16 @@ fn render_mini_contents(
 
     // Header drag strip + mode toggle + restore main + close
     ui.horizontal(|ui| {
-        let drag_resp = ui
-            .horizontal(|ui| {
-                paint_icon(ui, Icon::DragHandle, 13.0, pal.text_muted);
-                ui.strong(crate::brand::APP_NAME);
-            })
-            .response
-            .interact(egui::Sense::drag());
+        let drag_w = (ui.available_width() - 84.0).max(80.0);
+        let (drag_rect, drag_resp) =
+            ui.allocate_exact_size(egui::vec2(drag_w, 20.0), egui::Sense::click_and_drag());
+        let mut drag_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(drag_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        paint_icon(&mut drag_ui, Icon::DragHandle, 13.0, pal.text_muted);
+        drag_ui.strong(crate::brand::APP_NAME);
         if native_chrome && drag_resp.drag_started() {
             mini_ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
@@ -221,7 +234,7 @@ fn render_mini_contents(
             )
             .clicked()
             {
-                set_main_window_visible(&ui.ctx().clone(), app, true);
+                set_main_window_visible(main_ctx, app, true);
             }
             let (exp_icon, exp_tip) = match app.mini_player.mode {
                 MiniPlayerMode::Compact => (Icon::Search, tr(lang, Key::MiniPlayerExpand)),
@@ -333,12 +346,20 @@ fn render_mini_contents(
         if icon_button(ui, Icon::Prev, 14.0, has_current, tr(lang, Key::PlayerPrev)).clicked() {
             bar_out.previous = true;
         }
+        let is_busy = matches!(
+            snap.state,
+            PlayerState::Loading { .. }
+                | PlayerState::Buffering { .. }
+                | PlayerState::Retrying { .. }
+        );
         let play_icon = match &snap.state {
             PlayerState::Playing { .. } => Icon::Pause,
-            PlayerState::Loading { .. } => Icon::Refresh,
+            PlayerState::Error(_) => Icon::Refresh,
             _ => Icon::Play,
         };
-        if icon_button(
+        if is_busy {
+            ui.add(egui::Spinner::new().size(15.0));
+        } else if icon_button(
             ui,
             play_icon,
             15.0,

@@ -45,7 +45,7 @@ pub fn show(
     nav_collapsed: &mut bool,
     cfg: &GuiAppConfig,
     cmd_tx: &Sender<WorkerCmd>,
-) {
+) -> Option<String> {
     // Slim contextual header (primary navigation lives in the Top Workspace Nav bar).
     let toggle_label = if *nav_collapsed {
         tr(lang, Key::NavExpand)
@@ -77,10 +77,10 @@ pub fn show(
             | Workspace::StudioTools
             | Workspace::SafetyHistory
     ) {
-        return;
+        return None;
     }
     if *nav_collapsed {
-        return;
+        return None;
     }
 
     ui.separator();
@@ -179,14 +179,14 @@ pub fn show(
     if let AsyncState::Loading(m) = library {
         ui.spinner();
         ui.label(m);
-        return;
+        return None;
     }
     if let AsyncState::Failed(err) = library {
         ui.colored_label(egui::Color32::from_rgb(235, 95, 95), err);
         if ui.button("Retry Library").clicked() {
             let _ = cmd_tx.send(WorkerCmd::RefreshLibrary);
         }
-        return;
+        return None;
     }
 
     let sidebar_active = ui.rect_contains_pointer(ui.max_rect())
@@ -215,5 +215,5 @@ pub fn show(
             sidebar_active,
             cmd_tx,
         },
-    );
+    )
 }

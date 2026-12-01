@@ -41,10 +41,10 @@ pub struct RowsCtx<'a> {
 }
 
 /// Playlist filter + keyboard navigation + virtualized row list with context menus.
-pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) {
-    let Some(playlists) = ctx.library.data() else {
-        return;
-    };
+/// Returns `Some(playlist_id)` when the user double-clicks a playlist to start Shuffle playback.
+pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) -> Option<String> {
+    let playlists = ctx.library.data()?;
+    let mut shuffle_play_id: Option<String> = None;
 
     let dirty_ids = ctx.sync_queue.affected_playlist_ids();
     let needle = ctx.sidebar_filter.trim().to_ascii_lowercase();
@@ -186,7 +186,14 @@ pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) {
                     );
                 }
                 if resp.double_clicked() {
-                    *ctx.active_tab = GuiTab::Inspector;
+                    select_playlist(
+                        pl.id.clone(),
+                        ctx.selected_playlist_id,
+                        ctx.playlist_cache,
+                        ctx.loading_playlists,
+                        ctx.cmd_tx,
+                    );
+                    shuffle_play_id = Some(pl.id.clone());
                 }
 
                 resp.context_menu(|ui| {
@@ -282,6 +289,7 @@ pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) {
             }
             auto_scroll_on_drag(ui, ui.clip_rect());
         });
+    shuffle_play_id
 }
 
 fn select_playlist(

@@ -1,16 +1,115 @@
-//! Native Win32 visibility watchdog and window-coordinate sanity helpers (Spec Phase 4).
+//! Native Win32 visibility watchdog, reliable show/focus, topmost, and window-coord helpers.
 //!
 //! On Windows 11 with `winit 0.30`, the initial `HWND` can remain `WS_VISIBLE = 0`, preventing
-//! `App::update()` from ever firing. Arming a background `ShowWindowAsync` watchdog inside
-//! `eframe::run_native`'s `CreationContext` closure guarantees the window becomes visible.
+//! `App::update()` from ever firing, and hidden windows cannot pump `winit` events for tray
+//! commands. Storing `MAIN_HWND` lets tray clicks, startup watchdog, and single-instance
+//! activation reliably restore and focus the main window directly via Win32.
+
+#[cfg(windows)]
+use std::sync::atomic::{AtomicIsize, Ordering};
+
+#[cfg(windows)]
+static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
+
+/// Return whether the primary Dalga window is currently visible on Windows.
+#[cfg(windows)]
+#[must_use]
+pub fn is_main_window_visible() -> bool {
+    let raw = MAIN_HWND.load(Ordering::SeqCst);
+    if raw == 0 {
+        return false;
+    }
+    let hwnd = raw as windows_sys::Win32::Foundation::HWND;
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd) != 0 }
+}
+
+#[cfg(not(windows))]
+#[must_use]
+pub fn is_main_window_visible() -> bool {
+    true
+}
+
+/// Reliably restore, reveal, and focus the primary Dalga window on Windows 11.
+#[cfg(windows)]
+pub fn force_show_and_focus_main_window(reason: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        ASFW_ANY, AllowSetForegroundWindow, BringWindowToTop, HWND_TOP, IsWindowVisible,
+        SW_RESTORE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+        ShowWindow, ShowWindowAsync,
+    };
+
+    let raw = MAIN_HWND.load(Ordering::SeqCst);
+    if raw == 0 {
+        tracing::warn!(reason, "force_show_and_focus_main_window: MAIN_HWND unset");
+        return;
+    }
+    let hwnd = raw as windows_sys::Win32::Foundation::HWND;
+    let now_visible = unsafe {
+        AllowSetForegroundWindow(ASFW_ANY);
+        ShowWindowAsync(hwnd, SW_RESTORE);
+        ShowWindow(hwnd, SW_RESTORE);
+        SetWindowPos(
+            hwnd,
+            HWND_TOP,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+        );
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        IsWindowVisible(hwnd)
+    };
+    tracing::info!(
+        reason,
+        hwnd = format!("0x{:X}", raw),
+        now_visible,
+        "Forced Win32 main window reveal and focus"
+    );
+}
+
+#[cfg(not(windows))]
+pub fn force_show_and_focus_main_window(_reason: &str) {}
+
+/// Enforce Win32 `HWND_TOPMOST` / `HWND_NOTOPMOST` directly on the Mini Player window.
+#[cfg(windows)]
+pub fn enforce_mini_player_topmost(always_on_top: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SetWindowPos,
+    };
+
+    let title = crate::process_util::to_wide_null("Dalga Mini");
+    let hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+    if !hwnd.is_null() {
+        let insert_after = if always_on_top {
+            HWND_TOPMOST
+        } else {
+            HWND_NOTOPMOST
+        };
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                insert_after,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn enforce_mini_player_topmost(_always_on_top: bool) {}
 
 /// Spawn the native Win32 reveal watchdog from `eframe::CreationContext`.
 #[cfg(windows)]
 pub fn spawn_windows_visibility_watchdog(cc: &eframe::CreationContext<'_>) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IsWindowVisible, SW_SHOW, SetForegroundWindow, ShowWindowAsync,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
 
     let hwnd_raw = cc.window_handle().ok().and_then(|h| match h.as_raw() {
         RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
@@ -22,6 +121,7 @@ pub fn spawn_windows_visibility_watchdog(cc: &eframe::CreationContext<'_>) {
         return;
     };
 
+    MAIN_HWND.store(hwnd_val, Ordering::SeqCst);
     tracing::info!(
         hwnd = format!("0x{:X}", hwnd_val),
         "Extracted native Win32 HWND"
@@ -32,19 +132,12 @@ pub fn spawn_windows_visibility_watchdog(cc: &eframe::CreationContext<'_>) {
         .name("dalga-win-reveal".into())
         .spawn(move || {
             let hwnd = hwnd_val as windows_sys::Win32::Foundation::HWND;
-            for delay_ms in [150u64, 350, 750] {
+            for delay_ms in [150u64, 400, 900, 1800] {
                 std::thread::sleep(std::time::Duration::from_millis(delay_ms));
                 let visible = unsafe { IsWindowVisible(hwnd) };
                 tracing::info!(delay_ms, visible, "Windows HWND visibility check");
                 if visible == 0 {
-                    tracing::warn!(
-                        delay_ms,
-                        "HWND stuck at WS_VISIBLE=0; forcing ShowWindowAsync(SW_SHOW)"
-                    );
-                    unsafe {
-                        ShowWindowAsync(hwnd, SW_SHOW);
-                        SetForegroundWindow(hwnd);
-                    }
+                    force_show_and_focus_main_window("startup_watchdog");
                     egui_ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Visible(true));
                     egui_ctx.request_repaint();
                 } else {

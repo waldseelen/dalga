@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.6.0)"
+        description: "Release tag (e.g. v0.7.0)"
         required: true
-        default: "v0.6.0"
+        default: "v0.7.0"
 
 permissions:
   contents: write
@@ -160,7 +160,7 @@ jobs:
             echo '```'
             echo ""
             echo "### Runtime Prerequisites for Audio Playback"
-            echo "- \`mpv\` + \`yt-dlp\` + \`ffmpeg\` are detected by the in-app System Check and can be auto-installed into Dalga's managed \`data/bin\` folder (no system PATH changes). Library inspection, sync staging, dedupe, LIS sort, set algebra, and snapshots require zero external binaries."
+            echo "- \`mpv\` + \`yt-dlp\` + \`ffmpeg\` + \`deno\` are detected by the in-app System Check and can be auto-installed into Dalga's managed \`data/bin\` folder (no system PATH changes). Library inspection, sync staging, dedupe, LIS sort, set algebra, and snapshots require zero external binaries."
           } > release-notes.md
 
       - name: Create or update GitHub Release

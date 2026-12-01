@@ -181,3 +181,58 @@ fn time_pos_throttles_slower_when_window_is_inactive() {
         None
     ));
 }
+
+#[test]
+fn core_idle_transitions_playing_to_buffering_and_back() {
+    let snap = Arc::new(Mutex::new(PlayerSnapshot {
+        state: PlayerState::Playing {
+            video_id: "vid1".into(),
+        },
+        ..PlayerSnapshot::default()
+    }));
+    let idle_on = json!({ "event": "property-change", "name": "core-idle", "data": true });
+    let idle_off = json!({ "event": "property-change", "name": "core-idle", "data": false });
+
+    assert!(apply_ipc_event(&idle_on, &snap));
+    assert_eq!(
+        snap.lock().unwrap().state,
+        PlayerState::Buffering {
+            video_id: "vid1".into()
+        }
+    );
+    assert!(apply_ipc_event(&idle_off, &snap));
+    assert_eq!(
+        snap.lock().unwrap().state,
+        PlayerState::Playing {
+            video_id: "vid1".into()
+        }
+    );
+}
+
+#[test]
+fn youtube_transient_error_retries_twice_before_terminal_error() {
+    let snap = Arc::new(Mutex::new(PlayerSnapshot {
+        state: PlayerState::Loading {
+            video_id: "yt1".into(),
+            title: "Track".into(),
+        },
+        current_source: Some(MediaSource::YouTube {
+            video_id: "yt1".into(),
+        }),
+        ..PlayerSnapshot::default()
+    }));
+    let err_evt = json!({ "event": "end-file", "reason": "error", "file_error": "timed out" });
+
+    assert!(apply_ipc_event(&err_evt, &snap));
+    assert!(matches!(
+        snap.lock().unwrap().state,
+        PlayerState::Retrying { attempt: 1, .. }
+    ));
+    assert!(apply_ipc_event(&err_evt, &snap));
+    assert!(matches!(
+        snap.lock().unwrap().state,
+        PlayerState::Retrying { attempt: 2, .. }
+    ));
+    assert!(apply_ipc_event(&err_evt, &snap));
+    assert!(matches!(snap.lock().unwrap().state, PlayerState::Error(_)));
+}

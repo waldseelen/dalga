@@ -1,18 +1,18 @@
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
-use ytm_core::{PlaylistAccess, PlaylistSummary, SearchFilter, SearchPage};
+use ytm_core::{PlaylistSummary, SearchFilter, SearchPage};
 
 use crate::artwork::ArtworkCache;
 use crate::i18n::ResolvedLang;
-use crate::icons::{Icon, icon_button};
 use crate::navigation::ToastState;
 use crate::playback_ops::PlayAction;
 use crate::state::{AsyncState, WorkerCmd};
-use crate::sync_queue::{StagedOp, SyncQueue};
+use crate::sync_queue::SyncQueue;
 use crate::views::async_banner;
+use crate::views::browse_rows::render_track_row;
 use crate::views::context_menu::{ContextMenuEnv, ContextTarget, attach_context_menu};
-use crate::views::inspect_helpers::format_duration;
+use crate::views::home_cards::ShelfUiEnv;
 
 const ALL_FILTERS: [(SearchFilter, &str); 6] = [
     (SearchFilter::Top, "Top"),
@@ -99,84 +99,22 @@ pub fn show(
         return actions;
     };
 
-    let editable_lists: Vec<&PlaylistSummary> = playlists
-        .iter()
-        .filter(|p| p.access() == PlaylistAccess::EditableOwned)
-        .collect();
-
     egui::ScrollArea::vertical()
         .id_salt("catalog_search_scroll")
         .show(ui, |ui| {
             if !page.tracks.is_empty() {
                 ui.strong(format!("Tracks ({})", page.tracks.len()));
+                ui.add_space(4.0);
+                let mut env = ShelfUiEnv {
+                    lang,
+                    playlists,
+                    sync_queue,
+                    artwork,
+                    toast,
+                    actions: &mut actions,
+                };
                 for (idx, t) in page.tracks.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        if icon_button(ui, Icon::Play, 12.0, true, "Play now").clicked() {
-                            actions.push(PlayAction::PlayFromList {
-                                tracks: page.tracks.clone(),
-                                start_idx: idx,
-                            });
-                        }
-                        if let Some(url) = t.effective_thumbnail_url()
-                            && let Some(tex) = artwork.texture_for(ui.ctx(), &url)
-                        {
-                            ui.add(
-                                egui::Image::new((tex.id(), egui::vec2(22.0, 22.0)))
-                                    .corner_radius(3.0),
-                            );
-                        }
-                        let title_resp = ui.add(
-                            egui::Label::new(egui::RichText::new(&t.title).strong())
-                                .sense(egui::Sense::click()),
-                        );
-                        attach_context_menu(
-                            &title_resp,
-                            ContextTarget::Track {
-                                track: t.clone(),
-                                queue_list: std::sync::Arc::from(page.tracks.clone()),
-                                row_idx: idx,
-                            },
-                            ContextMenuEnv {
-                                lang,
-                                playlists,
-                                sync_queue,
-                                toast,
-                                actions: &mut actions,
-                            },
-                            None,
-                        );
-                        ui.weak("—");
-                        ui.label(t.primary_artist_name().unwrap_or("-"));
-                        if let Some(dur) = t.duration_sec {
-                            ui.monospace(format_duration(u64::from(dur)));
-                        }
-                        if ui
-                            .small_button("+Q")
-                            .on_hover_text("Add to queue")
-                            .clicked()
-                        {
-                            actions.push(PlayAction::AppendQueue(t.clone()));
-                        }
-                        if !editable_lists.is_empty() {
-                            ui.menu_button("+ Stage", |ui| {
-                                for dest in &editable_lists {
-                                    if ui.button(&dest.title).clicked() {
-                                        let eid = sync_queue.push(StagedOp::AddTracks {
-                                            playlist_id: dest.id.clone(),
-                                            playlist_title: dest.title.clone(),
-                                            tracks: vec![t.clone()],
-                                            allow_duplicates: false,
-                                        });
-                                        *toast = Some(ToastState::staged(
-                                            format!("Staged '{}' -> '{}'", t.title, dest.title),
-                                            Some(eid),
-                                        ));
-                                        ui.close_menu();
-                                    }
-                                }
-                            });
-                        }
-                    });
+                    render_track_row(ui, t, &page.tracks, idx, &mut env);
                 }
             }
 

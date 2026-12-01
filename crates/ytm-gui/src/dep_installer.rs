@@ -21,6 +21,8 @@ const INSTALL_USER_AGENT: &str = concat!(
 );
 const FFMPEG_ESSENTIALS_ZIP_URL: &str =
     "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+const DENO_WINDOWS_ZIP_URL: &str =
+    "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip";
 
 /// Pure parser for `SHA2-256SUMS` files (`<hex>  <filename>`).
 #[must_use]
@@ -53,6 +55,7 @@ pub async fn install_dependency(kind: DepKind, bin_dir: &Path) -> Result<PathBuf
         DepKind::YtDlp => install_ytdlp(&client, bin_dir).await?,
         DepKind::Mpv => install_mpv(&client, bin_dir).await?,
         DepKind::Ffmpeg => install_ffmpeg(&client, bin_dir).await?,
+        DepKind::Deno => install_deno(&client, bin_dir).await?,
     };
     verify_installed_binary(kind, &installed)?;
     Ok(installed)
@@ -165,6 +168,16 @@ async fn install_ffmpeg(client: &reqwest::Client, bin_dir: &Path) -> Result<Path
         &["ffmpeg.exe", "ffprobe.exe"],
     )
     .await
+}
+
+async fn install_deno(client: &reqwest::Client, bin_dir: &Path) -> Result<PathBuf, String> {
+    if !cfg!(windows) {
+        return Err(
+            "On Linux, install deno with your package manager (e.g. sudo pacman -S deno)."
+                .to_string(),
+        );
+    }
+    download_and_extract_in_process(client, DENO_WINDOWS_ZIP_URL, bin_dir, &["deno.exe"]).await
 }
 
 async fn find_github_asset_url<F>(
@@ -309,7 +322,7 @@ fn copy_sibling_dlls(found_exe: &Path, bin_dir: &Path) {
 fn verify_installed_binary(kind: DepKind, exe_path: &Path) -> Result<(), String> {
     let flag = match kind {
         DepKind::Ffmpeg => "-version",
-        DepKind::Mpv | DepKind::YtDlp => "--version",
+        DepKind::Mpv | DepKind::YtDlp | DepKind::Deno => "--version",
     };
     let out = silent_std_command(exe_path)
         .arg(flag)

@@ -26,24 +26,8 @@ pub fn show(
     });
 
     centered_container(ui, 960.0, |ui| {
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
             ui.heading(tr(lang, Key::SettingsTitle));
-            ui.separator();
-            ui.selectable_value(
-                &mut active_sub,
-                SettingsSubTab::General,
-                tr(lang, Key::SettingsTabGeneral),
-            );
-            ui.selectable_value(
-                &mut active_sub,
-                SettingsSubTab::Changelog,
-                tr(lang, Key::SettingsTabChangelog),
-            );
-            ui.selectable_value(
-                &mut active_sub,
-                SettingsSubTab::Logs,
-                tr(lang, Key::SettingsTabLogs),
-            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if active_sub == SettingsSubTab::General
                     && ui
@@ -59,10 +43,32 @@ pub fn show(
                 {
                     let _ = cmd_tx.send(WorkerCmd::UpdateGuiConfig(cfg.clone()));
                 }
-                if ui.button("System Check (mpv / yt-dlp / ffmpeg)").clicked() {
+                if ui
+                    .button("System Check")
+                    .on_hover_text("Check mpv, yt-dlp, ffmpeg, deno")
+                    .clicked()
+                {
                     open_system_check = true;
                 }
             });
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(
+                &mut active_sub,
+                SettingsSubTab::General,
+                tr(lang, Key::SettingsTabGeneral),
+            );
+            ui.selectable_value(
+                &mut active_sub,
+                SettingsSubTab::Changelog,
+                tr(lang, Key::SettingsTabChangelog),
+            );
+            ui.selectable_value(
+                &mut active_sub,
+                SettingsSubTab::Logs,
+                tr(lang, Key::SettingsTabLogs),
+            );
         });
         ui.ctx().data_mut(|d| d.insert_temp(tab_id, active_sub));
         ui.add_space(4.0);

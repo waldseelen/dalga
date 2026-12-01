@@ -48,6 +48,19 @@ pub enum StatusPriority {
     ErrorWarning = 3,
 }
 
+/// Functional category of a Status Ribbon notification for automatic state-reconciliation clearing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
+pub enum StatusCategory {
+    #[default]
+    General,
+    Playback,
+    Auth,
+    Dependencies,
+    Radio,
+    Network,
+    Sync,
+}
+
 /// Display density mode for the Mini Player secondary viewport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum MiniPlayerMode {
@@ -95,6 +108,8 @@ pub enum WindowCloseAction {
 pub struct StatusMessage {
     pub id: u64,
     pub priority: StatusPriority,
+    #[serde(default)]
+    pub category: StatusCategory,
     pub text: String,
     pub is_error: bool,
     pub sticky: bool,
@@ -134,6 +149,7 @@ mod tests {
         let msg = StatusMessage {
             id: 42,
             priority: StatusPriority::ActionResult,
+            category: StatusCategory::Sync,
             text: "Staged 3 tracks".to_string(),
             is_error: false,
             sticky: false,

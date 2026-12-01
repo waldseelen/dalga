@@ -9,6 +9,7 @@ use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, icon_text_button};
 use crate::state::{AsyncState, BrowserKind, WorkerCmd};
 use crate::views::async_banner;
+use crate::views::layout_helpers::centered_container;
 
 pub struct AuthAudioConfig<'a> {
     pub quality: &'a mut AudioQuality,
@@ -18,6 +19,26 @@ pub struct AuthAudioConfig<'a> {
 }
 
 pub fn show(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    session: &AsyncState<SessionStatus>,
+    raw_input: &mut String,
+    browser: &mut BrowserKind,
+    audio: AuthAudioConfig<'_>,
+    cmd_tx: &Sender<WorkerCmd>,
+) -> (bool, bool) {
+    centered_container(ui, 880.0, |ui| {
+        egui::ScrollArea::vertical()
+            .id_salt("auth_panel_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                show_inner(ui, lang, session, raw_input, browser, audio, cmd_tx)
+            })
+            .inner
+    })
+}
+
+fn show_inner(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
     session: &AsyncState<SessionStatus>,

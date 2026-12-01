@@ -42,6 +42,7 @@ pub struct SmartRouteViewState {
     pub view_mode: SmartRouteViewMode,
     pub search_query: String,
     pub selected_track_idx: Option<usize>,
+    pub checked_source_indices: HashSet<usize>,
     pub selected_group_key: Option<String>,
     pub plan_state: AsyncState<SmartRoutePlan>,
     pub cached_artist_groups: Vec<RouteGroupSummary>,
@@ -66,6 +67,7 @@ impl Default for SmartRouteViewState {
             view_mode: SmartRouteViewMode::Tracks,
             search_query: String::new(),
             selected_track_idx: None,
+            checked_source_indices: HashSet::new(),
             selected_group_key: None,
             plan_state: AsyncState::Idle,
             cached_artist_groups: Vec::new(),
@@ -92,6 +94,7 @@ impl SmartRouteViewState {
 
     pub fn on_plan(&mut self, res: Result<SmartRoutePlan, String>) {
         self.selected_track_idx = None;
+        self.checked_source_indices.clear();
         self.selected_group_key = None;
         self.cached_artist_groups.clear();
         self.cached_album_groups.clear();

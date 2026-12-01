@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use eframe::egui;
 use egui_extras::TableBody;
-use ytm_core::{Playlist, PlaylistSummary, Track, TrackAvailability};
+use ytm_core::{Playlist, PlaylistSummary, Track};
 
 use crate::artwork::ArtworkCache;
 use crate::i18n::ResolvedLang;
@@ -15,6 +15,7 @@ use crate::sync_queue::SyncQueue;
 use crate::views::context_menu::{
     ContextMenuEnv, ContextTarget, InspectorContextExtras, attach_context_menu,
 };
+use crate::views::inspect_columns::{TableColumnId, render_status_cell};
 use crate::views::inspect_helpers::format_duration;
 
 /// Per-frame output collected from rendering track rows.
@@ -32,6 +33,7 @@ pub fn render_inspect_rows(
     lang: ResolvedLang,
     pl: &Playlist,
     visible: &[&Track],
+    visible_cols: &[TableColumnId],
     editable: bool,
     can_drag_reorder: bool,
     playlists: &[PlaylistSummary],
@@ -51,6 +53,8 @@ pub fn render_inspect_rows(
         play_actions: Vec::new(),
     };
     let visible_positions: Vec<usize> = visible.iter().map(|t| t.position).collect();
+    let shared_queue: std::sync::Arc<[Track]> =
+        std::sync::Arc::from(visible.iter().copied().cloned().collect::<Vec<_>>());
     let shift_held = body.ui_mut().input(|i| i.modifiers.shift);
     let ctrl_held = body
         .ui_mut()
@@ -152,185 +156,164 @@ pub fn render_inspect_rows(
             }
         });
 
-        row.col(|ui| {
-            let pos_resp = ui.add(
-                egui::Label::new((t.position + 1).to_string()).sense(egui::Sense::click()),
-            );
-            if scroll_target_row == Some(idx) {
-                pos_resp.scroll_to_me(Some(egui::Align::Center));
-            }
-        });
-
-        row.col(|ui| {
-            let thumb_tex = t
-                .effective_thumbnail_url()
-                .and_then(|url| artwork.texture_for(ui.ctx(), &url).cloned());
-            let title_resp = ui.dnd_drag_source(
-                egui::Id::new(("insp_title_drag", &pl.id, t.position)),
-                payload.clone(),
-                |ui| {
-                    ui.horizontal(|ui| {
-                        if let Some(tex) = &thumb_tex {
-                            ui.add(
-                                egui::Image::new((tex.id(), egui::vec2(18.0, 18.0)))
-                                    .corner_radius(3.0),
+        for &col in visible_cols {
+            match col {
+                TableColumnId::Index => {
+                    row.col(|ui| {
+                        let pos_resp = ui.add(
+                            egui::Label::new((t.position + 1).to_string())
+                                .sense(egui::Sense::click()),
+                        );
+                        if scroll_target_row == Some(idx) {
+                            pos_resp.scroll_to_me(Some(egui::Align::Center));
+                        }
+                    });
+                }
+                TableColumnId::Title => {
+                    row.col(|ui| {
+                        let thumb_tex = t
+                            .effective_thumbnail_url()
+                            .and_then(|url| artwork.texture_for(ui.ctx(), &url).cloned());
+                        let title_resp = ui.dnd_drag_source(
+                            egui::Id::new(("insp_title_drag", &pl.id, t.position)),
+                            payload.clone(),
+                            |ui| {
+                                ui.horizontal(|ui| {
+                                    if let Some(tex) = &thumb_tex {
+                                        ui.add(
+                                            egui::Image::new((tex.id(), egui::vec2(18.0, 18.0)))
+                                                .corner_radius(3.0),
+                                        );
+                                    }
+                                    ui.label(&t.title);
+                                })
+                            },
+                        );
+                        let r = title_resp.response.interact(egui::Sense::click());
+                        if r.double_clicked() {
+                            out.play_actions.push(PlayAction::PlayFromList {
+                                tracks: visible.iter().copied().cloned().collect(),
+                                start_idx: idx,
+                            });
+                        } else if r.clicked() {
+                            let next = if ctrl_held { !checked } else { true };
+                            if !ctrl_held && !shift_held {
+                                selected_positions.clear();
+                            }
+                            handle_row_select(
+                                idx,
+                                t.position,
+                                next,
+                                shift_held,
+                                &visible_positions,
+                                selected_positions,
+                                last_clicked,
+                                focused_row,
                             );
                         }
-                        ui.label(&t.title);
-                    })
-                },
-            );
-            let r = title_resp.response.interact(egui::Sense::click());
-            if r.double_clicked() {
-                out.play_actions.push(PlayAction::PlayFromList {
-                    tracks: visible.iter().copied().cloned().collect(),
-                    start_idx: idx,
-                });
-            } else if r.clicked() {
-                let next = if ctrl_held { !checked } else { true };
-                if !ctrl_held && !shift_held {
-                    selected_positions.clear();
+                        let row_target = ContextTarget::Track {
+                            track: t.clone(),
+                            queue_list: std::sync::Arc::clone(&shared_queue),
+                            row_idx: idx,
+                        };
+                        attach_row_menu(
+                            &r,
+                            row_target,
+                            lang,
+                            pl,
+                            editable,
+                            playlists,
+                            &drag_tracks,
+                            sync_queue,
+                            &mut out,
+                            toast,
+                        );
+                    });
                 }
-                handle_row_select(
-                    idx,
-                    t.position,
-                    next,
-                    shift_held,
-                    &visible_positions,
-                    selected_positions,
-                    last_clicked,
-                    focused_row,
-                );
+                TableColumnId::Artist => {
+                    row.col(|ui| {
+                        let r = if let Some(artist) = t.artists.first() {
+                            if let Some(bid) = &artist.browse_id {
+                                let link_r = ui.link(&artist.name);
+                                if link_r.clicked() {
+                                    out.play_actions.push(PlayAction::OpenBrowse(bid.clone()));
+                                }
+                                link_r
+                            } else {
+                                ui.add(egui::Label::new(&artist.name).sense(egui::Sense::click()))
+                            }
+                        } else {
+                            ui.add(egui::Label::new("-").sense(egui::Sense::click()))
+                        };
+                        attach_row_menu(
+                            &r,
+                            ContextTarget::Track {
+                                track: t.clone(),
+                                queue_list: std::sync::Arc::clone(&shared_queue),
+                                row_idx: idx,
+                            },
+                            lang,
+                            pl,
+                            editable,
+                            playlists,
+                            &drag_tracks,
+                            sync_queue,
+                            &mut out,
+                            toast,
+                        );
+                    });
+                }
+                TableColumnId::Album => {
+                    row.col(|ui| {
+                        let r = if let Some(album) = &t.album {
+                            if let Some(bid) = &album.browse_id {
+                                let link_r = ui.link(&album.name);
+                                if link_r.clicked() {
+                                    out.play_actions.push(PlayAction::OpenBrowse(bid.clone()));
+                                }
+                                link_r
+                            } else {
+                                ui.add(egui::Label::new(&album.name).sense(egui::Sense::click()))
+                            }
+                        } else {
+                            ui.add(egui::Label::new("-").sense(egui::Sense::click()))
+                        };
+                        attach_row_menu(
+                            &r,
+                            ContextTarget::Track {
+                                track: t.clone(),
+                                queue_list: std::sync::Arc::clone(&shared_queue),
+                                row_idx: idx,
+                            },
+                            lang,
+                            pl,
+                            editable,
+                            playlists,
+                            &drag_tracks,
+                            sync_queue,
+                            &mut out,
+                            toast,
+                        );
+                    });
+                }
+                TableColumnId::Duration => {
+                    row.col(|ui| {
+                        ui.monospace(
+                            t.duration_sec
+                                .map_or_else(|| "-".to_string(), |d| format_duration(u64::from(d))),
+                        );
+                    });
+                }
+                TableColumnId::Type => {
+                    row.col(|ui| {
+                        ui.label(t.music_video_type.short_label());
+                    });
+                }
+                TableColumnId::Status => {
+                    row.col(|ui| render_status_cell(ui, &t.availability));
+                }
             }
-            let queue_list: std::sync::Arc<[Track]> =
-                std::sync::Arc::from(visible.iter().copied().cloned().collect::<Vec<_>>());
-            let row_target = ContextTarget::Track {
-                track: t.clone(),
-                queue_list,
-                row_idx: idx,
-            };
-            attach_row_menu(
-                &r,
-                row_target,
-                lang,
-                pl,
-                editable,
-                playlists,
-                &drag_tracks,
-                sync_queue,
-                &mut out,
-                toast,
-            );
-        });
-
-        row.col(|ui| {
-            let r = if let Some(artist) = t.artists.first() {
-                if let Some(bid) = &artist.browse_id {
-                    let link_r = ui.link(&artist.name);
-                    if link_r.clicked() {
-                        out.play_actions.push(PlayAction::OpenBrowse(bid.clone()));
-                    }
-                    link_r
-                } else {
-                    ui.add(egui::Label::new(&artist.name).sense(egui::Sense::click()))
-                }
-            } else {
-                ui.add(egui::Label::new("-").sense(egui::Sense::click()))
-            };
-            let queue_list: std::sync::Arc<[Track]> =
-                std::sync::Arc::from(visible.iter().copied().cloned().collect::<Vec<_>>());
-            attach_row_menu(
-                &r,
-                ContextTarget::Track {
-                    track: t.clone(),
-                    queue_list,
-                    row_idx: idx,
-                },
-                lang,
-                pl,
-                editable,
-                playlists,
-                &drag_tracks,
-                sync_queue,
-                &mut out,
-                toast,
-            );
-        });
-
-        row.col(|ui| {
-            let r = if let Some(album) = &t.album {
-                if let Some(bid) = &album.browse_id {
-                    let link_r = ui.link(&album.name);
-                    if link_r.clicked() {
-                        out.play_actions.push(PlayAction::OpenBrowse(bid.clone()));
-                    }
-                    link_r
-                } else {
-                    ui.add(egui::Label::new(&album.name).sense(egui::Sense::click()))
-                }
-            } else {
-                ui.add(egui::Label::new("-").sense(egui::Sense::click()))
-            };
-            let queue_list: std::sync::Arc<[Track]> =
-                std::sync::Arc::from(visible.iter().copied().cloned().collect::<Vec<_>>());
-            attach_row_menu(
-                &r,
-                ContextTarget::Track {
-                    track: t.clone(),
-                    queue_list,
-                    row_idx: idx,
-                },
-                lang,
-                pl,
-                editable,
-                playlists,
-                &drag_tracks,
-                sync_queue,
-                &mut out,
-                toast,
-            );
-        });
-
-        row.col(|ui| {
-            ui.monospace(
-                t.duration_sec
-                    .map_or_else(|| "-".to_string(), |d| format_duration(u64::from(d))),
-            );
-        });
-        row.col(|ui| {
-            ui.label(t.music_video_type.short_label());
-        });
-        row.col(|ui| {
-            let (icon, color, text) = match &t.availability {
-                TrackAvailability::Available => {
-                    (Icon::Check, egui::Color32::from_rgb(90, 200, 120), "OK")
-                }
-                TrackAvailability::Deleted => (
-                    Icon::Close,
-                    egui::Color32::from_rgb(235, 100, 100),
-                    "Deleted",
-                ),
-                TrackAvailability::Private => (
-                    Icon::Warn,
-                    egui::Color32::from_rgb(235, 100, 100),
-                    "Private",
-                ),
-                TrackAvailability::RegionBlocked => (
-                    Icon::Warn,
-                    egui::Color32::from_rgb(235, 100, 100),
-                    "RegionBlocked",
-                ),
-                TrackAvailability::Unplayable(r) => (
-                    Icon::Close,
-                    egui::Color32::from_rgb(235, 100, 100),
-                    r.as_str(),
-                ),
-            };
-            ui.horizontal(|ui| {
-                paint_icon(ui, icon, 12.0, color);
-                ui.colored_label(color, text);
-            });
-        });
+        }
     });
 
     out

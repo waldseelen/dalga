@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::auth_store::{AudioQuality, remove_mpv_cookie_jar_at};
 use crate::media_source::MediaSource;
 use crate::player::{PlaybackErrorKind, PlayerSnapshot, PlayerState};
+use crate::player_preload::PreloadCache;
 
 #[path = "player_process.rs"]
 mod process;
@@ -88,22 +89,27 @@ fn set_spawn_error(
     request_repaint(ctx);
 }
 
-fn apply_pending<R: MpvRuntime>(
-    pending: &mut Option<(Option<PathBuf>, AudioQuality)>,
-    cookie_jar: &mut Option<PathBuf>,
-    quality: &mut AudioQuality,
-    runtime: &mut R,
-    prefetched_video_id: &mut Option<String>,
-    snapshot: &Arc<Mutex<PlayerSnapshot>>,
-) {
-    if let Some((jar, qual)) = pending.take() {
-        *cookie_jar = jar;
-        *quality = qual;
-        *prefetched_video_id = None;
-        if let Ok(mut snap) = snapshot.lock() {
-            snap.pending_configure = None;
+#[derive(Default)]
+struct ActorCfg {
+    cookie_jar: Option<PathBuf>,
+    quality: AudioQuality,
+    pending: Option<(Option<PathBuf>, AudioQuality)>,
+    prefetched_video_id: Option<String>,
+    preload_cache: PreloadCache,
+}
+
+impl ActorCfg {
+    fn apply_pending<R: MpvRuntime>(&mut self, runtime: &mut R, snap: &Arc<Mutex<PlayerSnapshot>>) {
+        if let Some((jar, qual)) = self.pending.take() {
+            self.cookie_jar = jar;
+            self.quality = qual;
+            self.prefetched_video_id = None;
+            self.preload_cache.clear();
+            if let Ok(mut s) = snap.lock() {
+                s.pending_configure = None;
+            }
+            runtime.shutdown();
         }
-        runtime.shutdown();
     }
 }
 
@@ -205,10 +211,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
     ctx: Option<egui::Context>,
     runtime: &mut R,
 ) {
-    let mut cookie_jar: Option<PathBuf> = None;
-    let mut quality = AudioQuality::default();
-    let mut pending: Option<(Option<PathBuf>, AudioQuality)> = None;
-    let mut prefetched_video_id: Option<String> = None;
+    let mut cfg = ActorCfg::default();
     let mut current_source: Option<MediaSource> = None;
     let mut video_mode = false;
 
@@ -219,8 +222,8 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 cookie_jar: nj,
                 quality: nq,
             } => {
-                if nj == cookie_jar && nq == quality {
-                    if pending.take().is_some() {
+                if nj == cfg.cookie_jar && nq == cfg.quality {
+                    if cfg.pending.take().is_some() {
                         if let Ok(mut snap) = snapshot.lock() {
                             snap.pending_configure = None;
                         }
@@ -228,19 +231,12 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                     }
                     continue;
                 }
-                pending = Some((nj, nq));
+                cfg.pending = Some((nj, nq));
                 let active = snapshot
                     .lock()
                     .is_ok_and(|s| should_defer_configure(&s.state));
                 if !active || !runtime.is_alive() {
-                    apply_pending(
-                        &mut pending,
-                        &mut cookie_jar,
-                        &mut quality,
-                        runtime,
-                        &mut prefetched_video_id,
-                        &snapshot,
-                    );
+                    cfg.apply_pending(runtime, &snapshot);
                 } else if let Ok(mut snap) = snapshot.lock() {
                     snap.pending_configure = Some(nq);
                     drop(snap);
@@ -248,21 +244,14 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 }
             }
             ActorCmd::ApplyPendingConfigure => {
-                if pending.is_none() {
+                if cfg.pending.is_none() {
                     continue;
                 }
                 let resume = capture_resume_state(&snapshot);
-                apply_pending(
-                    &mut pending,
-                    &mut cookie_jar,
-                    &mut quality,
-                    runtime,
-                    &mut prefetched_video_id,
-                    &snapshot,
-                );
+                cfg.apply_pending(runtime, &snapshot);
                 let spawn_ctx = SpawnCtx {
-                    cookie_jar: cookie_jar.as_deref(),
-                    quality,
+                    cookie_jar: cfg.cookie_jar.as_deref(),
+                    quality: cfg.quality,
                     video_mode,
                     current_source: current_source.as_ref(),
                 };
@@ -270,14 +259,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 request_repaint(ctx.as_ref());
             }
             ActorCmd::Play { source } => {
-                apply_pending(
-                    &mut pending,
-                    &mut cookie_jar,
-                    &mut quality,
-                    runtime,
-                    &mut prefetched_video_id,
-                    &snapshot,
-                );
+                cfg.apply_pending(runtime, &snapshot);
                 let want_video = match &source {
                     MediaSource::Video { .. } => true,
                     MediaSource::Radio { .. } | MediaSource::LocalFile { .. } => false,
@@ -292,17 +274,23 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 }
                 if !runtime.is_alive() {
                     runtime.shutdown();
-                    prefetched_video_id = None;
+                    cfg.prefetched_video_id = None;
                     let vol = snapshot.lock().expect("lock").volume;
                     if let Err(kind) =
-                        runtime.spawn(vol, cookie_jar.as_deref(), quality, video_mode)
+                        runtime.spawn(vol, cfg.cookie_jar.as_deref(), cfg.quality, video_mode)
                     {
                         set_spawn_error(&snapshot, ctx.as_ref(), kind);
                         continue;
                     }
                 }
-                prefetched_video_id = None;
-                let target = load_target(&source);
+                cfg.prefetched_video_id = None;
+                let target = match &source {
+                    MediaSource::YouTube { video_id } if !video_mode => cfg
+                        .preload_cache
+                        .get(video_id)
+                        .unwrap_or_else(|| load_target(&source)),
+                    _ => load_target(&source),
+                };
                 current_source = Some(source);
                 let ok = runtime.send(&json!({ "command": ["set_property", "start", "none"] }))
                     && runtime.send(&json!({ "command": ["set_property", "pause", false] }))
@@ -333,13 +321,10 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 }
             }
             ActorCmd::PrefetchNext { video_id } => {
-                if runtime.is_alive()
-                    && prefetched_video_id.as_deref() != Some(video_id.as_str())
-                    && runtime.send(&json!({ "command": ["set_property", "start", "none"] }))
-                    && runtime
-                        .send(&json!({ "command": ["loadfile", watch_url(&video_id), "append"] }))
-                {
-                    prefetched_video_id = Some(video_id);
+                if !video_mode && cfg.prefetched_video_id.as_deref() != Some(video_id.as_str()) {
+                    cfg.prefetched_video_id = Some(video_id.clone());
+                    cfg.preload_cache
+                        .prefetch(video_id, cfg.cookie_jar.clone(), cfg.quality);
                 }
             }
             ActorCmd::Ipc(val) => {
@@ -359,14 +344,14 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 }
                 let resume = capture_resume_state(&snapshot);
                 video_mode = enable;
-                prefetched_video_id = None;
+                cfg.prefetched_video_id = None;
                 runtime.shutdown();
                 if let Ok(mut snap) = snapshot.lock() {
                     snap.video_mode = enable;
                 }
                 let spawn_ctx = SpawnCtx {
-                    cookie_jar: cookie_jar.as_deref(),
-                    quality,
+                    cookie_jar: cfg.cookie_jar.as_deref(),
+                    quality: cfg.quality,
                     video_mode,
                     current_source: current_source.as_ref(),
                 };
@@ -374,22 +359,15 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 request_repaint(ctx.as_ref());
             }
             ActorCmd::Stop => {
-                prefetched_video_id = None;
+                cfg.prefetched_video_id = None;
                 let _ = runtime.send(&json!({ "command": ["stop"] }));
-                apply_pending(
-                    &mut pending,
-                    &mut cookie_jar,
-                    &mut quality,
-                    runtime,
-                    &mut prefetched_video_id,
-                    &snapshot,
-                );
+                cfg.apply_pending(runtime, &snapshot);
             }
         }
     }
 
     runtime.shutdown();
-    if let Some(jar) = cookie_jar.as_deref() {
+    if let Some(jar) = cfg.cookie_jar.as_deref() {
         remove_mpv_cookie_jar_at(jar);
     }
 }

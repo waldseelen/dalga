@@ -11,6 +11,9 @@ use crate::playback_ops::PlayAction;
 use crate::state::{AsyncState, WorkerCmd};
 use crate::sync_queue::SyncQueue;
 use crate::views::async_banner;
+use crate::views::smart_route_bulk::{
+    BulkTargetBucket, show_bulk_route_card, stage_bulk_transfers,
+};
 use crate::views::smart_route_drawer::{PendingTransfer, show_right_drawer, stage_transfer};
 use crate::views::smart_route_state::{SmartRouteFilter, SmartRouteViewMode, SmartRouteViewState};
 use crate::views::smart_route_table::show_left_table;
@@ -68,12 +71,14 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
     ui.separator();
 
     let mut pending_transfer: Option<PendingTransfer> = None;
+    let mut pending_bulk: Option<(Vec<BulkTargetBucket>, ytm_ops::RouteActionKind)> = None;
 
     egui::SidePanel::right("smart_route_inspector_panel")
         .resizable(true)
         .default_width(340.0)
         .min_width(260.0)
         .show_inside(ui, |ui| {
+            show_bulk_route_card(ui, ctx.state, source_editable, lang, &mut pending_bulk);
             show_right_drawer(
                 ui,
                 ctx.state,
@@ -95,6 +100,18 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
         );
     });
 
+    if let Some((buckets, action)) = pending_bulk {
+        stage_bulk_transfers(
+            ctx.state.plan_state.data(),
+            ctx.playlist_cache,
+            buckets,
+            action,
+            ctx.sync_queue,
+            ctx.toast,
+            lang,
+        );
+        ctx.state.checked_source_indices.clear();
+    }
     if let Some(req) = pending_transfer {
         stage_transfer(
             ctx.state.plan_state.data(),

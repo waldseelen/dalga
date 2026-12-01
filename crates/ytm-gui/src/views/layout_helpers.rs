@@ -5,31 +5,30 @@ use eframe::egui::{self, Color32, CornerRadius, Margin, Rect, Stroke, Vec2};
 
 use crate::theme::Palette;
 
-/// Center content horizontally inside a bounded `max_width` column on wide viewports,
-/// while expanding cleanly to full width on narrow viewports.
+/// Center content horizontally inside a bounded `max_width` column on wide viewports
+/// while preserving full available vertical height for nested `ScrollArea`s.
 pub fn centered_container<R>(
     ui: &mut egui::Ui,
     max_width: f32,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    let avail = ui.available_width();
-    let target_w = avail.min(max_width).max(240.0);
-    let side_pad = ((avail - target_w) * 0.5).max(0.0);
-    let mut inner_out = None;
-    ui.horizontal(|ui| {
-        if side_pad > 0.5 {
-            ui.add_space(side_pad);
-        }
-        ui.allocate_ui_with_layout(
-            Vec2::new(target_w, ui.available_height()),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.set_width(target_w);
-                inner_out = Some(add_contents(ui));
-            },
-        );
-    });
-    inner_out.expect("centered_container closure always runs")
+    let avail_rect = ui.available_rect_before_wrap();
+    let target_w = avail_rect.width().min(max_width).max(240.0);
+    let left = avail_rect.left() + ((avail_rect.width() - target_w) * 0.5).max(0.0);
+    let inner_rect = Rect::from_min_size(
+        egui::pos2(left, avail_rect.top()),
+        Vec2::new(target_w, avail_rect.height().max(120.0)),
+    );
+    ui.allocate_new_ui(
+        egui::UiBuilder::new()
+            .max_rect(inner_rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+        |ui| {
+            ui.set_width(target_w);
+            add_contents(ui)
+        },
+    )
+    .inner
 }
 
 /// Render a `flat-dense` raised surface card with 1px seam border, 8px radius, and neutral title.

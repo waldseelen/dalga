@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use crate::contracts::{StatusMessage, StatusPriority};
+use crate::contracts::{StatusCategory, StatusMessage, StatusPriority};
 
 pub const HISTORY_CAP: usize = 50;
 pub const ACTION_RESULT_TTL_MS: u64 = 5_000;
@@ -31,14 +31,56 @@ impl StatusBus {
         id
     }
 
+    /// Classify a message into its functional domain so recovered states auto-clear stale errors.
+    #[must_use]
+    pub fn infer_category(text: &str) -> StatusCategory {
+        let lower = text.to_ascii_lowercase();
+        if lower.contains("mpv")
+            || lower.contains("stream")
+            || lower.contains("playback")
+            || lower.contains("audio")
+            || lower.contains("yt-dlp")
+        {
+            StatusCategory::Playback
+        } else if lower.contains("cookie")
+            || lower.contains("auth")
+            || lower.contains("session")
+            || lower.contains("sign in")
+            || lower.contains("login")
+        {
+            StatusCategory::Auth
+        } else if lower.contains("dependency")
+            || lower.contains("ffmpeg")
+            || lower.contains("deno")
+            || lower.contains("install")
+        {
+            StatusCategory::Dependencies
+        } else if lower.contains("radio") || lower.contains("station") {
+            StatusCategory::Radio
+        } else if lower.contains("sync") || lower.contains("staged") || lower.contains("playlist") {
+            StatusCategory::Sync
+        } else if lower.contains("network")
+            || lower.contains("timeout")
+            || lower.contains("connect")
+            || lower.contains("http")
+        {
+            StatusCategory::Network
+        } else {
+            StatusCategory::General
+        }
+    }
+
     pub fn push_info(&mut self, ok: bool, text: impl Into<String>, now_ms: u64) -> u64 {
+        let text = text.into();
+        let category = Self::infer_category(&text);
         self.next_id = self.next_id.saturating_add(1);
         let id = self.next_id;
         let msg = if ok {
             StatusMessage {
                 id,
                 priority: StatusPriority::ActionResult,
-                text: text.into(),
+                category,
+                text,
                 is_error: false,
                 sticky: false,
                 ttl_ms: Some(ACTION_RESULT_TTL_MS),
@@ -50,7 +92,8 @@ impl StatusBus {
             StatusMessage {
                 id,
                 priority: StatusPriority::ErrorWarning,
-                text: text.into(),
+                category,
+                text,
                 is_error: true,
                 sticky: true,
                 ttl_ms: None,
@@ -72,6 +115,7 @@ impl StatusBus {
         let msg = StatusMessage {
             id: self.next_id,
             priority: StatusPriority::ActionResult,
+            category: StatusCategory::Sync,
             text: text.into(),
             is_error: false,
             sticky: false,
@@ -88,6 +132,7 @@ impl StatusBus {
         let msg = StatusMessage {
             id: self.next_id,
             priority: StatusPriority::ContextualHint,
+            category: StatusCategory::General,
             text: text.into(),
             is_error: false,
             sticky: false,
@@ -104,6 +149,7 @@ impl StatusBus {
         let msg = StatusMessage {
             id: self.next_id,
             priority: StatusPriority::Greeting,
+            category: StatusCategory::General,
             text: text.into(),
             is_error: false,
             sticky: false,
@@ -130,6 +176,12 @@ impl StatusBus {
 
     pub fn dismiss(&mut self, id: u64) {
         self.active.retain(|m| m.id != id);
+    }
+
+    /// Clear all active error/warning notifications belonging to `category` (auto-reconciliation).
+    pub fn clear_category(&mut self, category: StatusCategory) {
+        self.active
+            .retain(|m| !(m.is_error && m.category == category));
     }
 
     pub fn clear_active(&mut self) {
@@ -181,5 +233,20 @@ mod tests {
         assert_eq!(bus.history().len(), HISTORY_CAP);
         assert_eq!(bus.history().front().unwrap().text, "msg-15");
         assert_eq!(bus.history().back().unwrap().text, "msg-64");
+    }
+
+    #[test]
+    fn clear_category_removes_only_matching_errors() {
+        let mut bus = StatusBus::new();
+        bus.push_info(false, "Stream playback failed in mpv", 1000);
+        bus.push_info(false, "Auth cookies expired", 1100);
+        assert_eq!(bus.active_count(), 2);
+
+        bus.clear_category(StatusCategory::Playback);
+        assert_eq!(bus.active_count(), 1);
+        assert_eq!(bus.current(2000).unwrap().category, StatusCategory::Auth);
+
+        bus.clear_category(StatusCategory::Auth);
+        assert!(bus.current(2000).is_none());
     }
 }

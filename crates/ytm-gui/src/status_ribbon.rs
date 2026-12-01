@@ -112,7 +112,8 @@ pub fn show_status_ribbon(
     );
 
     if text_w > view_w && !reduced_motion && current.is_some() {
-        ui.ctx().request_repaint();
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
     }
 
     if resp
@@ -155,6 +156,9 @@ pub fn show_status_ribbon(
                     }
                     if ui.small_button(tr(lang, Key::RibbonDismiss)).clicked() {
                         outcome.dismiss_id = Some(msg.id);
+                    }
+                    if bus.active_count() > 1 && ui.small_button("Clear All").clicked() {
+                        bus.clear_active();
                     }
                 });
                 ui.separator();

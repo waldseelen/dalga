@@ -135,10 +135,17 @@ pub(crate) fn build_mpv_args(
         "--idle=yes".into(),
         "--really-quiet".into(),
         "--ytdl=yes".into(),
+        "--cache=yes".into(),
+        "--demuxer-max-bytes=32MiB".into(),
+        "--demuxer-readahead-secs=20".into(),
+        "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5".into(),
         format!("--volume={initial_vol:.0}"),
         format!("--log-file={}", log_path.display()),
         format!("--input-ipc-server={ipc_endpoint}"),
     ]);
+    if let Some(ytdlp) = crate::dep_check::resolve_tool_binary(crate::dep_check::DepKind::YtDlp) {
+        args.push(format!("--script-opts=ytdl_hook-ytdl_path={ytdlp}"));
+    }
     match cookie_jar {
         Some(jar) => {
             args.push("--ytdl-raw-options-append=extractor-args=youtube:player_client=web_music,tv,android".into());
@@ -220,6 +227,7 @@ fn spawn_mpv(
         "core-idle",
         "audio-codec-name",
         "audio-bitrate",
+        "media-title",
     ];
     for (idx, prop) in props.iter().enumerate() {
         let _ = write_json_line(
@@ -227,6 +235,10 @@ fn spawn_mpv(
             &json!({ "command": ["observe_property", idx + 1, prop] }),
         );
     }
+    let _ = write_json_line(
+        &mut write_stream,
+        &json!({ "command": ["request_log_messages", "warn"] }),
+    );
     spawn_ipc_reader(
         read_stream,
         Arc::clone(snapshot),

@@ -208,20 +208,23 @@ pub(crate) fn apply_ipc_event_throttled(
     let mut snap = snapshot.lock().expect("lock player snapshot");
     match kind {
         "property-change" => apply_property_change(event, &mut snap, last_time_pos_repaint, now),
-        "playback-restart" => {
-            if let PlayerState::Loading { video_id, .. } = &snap.state {
-                snap.state = PlayerState::Playing {
-                    video_id: video_id.clone(),
-                };
-                snap.last_error_kind = None;
-                snap.retry.reset();
-                snap.retry_at = None;
-                return true;
+        "log-message" => {
+            if let Some(txt) = event.get("text").and_then(Value::as_str) {
+                let prefix = event.get("prefix").and_then(Value::as_str).unwrap_or("mpv");
+                let level = event.get("level").and_then(Value::as_str).unwrap_or("warn");
+                tracing::warn!(mpv_prefix = %prefix, mpv_level = %level, msg = %txt.trim(), "mpv log");
             }
-            if let PlayerState::Retrying { video_id, .. } = &snap.state {
-                snap.state = PlayerState::Playing {
-                    video_id: video_id.clone(),
-                };
+            false
+        }
+        "file-loaded" | "playback-restart" => {
+            let next_vid = match &snap.state {
+                PlayerState::Loading { video_id, .. }
+                | PlayerState::Buffering { video_id }
+                | PlayerState::Retrying { video_id, .. } => Some(video_id.clone()),
+                _ => None,
+            };
+            if let Some(video_id) = next_vid {
+                snap.state = PlayerState::Playing { video_id };
                 snap.last_error_kind = None;
                 snap.retry.reset();
                 snap.retry_at = None;
@@ -242,8 +245,13 @@ pub(crate) fn apply_ipc_event_throttled(
                     .unwrap_or("Stream playback failed");
                 let tail = log_path.map(read_mpv_log_tail).unwrap_or_default();
                 let err_kind = classify_mpv_log_error(&tail, err_txt);
+                let retryable = matches!(
+                    err_kind,
+                    PlaybackErrorKind::Network | PlaybackErrorKind::Other(_)
+                );
+                let is_radio = matches!(snap.current_source, Some(MediaSource::Radio { .. }));
                 snap.last_error_kind = Some(err_kind);
-                if matches!(snap.current_source, Some(MediaSource::Radio { .. })) {
+                if is_radio || retryable {
                     let vid = snap.state.video_id().unwrap_or_default().to_string();
                     match snap.retry.on_error() {
                         RetryDecision::Retry { attempt, delay } => {
@@ -252,19 +260,23 @@ pub(crate) fn apply_ipc_event_throttled(
                                 attempt,
                             };
                             snap.retry_at = Some(now + delay);
+                            return true;
+                        }
+                        RetryDecision::Offline if is_radio => {
+                            snap.state = PlayerState::Offline;
+                            snap.retry_at = None;
+                            return true;
                         }
                         RetryDecision::Offline => {
-                            snap.state = PlayerState::Offline;
                             snap.retry_at = None;
                         }
                     }
-                } else {
-                    let msg = snap.last_error_kind.as_ref().map_or_else(
-                        || "Stream playback failed".to_string(),
-                        PlaybackErrorKind::user_message,
-                    );
-                    snap.state = PlayerState::Error(msg);
                 }
+                let msg = snap.last_error_kind.as_ref().map_or_else(
+                    || "Stream playback failed".to_string(),
+                    PlaybackErrorKind::user_message,
+                );
+                snap.state = PlayerState::Error(msg);
                 true
             }
             _ => false,
@@ -321,6 +333,25 @@ fn apply_property_change(
                     PlayerState::Playing { video_id: vid }
                 };
                 return true;
+            }
+        }
+        "core-idle" => {
+            if let Some(idle) = data.as_bool() {
+                match (&snap.state, idle) {
+                    (PlayerState::Playing { video_id }, true) => {
+                        snap.state = PlayerState::Buffering {
+                            video_id: video_id.clone(),
+                        };
+                        return true;
+                    }
+                    (PlayerState::Buffering { video_id }, false) => {
+                        snap.state = PlayerState::Playing {
+                            video_id: video_id.clone(),
+                        };
+                        return true;
+                    }
+                    _ => {}
+                }
             }
         }
         "audio-codec-name" => {

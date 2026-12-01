@@ -16,9 +16,9 @@ use crate::state::{
 };
 use crate::sync_queue::SyncQueue;
 use crate::views::inspect_actions::{apply_row_outcome, handle_table_keyboard};
+use crate::views::inspect_columns::{render_column_context_menu, render_columns_picker_button};
 use crate::views::inspect_helpers::{
-    show_quick_search_results, show_selection_bar, show_sort_stage_bar, sort_header,
-    sort_tracks_slice,
+    show_quick_search_results, show_selection_bar, show_sort_stage_bar, sort_tracks_slice,
 };
 use crate::views::inspect_rows::render_inspect_rows;
 use crate::views::inspect_toolbar::{
@@ -58,6 +58,7 @@ pub fn show(
     artwork: &mut ArtworkCache,
     toast: &mut Option<ToastState>,
     focus_search: bool,
+    gui_config: &mut crate::gui_config::GuiAppConfig,
     cmd_tx: &Sender<WorkerCmd>,
 ) -> Vec<PlayAction> {
     let mut play_actions = Vec::new();
@@ -167,15 +168,21 @@ pub fn show(
     }
 
     show_selection_bar(ui, &pl, editable, sync_queue, selected_positions, toast);
-    show_sort_stage_bar(
-        ui,
-        &pl,
-        editable,
-        playlist_cache,
-        sync_queue,
-        sort_state,
-        toast,
-    );
+    let mut cols_changed = false;
+    ui.horizontal(|ui| {
+        show_sort_stage_bar(
+            ui,
+            &pl,
+            editable,
+            playlist_cache,
+            sync_queue,
+            sort_state,
+            toast,
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            cols_changed |= render_columns_picker_button(ui, &mut gui_config.inspect_columns);
+        });
+    });
     ui.separator();
 
     let can_drag_reorder = editable
@@ -184,21 +191,22 @@ pub fn show(
         && needle.is_empty();
     let mut row_out = None;
     let table_h = (ui.available_height() - if can_drag_reorder { 24.0 } else { 0.0 }).max(120.0);
+    let visible_cols = gui_config.inspect_columns.visible_columns();
+    let layout_hash = gui_config.inspect_columns.layout_hash();
 
     ui.allocate_ui(egui::vec2(ui.available_width(), table_h), |ui| {
-        TableBuilder::new(ui)
-            .id_salt("inspect_tbl")
+        let mut builder = TableBuilder::new(ui)
+            .id_salt(("inspect_tbl", layout_hash))
             .striped(true)
             .resizable(true)
             .column(Column::exact(24.0))
-            .column(Column::exact(26.0))
-            .column(Column::exact(38.0))
-            .column(Column::initial(220.0).clip(true))
-            .column(Column::initial(155.0).clip(true))
-            .column(Column::initial(145.0).clip(true))
-            .column(Column::exact(58.0))
-            .column(Column::exact(48.0))
-            .column(Column::remainder().clip(true))
+            .column(Column::exact(26.0));
+        for &col in &visible_cols {
+            let (min_w, max_w) = col.width_bounds();
+            let saved_w = gui_config.inspect_columns.width_for(col);
+            builder = builder.column(Column::initial(saved_w).range(min_w..=max_w).clip(true));
+        }
+        builder
             .header(22.0, |mut header| {
                 header.col(|ui| {
                     ui.strong("");
@@ -219,13 +227,41 @@ pub fn show(
                         }
                     }
                 });
-                sort_header(&mut header, "#", InspectColumn::Position, sort_state);
-                sort_header(&mut header, "Title", InspectColumn::Title, sort_state);
-                sort_header(&mut header, "Artist", InspectColumn::Artist, sort_state);
-                sort_header(&mut header, "Album", InspectColumn::Album, sort_state);
-                sort_header(&mut header, "Duration", InspectColumn::Duration, sort_state);
-                sort_header(&mut header, "Type", InspectColumn::Type, sort_state);
-                sort_header(&mut header, "Status", InspectColumn::Status, sort_state);
+                for &col in &visible_cols {
+                    header.col(|ui| {
+                        let arrow = if sort_state.column == col.sort_column() {
+                            if sort_state.asc { " ^" } else { " v" }
+                        } else {
+                            ""
+                        };
+                        let resp = ui.add(
+                            egui::Button::new(
+                                egui::RichText::new(format!("{}{arrow}", col.label())).strong(),
+                            )
+                            .frame(false),
+                        );
+                        if resp.clicked() {
+                            let target = col.sort_column();
+                            if sort_state.column == target {
+                                sort_state.asc = !sort_state.asc;
+                            } else {
+                                sort_state.column = target;
+                                sort_state.asc = true;
+                            }
+                        }
+                        resp.context_menu(|ui| {
+                            cols_changed |= render_column_context_menu(
+                                ui,
+                                col,
+                                &mut gui_config.inspect_columns,
+                            );
+                        });
+                        let actual_w = ui.max_rect().width();
+                        if ui.input(|i| !i.pointer.primary_down()) {
+                            cols_changed |= gui_config.inspect_columns.set_width(col, actual_w);
+                        }
+                    });
+                }
             })
             .body(|body| {
                 row_out = Some(render_inspect_rows(
@@ -233,6 +269,7 @@ pub fn show(
                     lang,
                     &pl,
                     &visible,
+                    &visible_cols,
                     editable,
                     can_drag_reorder,
                     playlists,
@@ -246,6 +283,10 @@ pub fn show(
                 ));
             });
     });
+
+    if cols_changed {
+        let _ = cmd_tx.send(WorkerCmd::UpdateGuiConfig(gui_config.clone()));
+    }
 
     if let Some(mut outcome) = row_out {
         if can_drag_reorder {

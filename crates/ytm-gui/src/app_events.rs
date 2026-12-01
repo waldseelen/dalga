@@ -79,7 +79,21 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                         sum.track_count = Some(pl.tracks.len());
                     }
                     app.draft_cache.invalidate_playlist(&pl.id);
-                    app.playlist_cache.insert(pl.id.clone(), pl);
+                    let pl_id = pl.id.clone();
+                    let tracks_for_shuffle =
+                        if app.pending_shuffle_playlist_id.as_deref() == Some(pl_id.as_str()) {
+                            app.pending_shuffle_playlist_id = None;
+                            Some(pl.tracks.clone())
+                        } else {
+                            None
+                        };
+                    app.playlist_cache.insert(pl_id, pl);
+                    if let Some(tracks) = tracks_for_shuffle {
+                        crate::playback_ops::dispatch_play_actions(
+                            vec![crate::playback_ops::PlayAction::PlayPlaylistShuffled { tracks }],
+                            app,
+                        );
+                    }
                 }
                 Err(e) => {
                     if !app.playlist_cache.contains_key(&playlist_id) {

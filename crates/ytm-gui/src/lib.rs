@@ -39,6 +39,7 @@ pub mod playback_ops;
 pub mod playback_retry;
 pub mod player;
 pub mod player_ipc;
+pub mod player_preload;
 pub mod playlist_meta_modal;
 pub mod process_util;
 pub mod radio_context;
@@ -68,6 +69,7 @@ mod tray_linux;
 #[cfg(windows)]
 mod tray_windows;
 pub mod views;
+pub mod win_cookie_stage;
 pub mod win_reveal;
 pub mod window_lifecycle;
 pub mod worker;

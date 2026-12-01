@@ -31,6 +31,10 @@ pub enum PlayerState {
     Playing {
         video_id: String,
     },
+    /// Active playback paused briefly while `mpv` refills its demuxer cache (`core-idle=true`).
+    Buffering {
+        video_id: String,
+    },
     Paused {
         video_id: String,
     },
@@ -51,6 +55,7 @@ impl PlayerState {
             self,
             Self::Loading { .. }
                 | Self::Playing { .. }
+                | Self::Buffering { .. }
                 | Self::Paused { .. }
                 | Self::Retrying { .. }
         )
@@ -61,6 +66,7 @@ impl PlayerState {
         match self {
             Self::Loading { video_id, .. }
             | Self::Playing { video_id }
+            | Self::Buffering { video_id }
             | Self::Paused { video_id }
             | Self::Retrying { video_id, .. } => Some(video_id),
             Self::Stopped | Self::Offline | Self::Error(_) => None,
@@ -194,13 +200,20 @@ impl PlayerController {
     }
 
     pub fn toggle_pause(&self) {
-        let paused = matches!(
-            self.snapshot.lock().expect("lock").state,
-            PlayerState::Paused { .. }
-        );
+        let state = self.snapshot.lock().expect("lock").state.clone();
+        if matches!(state, PlayerState::Error(_) | PlayerState::Offline) {
+            self.reload();
+            return;
+        }
+        let paused = matches!(state, PlayerState::Paused { .. });
         let _ = self.cmd_tx.send(ActorCmd::Ipc(
             json!({ "command": ["set_property", "pause", !paused] }),
         ));
+    }
+
+    /// Cleanly terminate the `mpv` actor and child process (used on explicit app quit).
+    pub fn shutdown(&self) {
+        let _ = self.cmd_tx.send(ActorCmd::Shutdown);
     }
 
     pub fn seek_absolute(&self, sec: f64) {
