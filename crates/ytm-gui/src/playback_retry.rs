@@ -58,6 +58,29 @@ impl RetryState {
     }
 }
 
+/// Bounded spawn/respawn backoff for `mpv.exe` (`500ms -> 1500ms -> 3000ms`, max 3 attempts)
+/// preventing tight respawn loops if `mpv.exe` is missing or crashes immediately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SpawnBackoff {
+    attempts: u8,
+}
+
+impl SpawnBackoff {
+    pub const MAX_ATTEMPTS: u8 = 3;
+    const DELAYS_MS: [u64; 3] = [500, 1500, 3000];
+
+    pub const fn reset(&mut self) {
+        self.attempts = 0;
+    }
+
+    pub fn next_delay(&mut self) -> Option<Duration> {
+        let idx = usize::from(self.attempts);
+        let ms = *Self::DELAYS_MS.get(idx)?;
+        self.attempts = self.attempts.saturating_add(1);
+        Some(Duration::from_millis(ms))
+    }
+}
+
 #[cfg(test)]
 #[path = "playback_retry_tests.rs"]
 mod tests;

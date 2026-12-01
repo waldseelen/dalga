@@ -1,4 +1,4 @@
-use std::process::Command;
+use crate::process_util::silent_std_command;
 
 pub const REFRESH_WAIT_MS: u64 = 7_000;
 
@@ -41,8 +41,12 @@ pub fn build_open_url_command(url: &str, preferred_browser: Option<&str>) -> (St
 
 /// Launch `url` in the system default or configured browser without blocking.
 pub fn open_url_in_browser(url: &str, preferred_browser: Option<&str>) -> std::io::Result<()> {
+    #[cfg(windows)]
+    if preferred_browser.map(str::trim).is_none_or(str::is_empty) {
+        return crate::process_util::open_url_shell(url);
+    }
     let (prog, args) = build_open_url_command(url, preferred_browser);
-    Command::new(prog).args(args).spawn().map(|_| ())
+    silent_std_command(prog).args(args).spawn().map(|_| ())
 }
 
 /// Explicit state machine for guided one-click Session Refresh (S1).

@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,6 +12,7 @@ use crate::player_ipc::{
     IpcStream, classify_mpv_log_error, cleanup_ipc_endpoint, connect_with_backoff,
     default_ipc_endpoint, read_mpv_log_tail, resolve_mpv_binary, spawn_ipc_reader, write_json_line,
 };
+use crate::process_util::silent_std_command;
 
 use super::MpvRuntime;
 
@@ -19,6 +20,8 @@ struct MpvProcess {
     child: Child,
     write_stream: IpcStream,
     ipc_endpoint: String,
+    #[cfg(windows)]
+    _job: Option<crate::process_util::WinJobObject>,
 }
 
 impl MpvProcess {
@@ -121,7 +124,10 @@ pub(crate) fn build_mpv_args(
     } else {
         vec![
             "--no-video".into(),
+            "--force-window=no".into(),
+            "--no-terminal".into(),
             "--audio-display=no".into(),
+            "--keep-open=no".into(),
             format!("--ytdl-format={}", quality.ytdl_format()),
         ]
     };
@@ -171,11 +177,8 @@ fn spawn_mpv(
         cfg.quality,
         cfg.video_mode,
     );
-    let mut cmd = Command::new(&mpv_bin);
-    cmd.args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    let mut cmd = silent_std_command(&mpv_bin);
+    cmd.args(&args).stdout(Stdio::null()).stderr(Stdio::null());
     // Prepend Dalga's managed `<data_dir>/bin` to child PATH so mpv discovers managed yt-dlp/ffmpeg.
     if let Some(bin_dir) = crate::dep_check::managed_bin_dir()
         && bin_dir.is_dir()
@@ -191,6 +194,15 @@ fn spawn_mpv(
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to launch mpv ({mpv_bin}): {e}"))?;
+    tracing::info!(
+        bin = %mpv_bin,
+        pid = child.id(),
+        ipc = %cfg.ipc_endpoint,
+        video_mode = cfg.video_mode,
+        "Spawned mpv process"
+    );
+    #[cfg(windows)]
+    let job = crate::process_util::WinJobObject::attach_child(&child);
 
     let mut write_stream =
         connect_with_backoff(cfg.ipc_endpoint, Duration::from_secs(4)).map_err(|err| {
@@ -225,6 +237,8 @@ fn spawn_mpv(
         child,
         write_stream,
         ipc_endpoint: cfg.ipc_endpoint.to_string(),
+        #[cfg(windows)]
+        _job: job,
     })
 }
 

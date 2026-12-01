@@ -18,7 +18,12 @@ pub fn show_modal(ctx: &egui::Context, app: &mut YtmGuiApp) {
     let mut recheck = false;
     let mut copy_cmd: Option<String> = None;
     let mut install_req: Option<DepKind> = None;
+    let mut install_all = false;
     let busy = app.dep_installing;
+    let has_missing_installable = app
+        .dep_statuses
+        .iter()
+        .any(|d| !d.found && supports_in_app_install(d.kind));
 
     egui::Window::new("System Check — Runtime Dependencies")
         .collapsible(false)
@@ -54,6 +59,13 @@ pub fn show_modal(ctx: &egui::Context, app: &mut YtmGuiApp) {
                 if ui.button("Recheck").clicked() {
                     recheck = true;
                 }
+                if has_missing_installable
+                    && ui
+                        .add_enabled(busy.is_none(), egui::Button::new("Install All Missing"))
+                        .clicked()
+                {
+                    install_all = true;
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Continue").clicked() {
                         close_now = true;
@@ -62,7 +74,20 @@ pub fn show_modal(ctx: &egui::Context, app: &mut YtmGuiApp) {
             });
         });
 
-    if let Some(kind) = install_req {
+    if install_all {
+        let mut missing: Vec<DepKind> = app
+            .dep_statuses
+            .iter()
+            .filter(|d| !d.found && supports_in_app_install(d.kind))
+            .map(|d| d.kind)
+            .rev()
+            .collect();
+        if let Some(first) = missing.pop() {
+            app.dep_install_queue = missing;
+            app.dep_installing = Some(first);
+            let _ = app.cmd_tx.send(WorkerCmd::InstallDependency(first));
+        }
+    } else if let Some(kind) = install_req {
         app.dep_installing = Some(kind);
         let _ = app.cmd_tx.send(WorkerCmd::InstallDependency(kind));
     }

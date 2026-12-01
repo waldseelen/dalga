@@ -39,6 +39,7 @@ pub mod playback_retry;
 pub mod player;
 pub mod player_ipc;
 pub mod playlist_meta_modal;
+pub mod process_util;
 pub mod radio_context;
 pub mod radio_state;
 pub mod right_drawer;
@@ -48,6 +49,7 @@ pub mod search_controller;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod sidebar_playlists;
+pub mod single_instance;
 pub mod state;
 pub mod status_bus;
 pub mod status_ribbon;
@@ -65,6 +67,7 @@ mod tray_linux;
 #[cfg(windows)]
 mod tray_windows;
 pub mod views;
+pub mod win_reveal;
 pub mod window_lifecycle;
 pub mod worker;
 pub mod worker_auth;
@@ -76,11 +79,6 @@ pub mod worker_msgs;
 pub mod worker_plans;
 pub mod worker_radio;
 pub mod youtube_links;
-
-// Deferred-dependency links (Cargo 1.100 `unused_dependencies`): `sevenz-rust` and `zip`
-// are consumed by the in-process Windows dependency extractor in Phase 6.
-use sevenz_rust as _;
-use zip as _;
 
 use std::ffi::OsStr;
 use std::sync::Arc;
@@ -124,6 +122,15 @@ pub fn run() -> Result<()> {
         ..Default::default()
     };
 
+    if let Ok(paths) = ytm_store::AppPaths::from_project_dirs() {
+        tracing::info!(
+            config_dir = %paths.config_dir().display(),
+            data_dir = %paths.data_dir().display(),
+            bin_dir = %paths.bin_dir().display(),
+            db_path = %paths.db_file().display(),
+            "Resolved Dalga paths"
+        );
+    }
     tracing::info!("eframe::run_native starting");
     eframe::run_native(
         brand::WINDOW_TITLE,
@@ -136,6 +143,7 @@ pub fn run() -> Result<()> {
             cc.egui_ctx
                 .send_viewport_cmd(egui::ViewportCommand::Visible(true));
             cc.egui_ctx.request_repaint();
+            win_reveal::spawn_windows_visibility_watchdog(cc);
             #[cfg(feature = "screenshot-harness")]
             let app = {
                 let mut a = YtmGuiApp::new(cc);

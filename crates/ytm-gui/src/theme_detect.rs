@@ -1,9 +1,10 @@
-use std::process::Command;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use eframe::egui;
 
+#[cfg(target_os = "linux")]
+use crate::process_util::silent_std_command;
 use crate::worker_msgs::WorkerEvent;
 
 /// Parse XDG desktop portal `org.freedesktop.appearance color-scheme` output.
@@ -67,7 +68,7 @@ pub fn parse_windows_apps_use_light_theme(raw: &str) -> Option<bool> {
 pub fn detect_os_dark_mode() -> bool {
     #[cfg(target_os = "linux")]
     {
-        if let Ok(out) = Command::new("gdbus")
+        if let Ok(out) = silent_std_command("gdbus")
             .args([
                 "call",
                 "--session",
@@ -86,7 +87,7 @@ pub fn detect_os_dark_mode() -> bool {
         {
             return dark;
         }
-        if let Ok(out) = Command::new("gsettings")
+        if let Ok(out) = silent_std_command("gsettings")
             .args(["get", "org.gnome.desktop.interface", "color-scheme"])
             .output()
             && out.status.success()
@@ -98,21 +99,8 @@ pub fn detect_os_dark_mode() -> bool {
     }
     #[cfg(target_os = "windows")]
     {
-        if let Ok(out) = Command::new("reg")
-            .args([
-                "query",
-                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-                "/v",
-                "AppsUseLightTheme",
-            ])
-            .output()
-            && out.status.success()
-            && let Some(dark) =
-                parse_windows_apps_use_light_theme(&String::from_utf8_lossy(&out.stdout))
-        {
-            return dark;
-        }
-        true
+        // Direct in-process Registry read via RegGetValueW — zero `reg.exe` subprocesses.
+        detect_windows_apps_light_theme().map_or(true, |light| !light)
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
@@ -120,7 +108,31 @@ pub fn detect_os_dark_mode() -> bool {
     }
 }
 
-/// Spawn a lightweight background watcher that probes OS dark/light preference every 3 seconds
+#[cfg(target_os = "windows")]
+fn detect_windows_apps_light_theme() -> Option<bool> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+
+    let subkey = crate::process_util::to_wide_null(
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+    );
+    let value = crate::process_util::to_wide_null("AppsUseLightTheme");
+    let mut data: u32 = 0;
+    let mut size: u32 = std::mem::size_of::<u32>() as u32;
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut data).cast(),
+            &raw mut size,
+        )
+    };
+    if rc == 0 { Some(data != 0) } else { None }
+}
+
+/// Spawn a lightweight background watcher that probes OS dark/light preference every 30 seconds
 /// and notifies the UI only when it changes (never blocks `eframe::App::update`).
 pub(crate) fn spawn_theme_watcher(tx: Sender<WorkerEvent>, ctx: egui::Context) {
     tokio::spawn(async move {
@@ -131,7 +143,7 @@ pub(crate) fn spawn_theme_watcher(tx: Sender<WorkerEvent>, ctx: egui::Context) {
             return;
         }
         ctx.request_repaint();
-        let mut interval = tokio::time::interval(Duration::from_secs(3));
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
         interval.tick().await;
         loop {
             interval.tick().await;

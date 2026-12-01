@@ -137,6 +137,7 @@ impl YtmGuiApp {
             no_account: false,
             dep_statuses: Vec::new(),
             dep_installing: None,
+            dep_install_queue: Vec::new(),
             artwork: ArtworkCache::new(egui_ctx.clone()),
             meta_modal: None,
             artist_harvest_modal: None,
@@ -144,6 +145,7 @@ impl YtmGuiApp {
             mini_player: MiniPlayerState::default(),
             main_window_visible: true,
             explicit_quit: false,
+            first_frame_logged: false,
             egui_ctx,
         }
     }

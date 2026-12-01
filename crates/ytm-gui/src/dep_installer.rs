@@ -1,16 +1,26 @@
-use std::fs;
+//! Self-contained, pure-Rust portable dependency provisioning (`mpv`, `yt-dlp`, `ffmpeg`).
+//!
+//! Downloads official standalone Windows x86_64 binaries directly into Dalga's managed bin
+//! folder and extracts `.7z` / `.zip` archives in-process via `sevenz-rust` and `zip` (zero
+//! `winget`, zero `tar.exe`, zero `powershell.exe`, zero console flashes).
+
+use std::fs::{self, File};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-use crate::dep_check::DepKind;
+use crate::dep_check::{DepKind, parse_dep_version};
+use crate::process_util::silent_std_command;
 
 const INSTALL_USER_AGENT: &str = concat!(
-    "Dalga/",
+    "dalga/",
     env!("CARGO_PKG_VERSION"),
     " (+https://github.com/waldseelen/dalga)"
 );
+const FFMPEG_ESSENTIALS_ZIP_URL: &str =
+    "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
 
 /// Pure parser for `SHA2-256SUMS` files (`<hex>  <filename>`).
 #[must_use]
@@ -28,21 +38,24 @@ pub fn extract_expected_sha256(sums_text: &str, filename: &str) -> Option<String
     None
 }
 
-/// Download and install a runtime dependency from its official GitHub Release into `bin_dir` (`<data_dir>/bin`).
+/// Download, extract in-process, and verify a runtime dependency into `bin_dir`.
 pub async fn install_dependency(kind: DepKind, bin_dir: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(bin_dir)
         .map_err(|e| format!("Failed to create {}: {e}", bin_dir.display()))?;
     let client = reqwest::Client::builder()
         .user_agent(INSTALL_USER_AGENT)
-        .timeout(Duration::from_secs(180))
+        .timeout(Duration::from_secs(240))
         .build()
         .map_err(|e| format!("HTTP client error: {e}"))?;
 
-    match kind {
-        DepKind::YtDlp => install_ytdlp(&client, bin_dir).await,
-        DepKind::Mpv => install_mpv(&client, bin_dir).await,
-        DepKind::Ffmpeg => install_ffmpeg(&client, bin_dir).await,
-    }
+    tracing::info!(tool = kind.binary_name(), dest = %bin_dir.display(), "Starting dependency install");
+    let installed = match kind {
+        DepKind::YtDlp => install_ytdlp(&client, bin_dir).await?,
+        DepKind::Mpv => install_mpv(&client, bin_dir).await?,
+        DepKind::Ffmpeg => install_ffmpeg(&client, bin_dir).await?,
+    };
+    verify_installed_binary(kind, &installed)?;
+    Ok(installed)
 }
 
 async fn install_ytdlp(client: &reqwest::Client, bin_dir: &Path) -> Result<PathBuf, String> {
@@ -82,9 +95,14 @@ async fn install_ytdlp(client: &reqwest::Client, bin_dir: &Path) -> Result<PathB
             "SHA-256 mismatch for {asset} (expected {expected}, got {actual})"
         ));
     }
+    if cfg!(windows) && !bytes.starts_with(b"MZ") {
+        return Err(format!(
+            "Downloaded {asset} is not a valid Windows PE binary"
+        ));
+    }
 
     let dest = bin_dir.join(asset);
-    let tmp = bin_dir.join(format!(".{asset}.tmp"));
+    let tmp = bin_dir.join(format!("{asset}.part"));
     fs::write(&tmp, &bytes).map_err(|e| format!("Write failed: {e}"))?;
     #[cfg(unix)]
     {
@@ -92,7 +110,17 @@ async fn install_ytdlp(client: &reqwest::Client, bin_dir: &Path) -> Result<PathB
         let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755));
     }
     fs::rename(&tmp, &dest).map_err(|e| format!("Atomic rename failed: {e}"))?;
+    tracing::info!(path = %dest.display(), "Installed yt-dlp");
     Ok(dest)
+}
+
+fn is_baseline_mpv_archive(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("mpv-x86_64-")
+        && !lower.contains("-v3-")
+        && !lower.contains("dev")
+        && !lower.contains("debug")
+        && (lower.ends_with(".7z") || lower.ends_with(".zip"))
 }
 
 async fn install_mpv(client: &reqwest::Client, bin_dir: &Path) -> Result<PathBuf, String> {
@@ -102,16 +130,25 @@ async fn install_mpv(client: &reqwest::Client, bin_dir: &Path) -> Result<PathBuf
                 .to_string(),
         );
     }
-    let url = find_github_asset_url(
+    let url = match find_github_asset_url(
         client,
-        "https://api.github.com/repos/zhongfly/mpv-winbuild/releases/latest",
-        |name| {
-            let lower = name.to_ascii_lowercase();
-            lower.starts_with("mpv-x86_64-") && (lower.ends_with(".zip") || lower.ends_with(".7z"))
-        },
+        "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest",
+        is_baseline_mpv_archive,
     )
-    .await?;
-    download_and_extract_windows_archive(client, &url, bin_dir, "mpv.exe").await
+    .await
+    {
+        Ok(u) => u,
+        Err(primary_err) => {
+            tracing::warn!(err = %primary_err, "Primary mpv release lookup failed; trying fallback");
+            find_github_asset_url(
+                client,
+                "https://api.github.com/repos/zhongfly/mpv-winbuild/releases/latest",
+                is_baseline_mpv_archive,
+            )
+            .await?
+        }
+    };
+    download_and_extract_in_process(client, &url, bin_dir, &["mpv.exe"]).await
 }
 
 async fn install_ffmpeg(client: &reqwest::Client, bin_dir: &Path) -> Result<PathBuf, String> {
@@ -121,16 +158,13 @@ async fn install_ffmpeg(client: &reqwest::Client, bin_dir: &Path) -> Result<Path
                 .to_string(),
         );
     }
-    let url = find_github_asset_url(
+    download_and_extract_in_process(
         client,
-        "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest",
-        |name| {
-            let lower = name.to_ascii_lowercase();
-            lower.contains("win64-gpl") && lower.ends_with(".zip") && !lower.contains("shared")
-        },
+        FFMPEG_ESSENTIALS_ZIP_URL,
+        bin_dir,
+        &["ffmpeg.exe", "ffprobe.exe"],
     )
-    .await?;
-    download_and_extract_windows_archive(client, &url, bin_dir, "ffmpeg.exe").await
+    .await
 }
 
 async fn find_github_asset_url<F>(
@@ -169,12 +203,13 @@ where
     Err("Matching Windows release archive not found".to_string())
 }
 
-async fn download_and_extract_windows_archive(
+async fn download_and_extract_in_process(
     client: &reqwest::Client,
     url: &str,
     bin_dir: &Path,
-    expected_exe: &str,
+    expected_exes: &[&str],
 ) -> Result<PathBuf, String> {
+    tracing::info!(url, "Downloading dependency archive");
     let bytes = client
         .get(url)
         .send()
@@ -186,29 +221,76 @@ async fn download_and_extract_windows_archive(
         .await
         .map_err(|e| format!("Read failed: {e}"))?;
 
-    let tmp_dir = tempfile::tempdir().map_err(|e| format!("Temp dir error: {e}"))?;
-    let archive_name = url.rsplit('/').next().unwrap_or("archive.zip");
-    let archive_path = tmp_dir.path().join(archive_name);
-    fs::write(&archive_path, &bytes).map_err(|e| format!("Write archive failed: {e}"))?;
+    let is_7z = url.to_ascii_lowercase().ends_with(".7z");
+    let bin_dir = bin_dir.to_path_buf();
+    let targets: Vec<String> = expected_exes.iter().map(|s| (*s).to_string()).collect();
 
-    // Windows 10/11 ships bsdtar (`tar.exe`) which extracts both `.zip` and `.7z` natively.
-    let status = std::process::Command::new("tar")
-        .arg("-xf")
-        .arg(&archive_path)
-        .arg("-C")
-        .arg(tmp_dir.path())
-        .status()
-        .map_err(|e| format!("Failed to extract archive via tar: {e}"))?;
-    if !status.success() {
-        return Err(format!("tar extraction exited with status {status}"));
+    tokio::task::spawn_blocking(move || extract_archive_blocking(&bytes, is_7z, &bin_dir, &targets))
+        .await
+        .map_err(|e| format!("Extraction task failed: {e}"))?
+}
+
+fn extract_archive_blocking(
+    bytes: &[u8],
+    is_7z: bool,
+    bin_dir: &Path,
+    targets: &[String],
+) -> Result<PathBuf, String> {
+    let tmp_dir = tempfile::tempdir().map_err(|e| format!("Temp dir error: {e}"))?;
+    let extract_dir = tmp_dir.path().join("extracted");
+    fs::create_dir_all(&extract_dir).map_err(|e| format!("Create extract dir failed: {e}"))?;
+
+    if is_7z {
+        let archive_path = tmp_dir.path().join("archive.7z");
+        fs::write(&archive_path, bytes).map_err(|e| format!("Write .7z failed: {e}"))?;
+        sevenz_rust::decompress_file(&archive_path, &extract_dir)
+            .map_err(|e| format!("7z extraction failed: {e}"))?;
+    } else {
+        let cursor = io::Cursor::new(bytes);
+        let mut archive =
+            zip::ZipArchive::new(cursor).map_err(|e| format!("ZIP open failed: {e}"))?;
+        for i in 0..archive.len() {
+            let mut entry = archive
+                .by_index(i)
+                .map_err(|e| format!("ZIP entry error: {e}"))?;
+            let Some(enclosed) = entry.enclosed_name() else {
+                continue;
+            };
+            let out_path = extract_dir.join(enclosed);
+            if entry.is_dir() {
+                let _ = fs::create_dir_all(&out_path);
+            } else {
+                if let Some(parent) = out_path.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let mut out_file =
+                    File::create(&out_path).map_err(|e| format!("Create extracted file: {e}"))?;
+                io::copy(&mut entry, &mut out_file)
+                    .map_err(|e| format!("Copy extracted file: {e}"))?;
+            }
+        }
     }
 
-    let found = find_file_recursive(tmp_dir.path(), expected_exe)
-        .ok_or_else(|| format!("{expected_exe} not found inside downloaded archive"))?;
-    let dest = bin_dir.join(expected_exe);
-    fs::copy(&found, &dest).map_err(|e| format!("Failed to copy {expected_exe}: {e}"))?;
-    // Copy sibling DLLs if present (e.g. mpv runtime DLLs).
-    if let Some(parent) = found.parent()
+    let mut primary_dest: Option<PathBuf> = None;
+    for target in targets {
+        let Some(found) = find_file_recursive(&extract_dir, target) else {
+            if primary_dest.is_none() {
+                return Err(format!("{target} not found inside downloaded archive"));
+            }
+            continue;
+        };
+        let dest = bin_dir.join(target);
+        fs::copy(&found, &dest).map_err(|e| format!("Failed to copy {target}: {e}"))?;
+        if primary_dest.is_none() {
+            copy_sibling_dlls(&found, bin_dir);
+            primary_dest = Some(dest);
+        }
+    }
+    primary_dest.ok_or_else(|| "No expected executable found in archive".to_string())
+}
+
+fn copy_sibling_dlls(found_exe: &Path, bin_dir: &Path) {
+    if let Some(parent) = found_exe.parent()
         && let Ok(entries) = fs::read_dir(parent)
     {
         for entry in entries.flatten() {
@@ -222,7 +304,34 @@ async fn download_and_extract_windows_archive(
             }
         }
     }
-    Ok(dest)
+}
+
+fn verify_installed_binary(kind: DepKind, exe_path: &Path) -> Result<(), String> {
+    let flag = match kind {
+        DepKind::Ffmpeg => "-version",
+        DepKind::Mpv | DepKind::YtDlp => "--version",
+    };
+    let out = silent_std_command(exe_path)
+        .arg(flag)
+        .output()
+        .map_err(|e| format!("Failed to verify {}: {e}", exe_path.display()))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let version = parse_dep_version(kind, &stdout);
+    tracing::info!(
+        tool = kind.binary_name(),
+        path = %exe_path.display(),
+        version = ?version,
+        ok = out.status.success(),
+        "Verified installed dependency"
+    );
+    if !out.status.success() {
+        return Err(format!(
+            "{} verification exited with {}",
+            kind.binary_name(),
+            out.status
+        ));
+    }
+    Ok(())
 }
 
 fn find_file_recursive(dir: &Path, target_name: &str) -> Option<PathBuf> {
@@ -263,5 +372,14 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  yt-dlp
             Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
         );
         assert_eq!(extract_expected_sha256(manifest, "missing.exe"), None);
+    }
+
+    #[test]
+    fn mpv_archive_selector_picks_baseline_x86_64_only() {
+        assert!(is_baseline_mpv_archive("mpv-x86_64-20260101-git-abc.7z"));
+        assert!(!is_baseline_mpv_archive(
+            "mpv-x86_64-v3-20260101-git-abc.7z"
+        ));
+        assert!(!is_baseline_mpv_archive("mpv-dev-x86_64-20260101.7z"));
     }
 }

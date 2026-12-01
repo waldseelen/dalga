@@ -41,13 +41,16 @@ pub(crate) fn show_mini_player_viewport(ctx: &egui::Context, app: &mut YtmGuiApp
     let mut builder = egui::ViewportBuilder::default()
         .with_title("Dalga Mini")
         .with_app_id("dalga-mini")
+        .with_visible(true)
         .with_decorations(false)
         .with_resizable(true)
         .with_always_on_top()
         .with_inner_size(desired_size)
         .with_min_inner_size([MINI_MIN_WIDTH, MINI_MIN_HEIGHT]);
-    if let Some(geom) = saved {
-        builder = builder.with_position([geom.x, geom.y]);
+    if let Some(geom) = saved
+        && let Some(pos) = crate::win_reveal::sanitize_window_pos(geom.x, geom.y)
+    {
+        builder = builder.with_position(pos);
     }
     if let Some(icon) = crate::brand::load_window_icon() {
         builder = builder.with_icon(std::sync::Arc::new(icon));

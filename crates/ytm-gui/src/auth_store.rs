@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -70,7 +70,7 @@ pub fn save_credentials_secure(paths: &AppPaths, creds: &AuthCredentials) -> Res
 
     #[cfg(unix)]
     if secret_service_opt_in()
-        && let Ok(mut child) = Command::new("secret-tool")
+        && let Ok(mut child) = crate::process_util::silent_std_command("secret-tool")
             .args([
                 "store",
                 "--label=Dalga InnerTube Auth",
@@ -102,9 +102,8 @@ pub fn load_credentials_secure(paths: &AppPaths) -> Result<AuthCredentials> {
 
     #[cfg(unix)]
     if secret_service_opt_in()
-        && let Ok(out) = Command::new("secret-tool")
+        && let Ok(out) = crate::process_util::silent_std_command("secret-tool")
             .args(["lookup", "service", "dalga", "account", "default"])
-            .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
         && out.status.success()

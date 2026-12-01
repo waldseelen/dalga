@@ -1,6 +1,9 @@
-use std::process::{Command, Stdio};
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
 
 use crate::brand::APP_NAME;
+#[cfg(target_os = "linux")]
+use crate::process_util::silent_std_command;
 use crate::state::GuiAppConfig;
 
 #[must_use]
@@ -22,9 +25,8 @@ pub fn notify_track_change(config: &GuiAppConfig, title: &str, artist: &str) {
     let (summary, body) = build_notify_args(title, artist);
     #[cfg(target_os = "linux")]
     {
-        let _ = Command::new("notify-send")
+        let _ = silent_std_command("notify-send")
             .args(["-a", APP_NAME, "--", summary, &body])
-            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn();

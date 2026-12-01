@@ -123,7 +123,10 @@ pub async fn import_browser_auth_inner(
         // to parse a 0-byte file as a Netscape jar before writing extracted cookies.
         let tmp_path = temp_dir.path().join("cookies.txt");
 
-        let output = tokio::process::Command::new("yt-dlp")
+        let ytdlp_bin = crate::dep_check::resolve_tool_binary(crate::dep_check::DepKind::YtDlp)
+            .unwrap_or_else(|| "yt-dlp".to_string());
+        tracing::info!(bin = %ytdlp_bin, browser = %spec, "Extracting browser cookies via yt-dlp");
+        let output = crate::process_util::silent_tokio_command(&ytdlp_bin)
             .args([
                 "--ignore-config",
                 "--no-warnings",
@@ -196,7 +199,9 @@ async fn read_system_clipboard_async() -> Result<String> {
     ];
 
     for (bin, args) in candidates {
-        let fut = tokio::process::Command::new(bin).args(*args).output();
+        let fut = crate::process_util::silent_tokio_command(bin)
+            .args(*args)
+            .output();
         if let Ok(Ok(out)) = tokio::time::timeout(std::time::Duration::from_secs(4), fut).await
             && out.status.success()
         {

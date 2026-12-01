@@ -68,6 +68,10 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
                     );
                 }
             }
+            if let Some(next) = app.dep_install_queue.pop() {
+                app.dep_installing = Some(next);
+                let _ = app.cmd_tx.send(WorkerCmd::InstallDependency(next));
+            }
         }
         _ => {}
     }

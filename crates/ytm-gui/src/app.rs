@@ -150,6 +150,7 @@ pub struct YtmGuiApp {
     pub(crate) no_account: bool,
     pub(crate) dep_statuses: Vec<crate::dep_check::DepStatus>,
     pub(crate) dep_installing: Option<crate::dep_check::DepKind>,
+    pub(crate) dep_install_queue: Vec<crate::dep_check::DepKind>,
     pub(crate) artwork: ArtworkCache,
     pub(crate) meta_modal: Option<PlaylistMetaModal>,
     pub(crate) artist_harvest_modal: Option<crate::views::artist_harvest::ArtistHarvestModal>,
@@ -157,6 +158,7 @@ pub struct YtmGuiApp {
     pub(crate) mini_player: MiniPlayerState,
     pub(crate) main_window_visible: bool,
     pub(crate) explicit_quit: bool,
+    pub(crate) first_frame_logged: bool,
     pub(crate) egui_ctx: Option<egui::Context>,
 }
 
@@ -207,6 +209,13 @@ impl YtmGuiApp {
 
 impl eframe::App for YtmGuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if !self.first_frame_logged {
+            self.first_frame_logged = true;
+            tracing::info!("First egui frame rendered");
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.request_repaint();
+        }
         self.drain_events();
         poll_track_end_advance(self);
 
