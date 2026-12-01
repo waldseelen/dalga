@@ -319,6 +319,7 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
 
+        let _ = ensure_runtime_cookie_dir();
         let stale_runtime = runtime_cookie_dir().join("ytm-browser-cookies-999999.txt");
         std::fs::write(&stale_runtime, "stale").expect("write stale runtime");
         let stale_data = paths.data_dir().join("ytm-browser-cookies-888888.txt");
