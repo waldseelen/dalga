@@ -51,20 +51,31 @@ fn use_os_secret_service(env_val: Option<&OsStr>) -> bool {
     })
 }
 
-/// Persist credentials into `0600` `auth.json`, and optionally OS Secret Service when `YTM_USE_SECRET_SERVICE=1`.
+/// Opt-in check for the OS Secret Service, honoring `DALGA_USE_SECRET_SERVICE`
+/// (legacy `YTM_USE_SECRET_SERVICE` accepted as a silent fallback).
+#[cfg(unix)]
+fn secret_service_opt_in() -> bool {
+    use_os_secret_service(
+        std::env::var_os("DALGA_USE_SECRET_SERVICE")
+            .or_else(|| std::env::var_os("YTM_USE_SECRET_SERVICE"))
+            .as_deref(),
+    )
+}
+
+/// Persist credentials into `0600` `auth.json`, and optionally OS Secret Service when `DALGA_USE_SECRET_SERVICE=1`.
 pub fn save_credentials_secure(paths: &AppPaths, creds: &AuthCredentials) -> Result<()> {
     paths.ensure_dirs()?;
     let json_bytes = serde_json::to_vec_pretty(creds)?;
     write_secret_file(&paths.auth_file(), &json_bytes)?;
 
     #[cfg(unix)]
-    if use_os_secret_service(std::env::var_os("YTM_USE_SECRET_SERVICE").as_deref())
+    if secret_service_opt_in()
         && let Ok(mut child) = Command::new("secret-tool")
             .args([
                 "store",
-                "--label=ytm-architect InnerTube Auth",
+                "--label=Dalga InnerTube Auth",
                 "service",
-                "ytm-architect",
+                "dalga",
                 "account",
                 "default",
             ])
@@ -90,9 +101,9 @@ pub fn load_credentials_secure(paths: &AppPaths) -> Result<AuthCredentials> {
     }
 
     #[cfg(unix)]
-    if use_os_secret_service(std::env::var_os("YTM_USE_SECRET_SERVICE").as_deref())
+    if secret_service_opt_in()
         && let Ok(out) = Command::new("secret-tool")
-            .args(["lookup", "service", "ytm-architect", "account", "default"])
+            .args(["lookup", "service", "dalga", "account", "default"])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
@@ -110,12 +121,12 @@ fn resolve_runtime_cookie_dir(xdg_runtime: Option<&OsStr>, fallback_temp: &Path)
     if let Some(dir) = xdg_runtime
         && !dir.is_empty()
     {
-        return PathBuf::from(dir).join("ytm-architect");
+        return PathBuf::from(dir).join("dalga");
     }
-    fallback_temp.join("ytm-architect")
+    fallback_temp.join("dalga")
 }
 
-/// Resolve runtime cookie directory (`$XDG_RUNTIME_DIR/ytm-architect` on Linux, temp dir fallback).
+/// Resolve runtime cookie directory (`$XDG_RUNTIME_DIR/dalga` on Linux, temp dir fallback).
 #[must_use]
 pub fn runtime_cookie_dir() -> PathBuf {
     resolve_runtime_cookie_dir(
@@ -148,7 +159,7 @@ pub fn write_mpv_cookie_jar(paths: &AppPaths, creds: &AuthCredentials) -> Result
 
 #[must_use]
 pub fn mpv_cookie_jar_path(_paths: &AppPaths) -> PathBuf {
-    runtime_cookie_dir().join("ytm-cookies.txt")
+    runtime_cookie_dir().join("dalga-cookies.txt")
 }
 
 pub fn remove_mpv_cookie_jar_at(path: &Path) {
@@ -179,7 +190,9 @@ fn sweep_browser_temps_in(dir: &Path) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with("ytm-browser-cookies-") && name.ends_with(".txt") {
+        if (name.starts_with("dalga-browser-cookies-") || name.starts_with("ytm-browser-cookies-"))
+            && name.ends_with(".txt")
+        {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -233,15 +246,15 @@ mod tests {
         let fallback = Path::new("/tmp/fallback");
         assert_eq!(
             resolve_runtime_cookie_dir(Some(OsStr::new("/run/user/1000")), fallback),
-            PathBuf::from("/run/user/1000/ytm-architect")
+            PathBuf::from("/run/user/1000/dalga")
         );
         assert_eq!(
             resolve_runtime_cookie_dir(Some(OsStr::new("")), fallback),
-            PathBuf::from("/tmp/fallback/ytm-architect")
+            PathBuf::from("/tmp/fallback/dalga")
         );
         assert_eq!(
             resolve_runtime_cookie_dir(None, fallback),
-            PathBuf::from("/tmp/fallback/ytm-architect")
+            PathBuf::from("/tmp/fallback/dalga")
         );
     }
 

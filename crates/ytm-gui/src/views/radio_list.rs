@@ -11,7 +11,9 @@ use crate::player::{PlayerSnapshot, PlayerState};
 use crate::radio_state::RadioState;
 use crate::state::WorkerCmd;
 
-const ROW_HEIGHT: f32 = 44.0;
+const ROW_HEIGHT: f32 = 46.0;
+const AVATAR: f32 = 34.0;
+const ACTION_W: f32 = 30.0;
 
 /// User intent emitted by the virtualized radio station list.
 #[derive(Debug, Clone)]
@@ -20,8 +22,11 @@ pub enum RadioListAction {
     Select(RadioStation),
 }
 
-/// Virtualized station list (`ScrollArea::show_rows`) with letter-avatar fallback, lazy favicon,
-/// favorite toggle, and live Offline/Retrying status badge (Tasks 27.4 & 27.5).
+/// Virtualized station list (`ScrollArea::show_rows`).
+///
+/// One play affordance per row: the artwork is the play button (hover shows ▶), the row body
+/// selects the station, and double-click plays. The favourite star lives in a fixed right column
+/// so it can never overflow the viewport.
 pub fn show_station_rows(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
@@ -34,8 +39,7 @@ pub fn show_station_rows(
     if stations.is_empty() {
         ui.add_space(16.0);
         ui.label(
-            RichText::new("No stations match the current filter.")
-                .color(ui.visuals().weak_text_color()),
+            RichText::new(tr(lang, Key::RadioNoMatches)).color(ui.visuals().weak_text_color()),
         );
         return None;
     }
@@ -59,10 +63,22 @@ pub fn show_station_rows(
                     .is_some_and(|s| s.stationuuid == st.stationuuid);
                 let is_fav = radio.is_favorite(&st.stationuuid);
 
+                // Hover is resolved before painting so the row fill and the artwork overlay agree.
+                let row_rect = egui::Rect::from_min_size(
+                    ui.cursor().min,
+                    Vec2::new(ui.available_width(), ROW_HEIGHT),
+                );
+                let hovered = ui
+                    .ctx()
+                    .pointer_hover_pos()
+                    .is_some_and(|p| row_rect.contains(p));
+
                 let fill = if is_active {
                     ui.visuals().selection.bg_fill.gamma_multiply(0.35)
                 } else if is_selected {
                     ui.visuals().faint_bg_color
+                } else if hovered {
+                    ui.visuals().widgets.hovered.bg_fill
                 } else {
                     Color32::TRANSPARENT
                 };
@@ -70,49 +86,58 @@ pub fn show_station_rows(
                 egui::Frame::NONE
                     .fill(fill)
                     .corner_radius(6.0)
-                    .inner_margin(egui::Margin::symmetric(8, 5))
+                    .inner_margin(egui::Margin::symmetric(10, 6))
                     .show(ui, |ui| {
-                        ui.set_min_height(ROW_HEIGHT - 10.0);
+                        ui.set_min_height(ROW_HEIGHT - 12.0);
                         ui.horizontal(|ui| {
-                            paint_station_avatar(ui, st, artwork);
-                            ui.add_space(6.0);
-
-                            let play_btn = ui.add(
-                                egui::Button::new(if is_active { "||" } else { ">" })
-                                    .min_size(Vec2::new(24.0, 24.0)),
-                            );
-                            if play_btn.clicked() {
-                                action = Some(RadioListAction::Play(st.clone()));
-                            }
-
-                            ui.vertical(|ui| {
-                                ui.horizontal(|ui| {
-                                    let title_text = RichText::new(&st.name).strong();
-                                    let title_resp = ui.add(
-                                        egui::Label::new(title_text)
-                                            .truncate()
-                                            .sense(egui::Sense::click()),
-                                    );
-                                    if title_resp.clicked() {
-                                        action = Some(RadioListAction::Select(st.clone()));
-                                    }
-                                    if title_resp.double_clicked() {
+                            let text_w =
+                                (ui.available_width() - ACTION_W - ui.spacing().item_spacing.x)
+                                    .max(80.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(text_w, ROW_HEIGHT - 12.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    if station_avatar(ui, st, artwork, is_active).clicked() {
                                         action = Some(RadioListAction::Play(st.clone()));
                                     }
-                                    if is_active {
-                                        paint_active_stream_badge(ui, lang, &player_snap.state);
-                                    }
-                                });
-                                let meta = format_station_meta(st);
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(meta)
-                                            .small()
-                                            .color(ui.visuals().weak_text_color()),
-                                    )
-                                    .truncate(),
-                                );
-                            });
+                                    ui.add_space(8.0);
+                                    ui.vertical(|ui| {
+                                        // Two text lines must fit inside the fixed row height or
+                                        // `show_rows` virtualization would overlap rows.
+                                        ui.spacing_mut().item_spacing.y = 0.0;
+                                        ui.set_max_width((text_w - AVATAR - 8.0).max(40.0));
+                                        ui.horizontal(|ui| {
+                                            let title_resp = ui.add(
+                                                egui::Label::new(RichText::new(&st.name).strong())
+                                                    .truncate()
+                                                    .sense(egui::Sense::click()),
+                                            );
+                                            if title_resp.clicked() {
+                                                action = Some(RadioListAction::Select(st.clone()));
+                                            }
+                                            if title_resp.double_clicked() {
+                                                action = Some(RadioListAction::Play(st.clone()));
+                                            }
+                                            if is_active {
+                                                paint_active_stream_badge(
+                                                    ui,
+                                                    lang,
+                                                    &player_snap.state,
+                                                );
+                                            }
+                                        });
+                                        let meta = format_station_meta(st);
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(meta)
+                                                    .small()
+                                                    .color(ui.visuals().weak_text_color()),
+                                            )
+                                            .truncate(),
+                                        );
+                                    });
+                                },
+                            );
 
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -123,7 +148,7 @@ pub fn show_station_rows(
                                         ui.visuals().weak_text_color()
                                     };
                                     let star_resp = ui
-                                        .allocate_response(Vec2::splat(22.0), egui::Sense::click());
+                                        .allocate_response(Vec2::splat(26.0), egui::Sense::click());
                                     ui.scope_builder(
                                         egui::UiBuilder::new().max_rect(star_resp.rect),
                                         |ui| {
@@ -140,6 +165,17 @@ pub fn show_station_rows(
                             );
                         });
                     });
+
+                if is_active {
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(
+                            row_rect.min + egui::vec2(1.0, 9.0),
+                            egui::vec2(2.0, ROW_HEIGHT - 18.0),
+                        ),
+                        1.0,
+                        ui.visuals().selection.stroke.color,
+                    );
+                }
             }
         });
 
@@ -178,38 +214,55 @@ fn paint_active_stream_badge(ui: &mut egui::Ui, lang: ResolvedLang, state: &Play
     }
 }
 
-fn paint_station_avatar(ui: &mut egui::Ui, st: &RadioStation, artwork: &mut ArtworkCache) {
-    let size = Vec2::splat(30.0);
+/// Artwork-as-play-button: favicon or deterministic letter avatar, with a ▶/❚❚ overlay on
+/// hover (or permanently while this station is the active stream).
+fn station_avatar(
+    ui: &mut egui::Ui,
+    st: &RadioStation,
+    artwork: &mut ArtworkCache,
+    is_active: bool,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(AVATAR), egui::Sense::click());
     let favicon = st.favicon.trim();
-    if !favicon.is_empty()
-        && validate_public_http_url(favicon).is_ok()
-        && let Some(tex) = artwork.texture_for(ui.ctx(), favicon)
-    {
-        ui.add(
-            egui::Image::from_texture(tex)
-                .fit_to_exact_size(size)
-                .corner_radius(6.0),
+    let texture = if !favicon.is_empty() && validate_public_http_url(favicon).is_ok() {
+        artwork.texture_for(ui.ctx(), favicon)
+    } else {
+        None
+    };
+
+    if let Some(tex) = texture {
+        egui::Image::from_texture(tex)
+            .fit_to_exact_size(Vec2::splat(AVATAR))
+            .corner_radius(6.0)
+            .paint_at(ui, rect);
+    } else {
+        let bg = letter_avatar_color(&st.name);
+        ui.painter().rect_filled(rect, 6.0, bg);
+        let initial = st
+            .name
+            .chars()
+            .find(|c| c.is_alphanumeric())
+            .map(|c| c.to_ascii_uppercase().to_string())
+            .unwrap_or_else(|| "R".to_string());
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            initial,
+            egui::FontId::proportional(14.0),
+            Color32::WHITE,
         );
-        return;
     }
 
-    // Deterministic letter-avatar fallback (zero emoji, zero font-dependent glyphs).
-    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let bg = letter_avatar_color(&st.name);
-    ui.painter().rect_filled(rect, 6.0, bg);
-    let initial = st
-        .name
-        .chars()
-        .find(|c| c.is_alphanumeric())
-        .map(|c| c.to_ascii_uppercase().to_string())
-        .unwrap_or_else(|| "R".to_string());
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        initial,
-        egui::FontId::proportional(13.0),
-        Color32::WHITE,
-    );
+    if is_active || resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, 6.0, Color32::from_black_alpha(150));
+        let icon = if is_active { Icon::Pause } else { Icon::Play };
+        icon.image(14.0, Color32::WHITE).paint_at(
+            ui,
+            egui::Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
+        );
+    }
+    resp
 }
 
 fn letter_avatar_color(name: &str) -> Color32 {

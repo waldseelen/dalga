@@ -13,10 +13,12 @@ use crate::mini_player::{
 use crate::playback_ops::{PlayAction, apply_player_bar_outcome};
 use crate::player::PlayerState;
 use crate::state::WorkerCmd;
-use crate::views::inspect_helpers::format_duration;
 use crate::views::mini_player_search::render_mini_expanded_search;
 use crate::views::player_bar::PlayerBarOutcome;
 use crate::window_lifecycle::set_main_window_visible;
+
+#[path = "mini_player_progress.rs"]
+mod mini_player_progress;
 
 /// Render the borderless, always-on-top Mini Player secondary viewport when open.
 pub(crate) fn show_mini_player_viewport(ctx: &egui::Context, app: &mut YtmGuiApp) {
@@ -38,7 +40,7 @@ pub(crate) fn show_mini_player_viewport(ctx: &egui::Context, app: &mut YtmGuiApp
 
     let mut builder = egui::ViewportBuilder::default()
         .with_title("Dalga Mini")
-        .with_app_id("ytm-architect-mini")
+        .with_app_id("dalga-mini")
         .with_decorations(false)
         .with_resizable(true)
         .with_always_on_top()
@@ -277,22 +279,42 @@ fn render_mini_contents(
     let has_current = current.is_some();
     ui.horizontal(|ui| {
         if let Some(track) = &current {
-            let liked = app
-                .play_queue
-                .is_liked(track.video_id().unwrap_or_default());
-            let heart_col = if liked {
-                egui::Color32::from_rgb(235, 85, 115)
+            if track.source.is_remote_account() {
+                let liked = app
+                    .play_queue
+                    .is_liked(track.video_id().unwrap_or_default());
+                let heart_col = if liked {
+                    egui::Color32::from_rgb(235, 85, 115)
+                } else {
+                    ui.visuals().weak_text_color()
+                };
+                if ui
+                    .add(egui::Button::image(Icon::Heart.image(14.0, heart_col)))
+                    .on_hover_text(tr(lang, Key::PlayerLike))
+                    .clicked()
+                {
+                    bar_out
+                        .actions
+                        .push(PlayAction::ToggleLike(Track::from(track)));
+                }
             } else {
-                ui.visuals().weak_text_color()
-            };
-            if ui
-                .add(egui::Button::image(Icon::Heart.image(14.0, heart_col)))
-                .on_hover_text(tr(lang, Key::PlayerLike))
-                .clicked()
-            {
-                bar_out
-                    .actions
-                    .push(PlayAction::ToggleLike(Track::from(track)));
+                let fav = app.favorite_ids.contains(&track.source.stable_id());
+                let heart_col = if fav {
+                    egui::Color32::from_rgb(235, 85, 115)
+                } else {
+                    ui.visuals().weak_text_color()
+                };
+                if ui
+                    .add(egui::Button::image(Icon::Heart.image(14.0, heart_col)))
+                    .on_hover_text(if fav {
+                        tr(lang, Key::PlayerUnlike)
+                    } else {
+                        tr(lang, Key::PlayerLike)
+                    })
+                    .clicked()
+                {
+                    bar_out.toggle_local_favorite = Some(track.source.clone());
+                }
             }
         }
         if ui
@@ -334,31 +356,14 @@ fn render_mini_contents(
     });
 
     // Seekable progress row + resize grip
-    ui.horizontal(|ui| {
-        let max_dur = snap.duration_sec.max(1.0) as f32;
-        let mut pos = (snap.position_sec as f32).clamp(0.0, max_dur);
-        ui.monospace(format_duration(snap.position_sec.max(0.0) as u64));
-        let slider = ui.add_enabled(
-            has_current && snap.duration_sec > 0.0,
-            egui::Slider::new(&mut pos, 0.0..=max_dur)
-                .show_value(false)
-                .trailing_fill(true),
-        );
-        if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
-            bar_out.seek_to = Some(f64::from(pos));
-        }
-        ui.monospace(format_duration(snap.duration_sec.max(0.0) as u64));
-        if native_chrome {
-            let grip = ui
-                .add(egui::Label::new(egui::RichText::new("..").small()).sense(egui::Sense::drag()))
-                .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
-            if grip.drag_started() {
-                mini_ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(
-                    egui::ResizeDirection::SouthEast,
-                ));
-            }
-        }
-    });
+    mini_player_progress::render_mini_progress(
+        ui,
+        &snap,
+        has_current,
+        &mut bar_out,
+        native_chrome,
+        mini_ctx,
+    );
 
     // Expanded search reusing app.search_controller
     if app.mini_player.mode == MiniPlayerMode::Expanded {

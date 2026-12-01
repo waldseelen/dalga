@@ -19,6 +19,14 @@ fn mk_track(vid: &str, sid: &str, pos: usize) -> Track {
 }
 
 #[test]
+fn format_elapsed_hms_is_fixed_width_hh_mm_ss() {
+    assert_eq!(format_elapsed_hms(0.0), "00:00:00");
+    assert_eq!(format_elapsed_hms(59.9), "00:00:59");
+    assert_eq!(format_elapsed_hms(3661.0), "01:01:01");
+    assert_eq!(format_elapsed_hms(-5.0), "00:00:00");
+}
+
+#[test]
 fn compute_drop_reorder_moves_to_middle_and_end() {
     let pl = Playlist {
         id: "PL1".into(),

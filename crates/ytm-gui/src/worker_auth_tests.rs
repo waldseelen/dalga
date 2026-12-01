@@ -30,7 +30,7 @@ impl Drop for TestDir {
 }
 
 #[tokio::test]
-async fn handle_bootstrap_emits_session_err_and_hydrates_records_without_auto_refresh() {
+async fn handle_bootstrap_emits_auth_missing_and_hydrates_records_without_auto_refresh() {
     let temp = TestDir::new("worker_auth");
     let paths = AppPaths::from_root(&temp.0);
     paths.ensure_dirs().expect("ensure dirs");
@@ -78,6 +78,7 @@ async fn handle_bootstrap_emits_session_err_and_hydrates_records_without_auto_re
         mutation_lock: Arc::new(tokio::sync::Mutex::new(())),
         active_jobs: std::collections::HashMap::new(),
         next_job_id: 0,
+        folder_watcher_stop: None,
     };
     let (tx, rx) = mpsc::channel();
     handle_bootstrap(&mut state, &tx).await;
@@ -89,10 +90,54 @@ async fn handle_bootstrap_emits_session_err_and_hydrates_records_without_auto_re
         WorkerEvent::PlaylistCacheHydrated(pls) if pls.len() == 1 && pls[0].id == "PL_BOOT"
     )));
     assert!(
-        events
+        events.iter().any(|e| matches!(e, WorkerEvent::AuthMissing)),
+        "handle_bootstrap must report missing credentials without an error banner"
+    );
+    assert!(
+        !events
             .iter()
             .any(|e| matches!(e, WorkerEvent::SessionLoaded(Err(_)))),
-        "handle_bootstrap must always emit SessionLoaded(Err) when unverified"
+        "missing credentials are not a session error"
+    );
+}
+
+#[tokio::test]
+async fn radio_mode_bootstrap_skips_youtube_network_entirely() {
+    let temp = TestDir::new("worker_auth_mode");
+    let paths = AppPaths::from_root(&temp.0);
+    paths.ensure_dirs().expect("ensure dirs");
+    let store = Arc::new(SqliteStore::open_in_memory(None).expect("open memory store"));
+    let cfg = GuiAppConfig {
+        app_mode: Some(crate::state::AppMode::Radio),
+        ..Default::default()
+    };
+    let mut state = BackendState {
+        paths,
+        config: cfg,
+        store,
+        client: None,
+        mutation_lock: Arc::new(tokio::sync::Mutex::new(())),
+        active_jobs: std::collections::HashMap::new(),
+        next_job_id: 0,
+        folder_watcher_stop: None,
+    };
+    let (tx, rx) = mpsc::channel();
+    handle_bootstrap(&mut state, &tx).await;
+    drop(tx);
+
+    let events: Vec<WorkerEvent> = rx.into_iter().collect();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, WorkerEvent::YtStartupSkipped)),
+        "radio mode must announce the skipped YouTube startup"
+    );
+    assert!(
+        !events.iter().any(|e| matches!(
+            e,
+            WorkerEvent::SessionLoaded(_) | WorkerEvent::LibraryLoaded(_)
+        )),
+        "radio mode must not verify sessions or load the YT library"
     );
 }
 

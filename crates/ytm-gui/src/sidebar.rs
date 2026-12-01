@@ -2,21 +2,22 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
-use ytm_core::{Playlist, PlaylistPrivacy, PlaylistSummary};
+use ytm_core::{Playlist, PlaylistSummary};
 
 use crate::draft_cache::DraftCache;
+use crate::gui_config::GuiAppConfig;
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::interaction::{auto_scroll_on_drag, search_box_with_clear};
+use crate::interaction::search_box_with_clear;
 use crate::navigation::ToastState;
-use crate::overlays::handle_cross_playlist_drop;
 use crate::playlist_meta_modal::PlaylistMetaModal;
 use crate::state::{
-    AsyncState, ConfirmedMutation, DragDropMode, DragTrackPayload, DropPrompt, GuiTab,
-    PendingMutation, SetOpsForm, SidebarSearchMode, SplitPaneState, WorkerCmd,
+    AsyncState, DragDropMode, DropPrompt, GuiTab, PendingMutation, SetOpsForm, SidebarSearchMode,
+    SplitPaneState, WorkerCmd,
 };
-use crate::sync_queue::{StagedOp, SyncQueue};
-use crate::views::repertoire_tree::collect_repertoire_matches;
+use crate::sync_queue::SyncQueue;
+use crate::tab_bar::{Workspace, workspace_of};
 
+/// Left rail: grouped workspace navigation + (YouTube workspaces only) playlist tools.
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
@@ -41,9 +42,34 @@ pub fn show(
     toast: &mut Option<ToastState>,
     focus_filter: bool,
     focused_idx: &mut Option<usize>,
+    nav_collapsed: &mut bool,
+    cfg: &GuiAppConfig,
     cmd_tx: &Sender<WorkerCmd>,
 ) {
-    crate::studio_menu::show_primary_sidebar_nav(ui, lang, active_tab, sync_queue.len());
+    crate::studio_menu::show_primary_sidebar_nav(
+        ui,
+        lang,
+        active_tab,
+        sync_queue.len(),
+        nav_collapsed,
+        cfg,
+        cmd_tx,
+    );
+
+    // Radio, local files, settings and auth have no YouTube playlists to show.
+    if !matches!(
+        workspace_of(*active_tab),
+        Workspace::HomeExplore
+            | Workspace::LibraryPlaylist
+            | Workspace::StudioTools
+            | Workspace::SafetyHistory
+    ) {
+        return;
+    }
+    if *nav_collapsed {
+        return;
+    }
+
     ui.separator();
     ui.horizontal(|ui| {
         ui.selectable_value(
@@ -119,10 +145,10 @@ pub fn show(
             .clicked();
         let title = new_playlist_title.trim().to_string();
         if !title.is_empty() && (enter_create || btn_clicked) {
-            let eid = sync_queue.push(StagedOp::CreatePlaylist {
+            let eid = sync_queue.push(crate::sync_queue::StagedOp::CreatePlaylist {
                 title: title.clone(),
                 description: "Created by Dalga".to_string(),
-                privacy: PlaylistPrivacy::Private,
+                privacy: ytm_core::PlaylistPrivacy::Private,
                 tracks: Vec::new(),
             });
             *toast = Some(ToastState::staged(
@@ -149,248 +175,32 @@ pub fn show(
         }
         return;
     }
-    let Some(playlists) = library.data() else {
-        return;
-    };
-
-    let dirty_ids = sync_queue.affected_playlist_ids();
-    let needle = sidebar_filter.trim().to_ascii_lowercase();
-    let track_hit_counts: HashMap<String, usize> =
-        if *search_mode == SidebarSearchMode::AllTracks && !needle.is_empty() {
-            collect_repertoire_matches(&needle, playlists, playlist_cache, sync_queue)
-                .into_iter()
-                .map(|m| (m.playlist.id, m.tracks.len()))
-                .collect()
-        } else {
-            HashMap::new()
-        };
-    let filtered: Vec<&PlaylistSummary> = playlists
-        .iter()
-        .filter(|pl| {
-            if needle.is_empty() {
-                true
-            } else if *search_mode == SidebarSearchMode::AllTracks {
-                track_hit_counts.contains_key(&pl.id)
-                    || pl.title.to_ascii_lowercase().contains(&needle)
-            } else {
-                pl.title.to_ascii_lowercase().contains(&needle)
-            }
-        })
-        .collect();
 
     let sidebar_active = ui.rect_contains_pointer(ui.max_rect())
         || *active_tab != GuiTab::Inspector
         || selected_playlist_id.is_none();
-    let mut kb_moved = false;
-    if sidebar_active && !ui.ctx().wants_keyboard_input() && !filtered.is_empty() {
-        let (up, down, enter) = ui.input(|i| {
-            (
-                i.key_pressed(egui::Key::ArrowUp),
-                i.key_pressed(egui::Key::ArrowDown),
-                i.key_pressed(egui::Key::Enter),
-            )
-        });
-        if down {
-            *focused_idx = Some(focused_idx.map_or(0, |idx| (idx + 1).min(filtered.len() - 1)));
-            kb_moved = true;
-        } else if up {
-            *focused_idx = Some(focused_idx.map_or(0, |idx| idx.saturating_sub(1)));
-            kb_moved = true;
-        }
-        if enter
-            && let Some(idx) = *focused_idx
-            && let Some(pl) = filtered.get(idx)
-        {
-            select_playlist(
-                pl.id.clone(),
-                selected_playlist_id,
-                playlist_cache,
-                loading_playlists,
-                cmd_tx,
-            );
-        }
-    }
-
-    let pointer_pos = ui.input(|i| i.pointer.hover_pos()).unwrap_or_default();
-    egui::ScrollArea::vertical()
-        .id_salt("sidebar_playlists_scroll")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-        for (vis_idx, pl) in filtered.iter().enumerate() {
-            let selected = selected_playlist_id.as_deref() == Some(pl.id.as_str());
-            let kb_focused = *focused_idx == Some(vis_idx);
-            let draft_count = draft_cache
-                .track_count(&pl.id, sync_queue, playlist_cache)
-                .or(pl.track_count);
-            let count = draft_count.map_or_else(|| "?".to_string(), |c| c.to_string());
-            let dirty_mark = if dirty_ids.contains(&pl.id) { "*" } else { "" };
-            let loading_mark = if loading_playlists.contains(&pl.id) {
-                " ..."
-            } else {
-                ""
-            };
-            let hit_mark = track_hit_counts
-                .get(&pl.id)
-                .map_or_else(String::new, |h| format!(" [{h} hits]"));
-            let label = format!("{dirty_mark}{} ({count}){hit_mark}{loading_mark}", pl.title);
-
-            let resp = ui.add(
-                egui::Button::new(label)
-                    .selected(selected || kb_focused)
-                    .frame(selected || kb_focused)
-                    .truncate(),
-            );
-            // Scroll only on the frame keyboard arrows moved selection; calling scroll_to_me
-            // every frame fights mouse scrolling by snapping the clicked item back into view.
-            if kb_focused && kb_moved {
-                resp.scroll_to_me(Some(egui::Align::Center));
-            }
-            if resp.dnd_hover_payload::<DragTrackPayload>().is_some() {
-                ui.painter().rect_stroke(
-                    resp.rect.expand(1.0),
-                    2.0,
-                    egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(90, 175, 240)),
-                    egui::StrokeKind::Inside,
-                );
-            }
-            if let Some(payload) = resp.dnd_release_payload::<DragTrackPayload>()
-                && payload.source_playlist_id != pl.id
-            {
-                let src_title = playlists
-                    .iter()
-                    .find(|p| p.id == payload.source_playlist_id)
-                    .map_or_else(|| payload.source_playlist_id.clone(), |p| p.title.clone());
-                let prompt = DropPrompt {
-                    pos: pointer_pos,
-                    source_playlist_id: payload.source_playlist_id.clone(),
-                    source_playlist_title: src_title,
-                    target_playlist_id: pl.id.clone(),
-                    target_playlist_title: pl.title.clone(),
-                    tracks: payload.tracks.clone(),
-                };
-                handle_cross_playlist_drop(
-                    ui.ctx(),
-                    prompt,
-                    drag_mode,
-                    drop_prompt,
-                    playlist_cache,
-                    library,
-                    sync_queue,
-                    toast,
-                );
-            }
-
-            if resp.clicked() {
-                *focused_idx = Some(vis_idx);
-                select_playlist(
-                    pl.id.clone(),
-                    selected_playlist_id,
-                    playlist_cache,
-                    loading_playlists,
-                    cmd_tx,
-                );
-            }
-            if resp.double_clicked() {
-                *active_tab = GuiTab::Inspector;
-            }
-
-            resp.context_menu(|ui| {
-                if ui.button("Open in Main Pane").clicked() {
-                    *active_tab = GuiTab::Inspector;
-                    select_playlist(
-                        pl.id.clone(),
-                        selected_playlist_id,
-                        playlist_cache,
-                        loading_playlists,
-                        cmd_tx,
-                    );
-                    ui.close_menu();
-                }
-                if ui.button("Open in Split Pane B (Diff)").clicked() {
-                    split_state.enabled = true;
-                    select_playlist(pl.id.clone(), &mut split_state.playlist_b_id, playlist_cache, loading_playlists, cmd_tx);
-                    *active_tab = GuiTab::Inspector;
-                    ui.close_menu();
-                }
-                if ui.button("Set as Diff A").clicked() {
-                    set_form.playlist_a = pl.id.clone();
-                    ui.close_menu();
-                }
-                if ui.button("Set as Diff B").clicked() {
-                    set_form.playlist_b = pl.id.clone();
-                    ui.close_menu();
-                }
-                if ui.button("Force Refresh from YTM").clicked() {
-                    playlist_cache.remove(&pl.id);
-                    draft_cache.invalidate_playlist(&pl.id);
-                    if loading_playlists.insert(pl.id.clone()) {
-                        let _ = cmd_tx.send(WorkerCmd::LoadPlaylist(pl.id.clone()));
-                    }
-                    ui.close_menu();
-                }
-                let editable_pl = pl.owned && !pl.id.eq_ignore_ascii_case("LM");
-                if editable_pl {
-                    ui.separator();
-                    let hydrated = draft_cache.get_or_compute(&pl.id, sync_queue, playlist_cache);
-                    let edit_btn = ui
-                        .add_enabled(
-                            hydrated.is_some(),
-                            egui::Button::new("Edit Details / Privacy..."),
-                        )
-                        .on_disabled_hover_text(
-                            "Load playlist first so description and privacy are hydrated.",
-                        );
-                    if edit_btn.clicked()
-                        && let Some(ref cached) = hydrated
-                    {
-                        *meta_modal = Some(PlaylistMetaModal::new(
-                            cached.id.clone(),
-                            cached.title.clone(),
-                            cached.description.clone().unwrap_or_default(),
-                            cached.privacy,
-                        ));
-                        ui.close_menu();
-                    }
-                    if hydrated.is_none() && ui.button("Load Details to Edit...").clicked() {
-                        if loading_playlists.insert(pl.id.clone()) {
-                            let _ = cmd_tx.send(WorkerCmd::LoadPlaylist(pl.id.clone()));
-                        }
-                        *toast = Some(ToastState::info(
-                            true,
-                            format!("Loading '{}' metadata before editing...", pl.title),
-                        ));
-                        ui.close_menu();
-                    }
-                    if ui.button("Delete Playlist...").clicked() {
-                        *pending_modal = Some(PendingMutation {
-                            title: format!("Delete Playlist '{}'", pl.title),
-                            summary: format!(
-                                "Permanently delete '{}' ({}) on YouTube Music? A local pre-delete SQLite snapshot will be saved first.",
-                                pl.title, pl.id
-                            ),
-                            action: ConfirmedMutation::DeletePlaylist {
-                                playlist_id: pl.id.clone(),
-                                playlist_title: pl.title.clone(),
-                            },
-                        });
-                        ui.close_menu();
-                    }
-                }
-            });
-        }
-        auto_scroll_on_drag(ui, ui.clip_rect());
-    });
-}
-
-fn select_playlist(
-    id: String,
-    selected_playlist_id: &mut Option<String>,
-    playlist_cache: &HashMap<String, Playlist>,
-    loading_playlists: &mut HashSet<String>,
-    cmd_tx: &Sender<WorkerCmd>,
-) {
-    *selected_playlist_id = Some(id.clone());
-    if !playlist_cache.contains_key(&id) && loading_playlists.insert(id.clone()) {
-        let _ = cmd_tx.send(WorkerCmd::LoadPlaylist(id));
-    }
+    crate::sidebar_playlists::show_rows(
+        ui,
+        &mut crate::sidebar_playlists::RowsCtx {
+            library,
+            sidebar_filter: sidebar_filter.as_str(),
+            search_mode: *search_mode,
+            drag_mode,
+            selected_playlist_id,
+            loading_playlists,
+            playlist_cache,
+            draft_cache,
+            sync_queue,
+            split_state,
+            set_form,
+            active_tab,
+            drop_prompt,
+            meta_modal,
+            pending_modal,
+            toast,
+            focused_idx,
+            sidebar_active,
+            cmd_tx,
+        },
+    );
 }

@@ -3,6 +3,9 @@ use std::sync::mpsc;
 use ytm_core::{MusicVideoType, TrackAvailability};
 
 use super::*;
+use crate::play_queue::PlayQueue;
+use crate::state::MutationPolicy;
+use crate::sync_queue::SyncQueue;
 
 fn mk_track(vid: &str) -> Track {
     Track {
@@ -46,6 +49,21 @@ fn strict_lock_stages_set_like_status_without_emitting_worker_cmd() {
             ..
         } if video_id == "V1"
     ));
+}
+
+#[test]
+fn empty_video_id_never_stages_or_dispatches_for_both_policies() {
+    for policy in [MutationPolicy::StrictLock, MutationPolicy::QuickLike] {
+        let (tx, rx) = mpsc::channel();
+        let mut pq = PlayQueue::default();
+        let mut sq = SyncQueue::default();
+        let mut toast = None;
+
+        handle_toggle_like(mk_track(""), policy, &mut pq, &mut sq, &mut toast, &tx);
+        assert!(rx.try_recv().is_err(), "no WorkerCmd for empty video_id");
+        assert_eq!(sq.len(), 0, "sync_queue untouched for empty video_id");
+        assert!(toast.is_none(), "no toast for empty video_id");
+    }
 }
 
 #[test]

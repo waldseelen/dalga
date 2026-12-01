@@ -3,9 +3,9 @@
 
 
 
-# MASTER ORCHESTRATOR BLUEPRINT: YTM-ARCHITECT (RUST)
+# MASTER ORCHESTRATOR BLUEPRINT: DALGA (RUST)
 
-> **Purpose:** This document is the single source of truth for an **Orchestrator Agent** supervising multiple specialized **Worker Agents** to design, verify, and build **`ytm-architect`**—a local-first, cross-platform (**Windows & Linux**), high-performance YouTube Music library & playlist engineering suite written in pure Rust.
+> **Purpose:** This document is the single source of truth for an **Orchestrator Agent** supervising multiple specialized **Worker Agents** to design, verify, and build **`dalga`**—a local-first, cross-platform (**Windows & Linux**), high-performance YouTube Music library & playlist engineering suite written in pure Rust.
 
 ---
 
@@ -34,7 +34,7 @@ You are the **Principal Systems Orchestrator**. You coordinate small, focused **
    - **Never** hardcode brittle index chains such as `json["contents"]["twoColumnBrowseResultsRenderer"][0]...`.
    - Implement recursive tree-search helpers (`find_all_by_key`, `find_first_by_key`, `extract_runs_text`) over `serde_json::Value`, backed by unit tests using sanitized real-world JSON fixtures in `tests/fixtures/`.
 6. **Cross-Platform First-Class Support (Windows & Linux):**
-   - Use `directories::ProjectDirs` (`"io"`, `"ytm-architect"`, `"ytm-architect"`) for all config, cache, and snapshot paths. **Never** hardcode `~/.config`, `~/.local/share`, or OS-specific path separators.
+   - Use `directories::ProjectDirs` (`"io"`, `"dalga"`, `"dalga"`) for all config, cache, and snapshot paths. **Never** hardcode `~/.config`, `~/.local/share`, or OS-specific path separators.
    - Use `reqwest` with `rustls-tls` (`default-features = false`) so builds on both Windows (MSVC/GNU) and Linux require zero system OpenSSL dependencies.
    - Handle file permissions cleanly per OS (`#[cfg(unix)]` `0600` on `auth.json`; `#[cfg(windows)]` user-scoped warning/ACL check).
 
@@ -44,7 +44,7 @@ You are the **Principal Systems Orchestrator**. You coordinate small, focused **
 
 YouTube Music lacks bulk library curation, smart duplicate detection across media versions (`Official Audio` vs. `Official Music Video` vs. `User Upload`), multi-key in-place sorting, set algebra (`diff`, `intersect`, `merge`), dead-track cleanup, and reliable genre partitioning. Meanwhile, the official YouTube Data API v3 enforces a tight 10,000-unit daily quota and blocks access to YouTube Music's `Liked Music` (`LM`) collection.
 
-**`ytm-architect`** brings Spotify-ecosystem-grade playlist engineering to YouTube Music via direct `youtubei/v1` (InnerTube) integration, local SQLite caching, multi-source metadata enrichment, and a low-latency Rust CLI + Ratatui TUI.
+**`dalga`** brings Spotify-ecosystem-grade playlist engineering to YouTube Music via direct `youtubei/v1` (InnerTube) integration, local SQLite caching, multi-source metadata enrichment, and a low-latency Rust CLI + Ratatui TUI.
 
 ### Priority Tiers
 - **Tier 1 (Core — Must Ship Complete in Waves 0–4):**
@@ -79,7 +79,7 @@ Before writing InnerTube payloads or matching heuristics, the **Reference Audit 
 5. **`Darren-McConnell/YTMusicDuplicates`** — `https://github.com/Darren-McConnell/YTMusicDuplicates`
    - *Inspect for:* Focused duplicate detection edge cases and `setVideoId` removal behavior on playlists with repeated identical `video_id`s.
 6. **`CaullenOmdahl/youtube-music-mcp-server`** — `https://github.com/CaullenOmdahl/youtube-music-mcp-server`
-   - *Inspect for:* Clean capability boundaries if `ytm-architect` later exposes an MCP/daemon layer (Tier 2 reference only).
+   - *Inspect for:* Clean capability boundaries if `dalga` later exposes an MCP/daemon layer (Tier 2 reference only).
 
 > **Legal & Hygiene Rule:** Study patterns, protocol shapes, and edge cases; write clean, original Rust code licensed under `MIT OR Apache-2.0`. Never copy third-party code verbatim across incompatible licenses, and add `.refs/` to `.gitignore` immediately.
 
@@ -88,7 +88,7 @@ Before writing InnerTube payloads or matching heuristics, the **Reference Audit 
 ## 4. WORKSPACE ARCHITECTURE & CRATE OWNERSHIP
 
 ```text
-ytm-architect/
+dalga/
 ├── .gitignore                  # Includes target/, .refs/, *.sqlite, auth.json
 ├── Cargo.toml                  # Workspace manifest & shared dependency versions
 ├── LICENSE-MIT / LICENSE-APACHE
@@ -279,7 +279,7 @@ The **Orchestrator** executes this plan strictly wave by wave, delegating to Wor
 
 1. Create a fresh workspace directory and place this file at its root as `ORCHESTRATOR.md` (or `CLAUDE.md`):
    ```bash
-   mkdir ytm-architect && cd ytm-architect && git init
+   mkdir dalga && cd dalga && git init
    ```
 2. Give your Orchestrator Agent this kickoff prompt:
    > `Read ORCHESTRATOR.md completely. Execute Wave 0A (Reference Audit into .refs/, gitignored) using a research worker, summarize the verified InnerTube findings, and then execute Wave 0B (Workspace & Contract Lock). Pass Gate 0B before fanning out Wave 1 workers.`

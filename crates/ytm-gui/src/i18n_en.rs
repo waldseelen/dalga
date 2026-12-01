@@ -101,6 +101,11 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::SidebarSync => "Sync",
         Key::SidebarAuth => "Auth",
         Key::SidebarSettings => "Settings",
+        Key::NavLibrary => "Library",
+        Key::NavStudio => "Studio",
+        Key::NavSystem => "System",
+        Key::NavCollapse => "Collapse sidebar",
+        Key::NavExpand => "Expand sidebar",
         Key::PlayerNotPlaying => "Not playing",
         Key::PlayerPlayHint => "Double-click any track or press Play",
         Key::PlayerPlay => "Play",
@@ -122,6 +127,8 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::PlayerLike => "Like Track",
         Key::PlayerUnlike => "Remove Like",
         Key::PlayerOpenCover => "Open album artwork",
+        Key::PlayerLoading => "Loading...",
+        Key::PlayerStageAddTitle => "Stage add to playlist:",
         Key::DrawerClose => "Close drawer",
         Key::RibbonHistoryTitle => "Status History (Last 50)",
         Key::RibbonEmpty => "Ready",
@@ -178,5 +185,52 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::RadioNowPlaying => "Now Playing",
         Key::RadioImportBtn => "Import M3U8/XSPF",
         Key::RadioExportBtn => "Export M3U8",
+        Key::RadioTagsHeader => "Tags",
+        Key::RadioCountriesHeader => "Countries",
+        Key::RadioAllCountries => "All countries",
+        Key::RadioFindCountry => "Find country...",
+        Key::RadioGlobalSearchHint => "Type a station name to search Radio Browser globally.",
+        Key::RadioNoMatches => "No stations match the current filter.",
+        Key::LocalLibrary => "Local Library",
+        Key::LocalSongs => "Songs",
+        Key::LocalAlbums => "Albums",
+        Key::LocalArtists => "Artists",
+        Key::LocalPlaylists => "Playlists",
+        Key::LocalFavorites => "Favorites",
+        Key::LocalAddFolderHint => "Add watched folder path...",
+        Key::LocalAddFolderBtn => "+ Add Folder",
+        Key::LocalScanNow => "Scan Now",
+        Key::LocalWatchedLabel => "Watched:",
+        Key::LocalFilterHint => "Filter local songs by title, artist, or album...",
+        Key::LocalNoTracks => {
+            "No local tracks indexed yet. Add a watched folder or drop audio files here."
+        }
+        Key::LocalNoFavorites => "No favorite local tracks yet. Click the heart on any song.",
+        Key::LocalNewPlaylistHint => "New local playlist name...",
+        Key::LocalSavePlaylistBtn => "Save Filtered Songs as Playlist",
+        Key::LocalExportM3u8 => "Export M3U8",
+        Key::LocalTracksSuffix => "tracks",
+        Key::ModePickerTitle => "How do you want to use Dalga?",
+        Key::ModePickerBody => {
+            "Pick a starting mode. You can change it later in Settings; nothing is uploaded."
+        }
+        Key::ModePickerClose => "Keep current mode",
+        Key::ModeComingNext => "Soon",
+        Key::ModeRadio => "Radio",
+        Key::ModeRadioDesc => "Live stations by country and tag. No account needed.",
+        Key::ModeLocal => "Local music",
+        Key::ModeLocalDesc => "Your own files: albums, artists, playlists, favorites.",
+        Key::ModeYt => "YouTube Music",
+        Key::ModeYtDesc => "Your library, mixes and playlists from your Google account.",
+        Key::ModeWatch => "Watch & download",
+        Key::ModeWatchDesc => "Video queue and offline downloads.",
+        Key::SettingsAppMode => "App mode",
+        Key::SettingsAppModeChange => "Change mode",
+        Key::NoAccountTitle => "No YouTube account connected",
+        Key::NoAccountBody => {
+            "Radio and local files work without an account. Connect one to use YouTube Music."
+        }
+        Key::NoAccountConnect => "Connect account",
+        Key::NoAccountUseRadio => "Use Radio",
     }
 }

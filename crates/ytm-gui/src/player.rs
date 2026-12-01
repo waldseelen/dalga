@@ -91,6 +91,8 @@ pub struct PlayerSnapshot {
     pub current_source: Option<MediaSource>,
     /// Whether the single mpv instance is currently rendering a separate borderless video window (K3).
     pub video_mode: bool,
+    /// Whether the loaded source is a live stream (radio): no seek slider, no duration (H-D3).
+    pub is_live: bool,
 }
 
 impl Default for PlayerSnapshot {
@@ -111,6 +113,7 @@ impl Default for PlayerSnapshot {
             retry_at: None,
             current_source: None,
             video_mode: false,
+            is_live: false,
         }
     }
 }
@@ -158,6 +161,10 @@ impl PlayerController {
                 title: item.title.clone(),
             };
             snap.duration_sec = dur;
+            snap.is_live = matches!(item.source, MediaSource::Radio { .. });
+            if snap.is_live {
+                snap.duration_sec = 0.0;
+            }
             snap.last_error_kind = None;
             snap.retry.reset();
             snap.retry_at = None;
@@ -199,6 +206,9 @@ impl PlayerController {
     pub fn seek_absolute(&self, sec: f64) {
         let clamped = sec.max(0.0);
         if let Ok(mut snap) = self.snapshot.lock() {
+            if snap.is_live {
+                return;
+            }
             snap.position_sec = clamped;
         }
         let _ = self.cmd_tx.send(ActorCmd::Ipc(
@@ -272,5 +282,27 @@ impl PlayerController {
 impl Drop for PlayerController {
     fn drop(&mut self) {
         let _ = self.cmd_tx.send(ActorCmd::Shutdown);
+    }
+}
+
+#[cfg(test)]
+mod live_seek_tests {
+    use super::*;
+
+    #[test]
+    fn seek_absolute_is_ignored_for_live_streams() {
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let snapshot = Arc::new(Mutex::new(PlayerSnapshot {
+            is_live: true,
+            position_sec: 42.0,
+            ..PlayerSnapshot::default()
+        }));
+        let ctrl = PlayerController {
+            snapshot: Arc::clone(&snapshot),
+            cmd_tx,
+        };
+        ctrl.seek_absolute(120.0);
+        assert_eq!(snapshot.lock().unwrap().position_sec, 42.0);
+        assert!(cmd_rx.try_recv().is_err(), "live stream must not emit seek");
     }
 }

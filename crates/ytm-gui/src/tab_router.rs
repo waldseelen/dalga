@@ -10,6 +10,13 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let sync_len = app.sync_queue.len();
     show_tab_bar(ui, &mut app.active_tab, sync_len);
 
+    // No credentials: YouTube-backed tabs show a connect card instead of error banners.
+    if app.no_account && app.active_tab.requires_account() {
+        let lang = app.lang();
+        views::connect_account::show(ui, lang, &mut app.active_tab);
+        return;
+    }
+
     let sel_id = app.selected_playlist_id.as_deref();
     let draft_active = sel_id.and_then(|id| {
         app.draft_cache
@@ -275,9 +282,19 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         }
         GuiTab::Settings => {
             let lang = app.lang();
-            if views::settings::show(ui, lang, &mut app.gui_config, &app.cmd_tx) {
+            let mut open_mode_picker = false;
+            if views::settings::show(
+                ui,
+                lang,
+                &mut app.gui_config,
+                &app.cmd_tx,
+                &mut open_mode_picker,
+            ) {
                 app.dep_statuses = crate::dep_check::detect_all_dependencies();
                 app.system_check_open = true;
+            }
+            if open_mode_picker {
+                app.mode_picker_open = true;
             }
             app.mutation_policy = app.gui_config.mutation_policy;
         }

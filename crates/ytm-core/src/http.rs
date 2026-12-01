@@ -29,13 +29,15 @@ pub enum RetryPolicy {
 }
 
 fn env_innertube_key() -> Option<String> {
-    if let Ok(key) = std::env::var("YTM_INNERTUBE_KEY") {
+    if let Ok(key) =
+        std::env::var("DALGA_INNERTUBE_KEY").or_else(|_| std::env::var("YTM_INNERTUBE_KEY"))
+    {
         let trimmed = key.trim();
         if !trimmed.is_empty() {
             return Some(trimmed.to_string());
         }
     }
-    if let Some(key) = option_env!("YTM_INNERTUBE_KEY") {
+    if let Some(key) = option_env!("DALGA_INNERTUBE_KEY").or(option_env!("YTM_INNERTUBE_KEY")) {
         let trimmed = key.trim();
         if !trimmed.is_empty() {
             return Some(trimmed.to_string());

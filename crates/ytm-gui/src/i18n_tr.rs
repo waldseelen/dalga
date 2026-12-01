@@ -101,6 +101,11 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::SidebarSync => "Esitleme",
         Key::SidebarAuth => "Oturum",
         Key::SidebarSettings => "Ayarlar",
+        Key::NavLibrary => "Kutuphane",
+        Key::NavStudio => "Studio",
+        Key::NavSystem => "Sistem",
+        Key::NavCollapse => "Kenar cubugunu daralt",
+        Key::NavExpand => "Kenar cubugunu genislet",
         Key::PlayerNotPlaying => "Calinan parca yok",
         Key::PlayerPlayHint => "Calmak icin bir parcaya cift tiklayin veya Oynat'a basin",
         Key::PlayerPlay => "Oynat",
@@ -122,6 +127,8 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::PlayerLike => "Begen",
         Key::PlayerUnlike => "Begeniyi Kaldir",
         Key::PlayerOpenCover => "Album kapagini buyut",
+        Key::PlayerLoading => "Yukleniyor...",
+        Key::PlayerStageAddTitle => "Listeye eklemeyi hazirla:",
         Key::DrawerClose => "Paneli kapat",
         Key::RibbonHistoryTitle => "Durum Gecmisi (Son 50)",
         Key::RibbonEmpty => "Hazir",
@@ -180,5 +187,52 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::RadioNowPlaying => "Simdi Caliyor",
         Key::RadioImportBtn => "M3U8/XSPF Ice Aktar",
         Key::RadioExportBtn => "M3U8 Disa Aktar",
+        Key::RadioTagsHeader => "Etiketler",
+        Key::RadioCountriesHeader => "Ulkeler",
+        Key::RadioAllCountries => "Tum ulkeler",
+        Key::RadioFindCountry => "Ulke ara...",
+        Key::RadioGlobalSearchHint => "Radio Browser'da global aramak icin istasyon adi yaz.",
+        Key::RadioNoMatches => "Mevcut filtreyle eslesen istasyon yok.",
+        Key::LocalLibrary => "Yerel Kutuphane",
+        Key::LocalSongs => "Sarkilar",
+        Key::LocalAlbums => "Albumler",
+        Key::LocalArtists => "Sanatcilar",
+        Key::LocalPlaylists => "Calma Listeleri",
+        Key::LocalFavorites => "Favoriler",
+        Key::LocalAddFolderHint => "Izlenecek klasor yolunu ekle...",
+        Key::LocalAddFolderBtn => "+ Klasor Ekle",
+        Key::LocalScanNow => "Simdi Tara",
+        Key::LocalWatchedLabel => "Izlenenler:",
+        Key::LocalFilterHint => "Yerel sarkilari baslik, sanatci veya albume gore filtrele...",
+        Key::LocalNoTracks => {
+            "Henuz yerel parca indekslenmedi. Izlenen klasor ekle veya ses dosyasi birak."
+        }
+        Key::LocalNoFavorites => "Henuz favori yerel parca yok. Herhangi bir sarkida kalbe tikla.",
+        Key::LocalNewPlaylistHint => "Yeni yerel liste adi...",
+        Key::LocalSavePlaylistBtn => "Filtrelenenleri Liste Yap",
+        Key::LocalExportM3u8 => "M3U8 Disa Aktar",
+        Key::LocalTracksSuffix => "parca",
+        Key::ModePickerTitle => "Dalga'yi nasil kullanmak istersin?",
+        Key::ModePickerBody => {
+            "Bir baslangic modu sec. Sonradan Ayarlar'dan degistirebilirsin; hicbir sey yuklenmez."
+        }
+        Key::ModePickerClose => "Mevcut modu koru",
+        Key::ModeComingNext => "Yakinda",
+        Key::ModeRadio => "Radyo",
+        Key::ModeRadioDesc => "Ulke ve etikete gore canli istasyonlar. Hesap gerekmez.",
+        Key::ModeLocal => "Yerel muzik",
+        Key::ModeLocalDesc => "Kendi dosyalarin: albumler, sanatcilar, listeler, favoriler.",
+        Key::ModeYt => "YouTube Music",
+        Key::ModeYtDesc => "Google hesabindaki kutuphane, karisimlar ve listeler.",
+        Key::ModeWatch => "Izle ve indir",
+        Key::ModeWatchDesc => "Video sirasi ve cevrimdisi indirmeler.",
+        Key::SettingsAppMode => "Uygulama modu",
+        Key::SettingsAppModeChange => "Modu degistir",
+        Key::NoAccountTitle => "YouTube hesabi bagli degil",
+        Key::NoAccountBody => {
+            "Radyo ve yerel dosyalar hesapsiz calisir. YouTube Music icin hesap bagla."
+        }
+        Key::NoAccountConnect => "Hesap bagla",
+        Key::NoAccountUseRadio => "Radyoyu kullan",
     }
 }

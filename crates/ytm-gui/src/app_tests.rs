@@ -281,3 +281,66 @@ fn home_browse_cache_hydrates_first_and_survives_offline_failure() {
     let page = app.browse_state.data().expect("cached home kept");
     assert_eq!(page.sections[0].title, "Listen again");
 }
+
+#[test]
+fn auth_missing_event_yields_no_account_state_without_ribbon_errors() {
+    let (cmd_tx, _cmd_rx) = mpsc::channel();
+    let (evt_tx, evt_rx) = mpsc::channel();
+    let mut app = YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".to_string(), None);
+
+    evt_tx.send(WorkerEvent::AuthMissing).unwrap();
+    app.drain_events();
+
+    assert!(app.no_account);
+    assert!(matches!(app.session, AsyncState::Idle));
+    assert!(matches!(app.library, AsyncState::Idle));
+    assert!(
+        app.status_bus.history().is_empty(),
+        "missing credentials must not push ribbon messages"
+    );
+}
+
+#[test]
+fn yt_startup_skipped_keeps_radio_mode_idle_and_error_free() {
+    let (cmd_tx, _cmd_rx) = mpsc::channel();
+    let (evt_tx, evt_rx) = mpsc::channel();
+    let mut app = YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".to_string(), None);
+
+    evt_tx.send(WorkerEvent::YtStartupSkipped).unwrap();
+    app.drain_events();
+
+    assert!(!app.no_account);
+    assert!(matches!(app.session, AsyncState::Idle));
+    assert!(app.status_bus.history().is_empty());
+}
+
+#[test]
+fn successful_session_clears_no_account_and_only_youtube_tabs_require_one() {
+    let (cmd_tx, _cmd_rx) = mpsc::channel();
+    let (evt_tx, evt_rx) = mpsc::channel();
+    let mut app = YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".to_string(), None);
+
+    evt_tx.send(WorkerEvent::AuthMissing).unwrap();
+    app.drain_events();
+    assert!(app.no_account);
+
+    evt_tx
+        .send(WorkerEvent::SessionLoaded(Ok(SessionStatus {
+            authenticated: true,
+            account_name: Some("Tester".to_string()),
+            channel_handle: None,
+            auth_user: "0".to_string(),
+            brand_page_id: None,
+        })))
+        .unwrap();
+    app.drain_events();
+    assert!(!app.no_account);
+
+    assert!(GuiTab::Browse.requires_account());
+    assert!(GuiTab::Snapshots.requires_account());
+    assert!(!GuiTab::Radio.requires_account());
+    assert!(!GuiTab::LocalLibrary.requires_account());
+    assert!(!GuiTab::QueueLyrics.requires_account());
+    assert!(!GuiTab::Auth.requires_account());
+    assert!(!GuiTab::Settings.requires_account());
+}

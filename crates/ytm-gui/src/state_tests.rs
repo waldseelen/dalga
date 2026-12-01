@@ -18,6 +18,8 @@ fn gui_app_config_defaults_missing_governance_fields() {
     assert_eq!(cfg.close_action, WindowCloseAction::HideToTray);
     assert!(!cfg.mini_player_opacity_on_idle);
     assert!(cfg.mini_player_layouts.is_empty());
+    assert!(cfg.app_mode.is_none());
+    assert!(!cfg.nav_collapsed);
 }
 
 #[test]
@@ -43,4 +45,33 @@ fn draft_revision_bump_and_session_state_default() {
     assert_eq!(rev.bump(), DraftRevision(1));
     assert_eq!(rev.bump(), DraftRevision(2));
     assert_eq!(SessionState::default(), SessionState::Unauthenticated);
+}
+
+#[test]
+fn config_without_app_mode_loads_as_none() {
+    // A config file written before the mode picker existed has no `app_mode` key.
+    let mut json = serde_json::to_value(GuiAppConfig::default()).expect("default config json");
+    json.as_object_mut()
+        .expect("config object")
+        .remove("app_mode");
+    let cfg: GuiAppConfig = serde_json::from_value(json).expect("legacy config without app_mode");
+    assert!(cfg.app_mode.is_none());
+    assert!(!cfg.nav_collapsed);
+}
+
+#[test]
+fn app_mode_round_trips_and_maps_to_tabs() {
+    let cfg = GuiAppConfig {
+        app_mode: Some(AppMode::LocalMusic),
+        ..GuiAppConfig::default()
+    };
+    let json = serde_json::to_string(&cfg).expect("serialize config");
+    let back: GuiAppConfig = serde_json::from_str(&json).expect("deserialize config");
+    assert_eq!(back.app_mode, Some(AppMode::LocalMusic));
+    assert_eq!(AppMode::Radio.tab(), GuiTab::Radio);
+    assert_eq!(AppMode::LocalMusic.tab(), GuiTab::LocalLibrary);
+    assert_eq!(AppMode::YouTubeMusic.tab(), GuiTab::Browse);
+    assert!(!AppMode::Radio.yt_enabled());
+    assert!(!AppMode::LocalMusic.yt_enabled());
+    assert!(AppMode::YouTubeMusic.yt_enabled());
 }

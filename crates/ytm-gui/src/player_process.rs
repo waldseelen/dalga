@@ -50,7 +50,7 @@ impl RealMpvRuntime {
     pub(super) fn new(snapshot: Arc<Mutex<PlayerSnapshot>>, ctx: Option<egui::Context>) -> Self {
         Self {
             ipc_endpoint: default_ipc_endpoint(std::process::id()),
-            log_path: std::env::temp_dir().join("ytm-architect-mpv.log"),
+            log_path: std::env::temp_dir().join("dalga-mpv.log"),
             proc: None,
             snapshot,
             ctx,

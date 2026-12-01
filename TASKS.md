@@ -154,6 +154,8 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 
 > Release name for the whole hotfix is **v0.5.5** (Cargo workspace version, README, CHANGELOG, RELEASE_NOTES, ARCHITECTURE/CLAUDE headers, packaging metadata, `.desktop`/installer strings). Lyrics v2 stays Phase 6.
 
+> **Worker guide:** exact files, code skeletons, tests, and verify commands for every task in Phases 5.5 and 5.6 live in [`HANDOFF_v0.5.5.md`](HANDOFF_v0.5.5.md). Read it before implementing; it is the how, this file is the what.
+
 ### 5.5.0 Decisions (owner-confirmed + agent-chosen)
 
 | ID | Decision | Origin |
@@ -184,22 +186,22 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 - [ ] verify: unit tests for wrap, filter change, offline no-auto-skip
 
 ### Task 5.5.4 — Radio & Local layout (H4)
-- [ ] Radio: flag-only country grid in a narrow rail, tag chips, virtualized dense station list, bottom detail strip; remove `TR` text and `(count)` labels
-- [ ] Local: Albums / Artists / Songs two-pane layout with fixed row height
-- [ ] Split `views/radio.rs` (343) and `views/player_bar.rs` (362) before adding code
+- [x] Radio: flag-only country grid in a narrow rail, tag chips, virtualized dense station list, bottom detail strip; remove `TR` text and `(count)` labels
+- [x] Local: Albums / Artists / Songs two-pane layout with fixed row height
+- [x] Split `views/radio.rs` (343) and `views/player_bar.rs` (362) before adding code
 - [ ] verify: 700 rows `< 4 ms/frame`; screenshots at 900×600 and 1280×720 show no horizontal overflow; all strings TR/EN
 
 ### Task 5.5.5 — First-run mode picker & no-account state (H5)
-- [ ] Mode picker card on first run + Settings entry; persisted `app_mode`
-- [ ] Unauthenticated YT Music: empty-state card, startup worker lanes for YT skipped (disabled-feature zero side effects)
+- [x] Mode picker card on first run + Settings entry; persisted `app_mode`
+- [x] Unauthenticated YT Music: empty-state card, startup worker lanes for YT skipped (disabled-feature zero side effects)
 - [ ] verify: profile without `auth.json` boots with 0 requests and 0 ribbon errors; picker choice survives restart
 
 ### Task 5.5.6 — Grouped left rail (H6)
-- [ ] Grouped, collapsible navigation (`GuiTab` grouping, `Workspace` mapping, icon rail); Studio tools nested under YouTube Music
+- [x] Grouped, collapsible navigation (`GuiTab` grouping, `Workspace` mapping, icon rail); Studio tools nested under YouTube Music
 - [ ] verify: keyboard navigation, i18n TR/EN, active-tab highlight, layout at both viewport sizes
 
 ### Task 5.5.7 — Release v0.5.5
-- [ ] Version bump `0.5.5` across Cargo workspace, README, CHANGELOG, RELEASE_NOTES, ARCHITECTURE/CLAUDE headers, packaging metadata, release workflow changelog section (complete notes per CLAUDE.md §1.9)
+- [x] Version bump `0.5.5` across Cargo workspace, README, CHANGELOG, RELEASE_NOTES, ARCHITECTURE/CLAUDE headers, packaging metadata, release workflow changelog section (complete notes per CLAUDE.md §1.9)
 - [ ] G1 gates; manual matrix: radio (MP3/HLS/ICY/offline, next/prev), local (favorite, scan), no-account first run, YT Music account run
 - [ ] Tag and CI only after explicit per-action user approval (CLAUDE.md §1.8)
 - [ ] verify: all G1 commands exit 0; `gh release view v0.5.5 --json assets`

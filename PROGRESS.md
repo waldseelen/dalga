@@ -4,6 +4,61 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-01 — Phase 1 (P0): Full Rebrand (`ytm`/`ytm-architect` -> `dalga`) & Windows PE Metadata
+
+- **Scope:** bin/artifact/path/pipe/env/string rebrand only; crate dirs stay `crates/ytm-*` (owner-approved). Workspace version `0.5.5 -> 0.6.0`.
+- **Bins & metadata:** `crates/ytm-gui` `[[bin]] name = "dalga"`; `crates/ytm-cli` `[[bin]] name = "dalga-cli"`; new `crates/ytm-gui/build.rs` embeds `assets/brand/dalga.ico` + PE VersionInfo via `winresource` (Windows only).
+- **Deps added:** `sevenz-rust`, `zip` (workspace + ytm-gui, linked `use … as _;` pending Phase 6), `windows-sys 0.59` (Windows target, 7 features), build-dep `winresource`.
+- **Paths:** `paths.rs` now `ProjectDirs::from("", "", "dalga")` (single-level `%APPDATA%\dalga` / `%LOCALAPPDATA%\dalga`, Linux unchanged); DB `ytm.sqlite -> dalga.sqlite`; new `AppPaths::migrate_legacy_db()` copies legacy `dalga\dalga` / `ytm-architect` DB once (wired in `worker.rs` + CLI `main.rs`).
+- **Pipes/env/strings:** `\\.\pipe\ytm-architect-mpv-* -> dalga-mpv-*`, mpv log `dalga-mpv.log`; `YTM_* -> DALGA_*` env (legacy fallback) across `http.rs`, `config.rs`, `worker_exec.rs`, `worker_auth.rs`, `auth_store.rs`; secret-tool service/runtime dir `ytm-architect -> dalga`; user-agent `dalga/0.6.0`; mini-player app_id `dalga-mini`.
+- **Workflow/docs/scripts:** `release.yml` builds `--bin dalga --bin dalga-cli`, archives `dalga-<tag>-{linux-x86_64.tar.gz,windows-x86_64.zip}` (flat Windows root), `SHA256SUMS dalga-*`; `dalga.desktop` `Exec=dalga`; `install-desktop*.sh` -> dalga/dalga-cli; README/RELEASE_NOTES/CLAUDE/config.example updated; `YTM-ARCHITECT-ORCHESTRATOR.md -> DALGA-ORCHESTRATOR.md`.
+- **Gate (Phase 1):** `cargo fmt --all -- --check` PASS exit 0; `cargo check --workspace --all-targets` PASS exit 0; `cargo clippy --workspace --all-targets -- -D warnings` PASS exit 0 (0 warnings); `cargo test --workspace` PASS exit 0 (all crates green).
+- **Env note:** `/home` hit 100% (196M free) causing an `ld` bus error mid-link; cleared 24G `target/debug/incremental`; tests then passed. Not a code fault.
+
+---
+
+## 2026-11-29 — Phase 5.5.4 UI Rework, 5.5.5 First-Run Mode Picker / No-Account State & 5.5.6 Grouped Collapsible Rail
+
+- **Gate Verification (Full Workspace, after 5.5.5):**
+  - `cargo fmt --all -- --check`: **PASS** exit 0
+  - `cargo check --workspace --all-targets`: **PASS** exit 0, 0 warnings
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** exit 0, 0 warnings
+  - `cargo test --workspace`: **PASS** exit 0 (`269/269` tests passing, 0 failed; +7 vs. 262)
+  - `cargo run --release --bin frame_budget -- --check`: **PASS** `700-row 0.167 ms/frame`, `idle 0.003 ms/frame`, `BUDGET OK`
+  - `wc -l`: **PASS** 0 `.rs` files > 400 lines (largest: `theme.rs` 399, `worker_sync.rs` 399, `i18n_keys.rs` 395)
+- **Task 5.5.4 (visual rework after live screenshot review):**
+  - `flags.rs`: unsupported country codes now paint a text badge via the egui painter (`paint_flag_at`); the SVG `<text>` fallback never rendered in egui's SVG loader, which produced ~225 blank gray chips.
+  - `views/radio_rail.rs`: 8 pinned flag+code countries + framed search over the full country list (name · station count); narrow layout keeps a horizontal pinned strip.
+  - `views/radio_list.rs`: single play affordance (artwork = play, hover ▶ / active ❚❚), row click selects, double-click plays, favourite star in a fixed 30 px right column with 10 px inset, active row accent bar.
+  - `views/radio_filters.rs` (new, extracted from the 390-line `radio.rs`): framed search field with magnifier + clear button; M3U8/XSPF path field uses the same frame.
+  - `views/player_bar_left.rs`: LTR block with reserved 64 px action column (title truncates instead of pushing heart/plus out).
+  - `views/player_bar_right.rs`: `YT` / `FX` text buttons collapsed into a single `•••` menu; codec badge only in wide mode.
+  - `views/player_bar_transport.rs`: custom seek rail (4 px track, accent fill, 4.5/6 px knob, hover/drag preview, click-and-drag seek).
+  - `theme.rs`: `widgets.inactive.bg_fill = border_subtle` + `slider_trailing_fill` so slider rails and scrollbar handles are visible.
+  - `radio.rs`: bottom detail strip height is reserved so the virtualized list cannot push it off-screen.
+- **Task 5.5.5 (first run & no account):**
+  - `gui_config.rs` (new, split out of the 453-line `state.rs`): `app_mode: Option<AppMode>`, `nav_collapsed: bool` (serde-default, old configs load as `None`).
+  - `views/mode_picker.rs` (new): 4 cards (Radio / Local music / YouTube Music / Watch & Download disabled with "Soon"), persists via `UpdateGuiConfig`, re-opens from Settings, starts the YT session load when switching to a YouTube mode after a Radio/Local start.
+  - `worker.rs` / `worker_auth.rs`: Radio/Local modes skip credential load, cookie sweep, cache hydration and session verification entirely (`WorkerEvent::YtStartupSkipped`); a missing `auth.json` now emits `WorkerEvent::AuthMissing` instead of a session error.
+  - `app_events.rs` + `app_events_browse.rs` (new, extracted to stay under 400 lines): `AuthMissing` sets `session`/`library` to `Idle` and `no_account = true` with zero ribbon messages; a later successful `SessionLoaded` clears it.
+  - `views/connect_account.rs` (new) + `tab_router.rs`: YouTube-backed tabs render the connect card (Connect account / Use Radio) while `no_account` is set.
+  - i18n: 20 new keys (`ModePicker*`, `Mode*`, `NoAccount*`, `SettingsAppMode*`) in TR+EN.
+- **Not verified here:** manual first-run boot against a profile without `auth.json` (no headless compositor in this session); covered by `worker_auth_tests.rs` (no `SessionLoaded`/`LibraryLoaded` in Radio mode) and `app_tests.rs` (zero ribbon messages, `no_account` toggling).
+- **Task 5.5.6 (grouped, collapsible left rail):**
+  - `studio_menu.rs` rewritten: Library group (Radio / Local Files / YouTube Music) → Studio group (Studio Tools / Safety & History) → System group (Settings); chevron toggles collapsed mode and persists `nav_collapsed` via `UpdateGuiConfig`; collapsed rows are 32×30 icon buttons with hover labels.
+  - `tab_bar.rs`: `Workspace::HomeExplore.label()` is now `"YouTube Music"`.
+  - `sidebar.rs` split: playlist rows moved into `sidebar_playlists.rs` (`RowsCtx` + `show_rows`, 298 lines); `sidebar.rs` is 206 lines and returns after the nav for Radio / Local / Settings / Auth workspaces (no YT playlist tools there).
+  - `app.rs`: side panel is `exact_width(48)` when collapsed, otherwise `250` (range 220–360); the toggle flag is written back after the panel closure to keep borrows disjoint.
+- **Task 5.5.7 (release v0.5.5 prep, no tag/push/CI):**
+  - `Cargo.toml` `[workspace.package] version = "0.5.0" → "0.5.5"`; `Cargo.lock` regenerated by `cargo check` (all 6 crates report `v0.5.5`).
+  - `ARCHITECTURE.md` header roadmap line → `v0.5.5–v0.6.0`; no version strings in `README.md`, `assets/brand/dalga.desktop`, or `.github/workflows/release.yml` (the workflow extracts the `## [vX.Y.Z]` section from `CHANGELOG.md` by tag).
+  - `CHANGELOG.md`: new `## [v0.5.5]` section (Added / Improved / Fixed) covering the mode picker, no-account state, grouped collapsible rail, radio station context, local favorites + schema v6, the Radio/Local/player-bar layout rework, live-radio bar, and `ffmpeg` becoming required.
+  - `RELEASE_NOTES.md`: rewritten for v0.5.5 in user-facing wording with a `SHA256SUMS` placeholder block for CI.
+  - **Re-verified at `0.5.5`:** `fmt` exit 0, `check` exit 0, `clippy -D warnings` exit 0, `test` exit 0 (`269/269`), `frame_budget --check` `700-row 0.167 ms/frame`, `idle 0.002 ms/frame`, `BUDGET OK`.
+  - **Not done (needs explicit per-action approval, `CLAUDE.md` §1.8):** `git tag v0.5.5`, tag push, and the release workflow dispatch.
+
+---
+
 ## 2026-11-29 — Release v0.5.0 Published (Multi-Source Player, Smart Route, Dedupe v2)
 
 - **Workspace version:** `0.4.2 → 0.5.0` (`Cargo.toml` + `Cargo.lock`).

@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -45,7 +46,10 @@ pub(crate) fn handle_local_cmd(
                 tx.clone(),
                 ctx.clone(),
             );
-            spawn_folder_watcher(
+            if let Some(prev) = state.folder_watcher_stop.take() {
+                prev.store(true, Ordering::Relaxed);
+            }
+            state.folder_watcher_stop = spawn_folder_watcher(
                 folders,
                 Arc::clone(&state.store),
                 Some(artwork_dir),
@@ -86,6 +90,30 @@ pub(crate) fn handle_local_cmd(
                     Err(e) => (false, format!("Local M3U8 export failed: {e}")),
                 };
                 let _ = tx.send(WorkerEvent::StatusToast { ok, message });
+                ctx.request_repaint();
+            });
+            None
+        }
+        WorkerCmd::LocalLoadFavorites => {
+            let store = Arc::clone(&state.store);
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let favs = store.load_local_favorites().unwrap_or_default();
+                let _ = tx.send(WorkerEvent::LocalFavoritesLoaded(favs));
+                ctx.request_repaint();
+            });
+            None
+        }
+        WorkerCmd::LocalToggleFavorite { path } => {
+            let store = Arc::clone(&state.store);
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let now = chrono::Utc::now().timestamp();
+                let _ = store.toggle_local_favorite(&path, now);
+                let favs = store.load_local_favorites().unwrap_or_default();
+                let _ = tx.send(WorkerEvent::LocalFavoritesLoaded(favs));
                 ctx.request_repaint();
             });
             None
@@ -158,10 +186,12 @@ fn spawn_folder_watcher(
     artwork_dir: Option<PathBuf>,
     tx: Sender<WorkerEvent>,
     ctx: egui::Context,
-) {
+) -> Option<Arc<AtomicBool>> {
     if folders.is_empty() {
-        return;
+        return None;
     }
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_bg = Arc::clone(&stop);
     std::thread::spawn(move || {
         let (ev_tx, ev_rx) = std::sync::mpsc::channel();
         let Ok(mut watcher) = notify::recommended_watcher(move |res| {
@@ -177,19 +207,24 @@ fn spawn_folder_watcher(
         let mut last_sync = Instant::now()
             .checked_sub(Duration::from_secs(10))
             .unwrap_or_else(Instant::now);
-        while let Ok(ev) = ev_rx.recv() {
-            if ev.is_ok() && last_sync.elapsed() >= Duration::from_secs(2) {
-                last_sync = Instant::now();
-                if store
-                    .sync_local_folders(&folders, artwork_dir.as_deref())
-                    .is_ok()
-                {
-                    let tracks = store.load_local_tracks().unwrap_or_default();
-                    let playlists = store.load_local_playlists().unwrap_or_default();
-                    let _ = tx.send(WorkerEvent::LocalLibraryLoaded { tracks, playlists });
-                    ctx.request_repaint();
+        while !stop_bg.load(Ordering::Relaxed) {
+            match ev_rx.recv_timeout(Duration::from_secs(1)) {
+                Ok(ev) if ev.is_ok() && last_sync.elapsed() >= Duration::from_secs(2) => {
+                    last_sync = Instant::now();
+                    if store
+                        .sync_local_folders(&folders, artwork_dir.as_deref())
+                        .is_ok()
+                    {
+                        let tracks = store.load_local_tracks().unwrap_or_default();
+                        let playlists = store.load_local_playlists().unwrap_or_default();
+                        let _ = tx.send(WorkerEvent::LocalLibraryLoaded { tracks, playlists });
+                        ctx.request_repaint();
+                    }
                 }
+                Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
     });
+    Some(stop)
 }

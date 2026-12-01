@@ -47,6 +47,12 @@ impl MediaSource {
     pub const fn supports_video(&self) -> bool {
         matches!(self, Self::YouTube { .. } | Self::Video { .. })
     }
+
+    /// `true` only for sources that belong to the signed-in YouTube Music account (H-D1).
+    #[must_use]
+    pub const fn is_remote_account(&self) -> bool {
+        matches!(self, Self::YouTube { .. })
+    }
 }
 
 /// A single playable item resolved from any [`MediaSource`].

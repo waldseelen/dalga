@@ -11,7 +11,7 @@ YTMUSICFY/
 ├── Cargo.toml                   # 6-crate workspace manifest & shared dependencies
 ├── CLAUDE.md                    # Binding rules & read order
 ├── SPEC.md / GLOSSARY.md        # Domain contracts & canonical terminology
-├── TASKS.md                     # Active v0.2.0–v0.5.0 roadmap & locked product decisions
+├── TASKS.md                     # Active v0.5.5–v0.6.0 roadmap & locked product decisions
 ├── PROGRESS.md                  # Dates, releases, and verified gate outputs
 ├── assets/brand/                # Dalga Concept A monochrome 3D PNGs, .ico, .desktop, drafts/
 ├── config/                      # config.example.toml, genres.example.toml

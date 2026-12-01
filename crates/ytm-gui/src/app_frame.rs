@@ -110,8 +110,11 @@ impl YtmGuiApp {
         let Some(track) = self.play_queue.current_track() else {
             return;
         };
+        let Some(vid) = track.video_id().filter(|v| !v.is_empty()) else {
+            return;
+        };
         let at_sec = with_timestamp.then(|| self.player.snapshot().position_sec.max(0.0) as u64);
-        let url = crate::youtube_links::ytm_track_url(track.video_id().unwrap_or_default(), at_sec);
+        let url = crate::youtube_links::ytm_track_url(vid, at_sec);
         let browser = self.gui_config.preferred_external_browser.as_deref();
         if let Err(err) = open_url_in_browser(&url, browser) {
             let now = self.now_ms();
@@ -255,6 +258,8 @@ pub(crate) fn finish_frame(
         &mut app.toast,
     );
     crate::lightbox::show_lightbox(ctx, &mut app.lightbox, &mut app.artwork, &palette, lang);
+    // Mode picker first: the first-run system check waits until a mode is chosen.
+    crate::views::mode_picker::show(ctx, app);
     crate::views::system_check::show_modal(ctx, app);
 
     // Drag-and-drop file/folder open (Task 28.4).

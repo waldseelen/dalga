@@ -105,8 +105,7 @@ impl Default for EnrichmentConfig {
     fn default() -> Self {
         Self {
             cache_ttl_days: 30,
-            musicbrainz_user_agent:
-                "ytm-architect/0.1.0 (https://github.com/ytm-architect/ytm-architect)".to_string(),
+            musicbrainz_user_agent: "dalga/0.6.0 (https://github.com/waldseelen/dalga)".to_string(),
             musicbrainz_interval_ms: 1100,
             enable_deezer_fallback: true,
             enable_listenbrainz_fallback: false,

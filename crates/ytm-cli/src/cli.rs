@@ -2,12 +2,12 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-/// Top-level CLI for `ytm-architect`.
+/// Top-level CLI for `dalga-cli`.
 #[derive(Debug, Parser)]
 #[command(
-    name = "ytm",
+    name = "dalga-cli",
     version,
-    about = "Local-first YouTube Music library & playlist engineering suite"
+    about = "Dalga — local-first YouTube Music library & playlist engineering suite"
 )]
 pub struct Cli {
     #[command(subcommand)]

@@ -1,0 +1,97 @@
+use std::path::PathBuf;
+
+use ytm_core::{BrowsePage, SessionStatus, WatchNextResult};
+
+use crate::app::YtmGuiApp;
+use crate::auth_store::AudioQuality;
+use crate::i18n::{Key, tr};
+use crate::state::{AsyncState, BrowserKind};
+
+/// Cache hydration: show a cached Home page only while the live load has not produced data.
+pub(crate) fn browse_cache_hydrated(app: &mut YtmGuiApp, page: BrowsePage) {
+    if page.browse_id == app.browse_target && !matches!(app.browse_state, AsyncState::Ready(_)) {
+        app.browse_from_cache = true;
+        app.browse_state = AsyncState::Ready(page);
+    }
+}
+
+/// Live browse result: keeps cached data on failure and flags offline mode instead of erroring.
+pub(crate) fn browse_loaded(
+    app: &mut YtmGuiApp,
+    browse_id: String,
+    result: Result<BrowsePage, String>,
+) {
+    if browse_id != app.browse_target && !matches!(app.browse_state, AsyncState::Loading(_)) {
+        return;
+    }
+    match result {
+        Ok(page) => {
+            app.browse_from_cache = false;
+            app.browse_state = AsyncState::Ready(page);
+        }
+        Err(e) => {
+            if app.browse_state.data().is_some() && browse_id == app.browse_target {
+                app.offline_mode = true;
+                let now = app.now_ms();
+                let msg = tr(app.lang(), Key::OfflineUsingCache).to_string();
+                app.status_bus.push_hint(msg, now);
+            } else {
+                app.browse_from_cache = false;
+                app.browse_state = AsyncState::Failed(e);
+            }
+        }
+    }
+}
+
+/// Watch-next payload: optionally seed the queue and arm lazy lyrics loading.
+pub(crate) fn watch_next_loaded(
+    app: &mut YtmGuiApp,
+    seed_radio: bool,
+    result: Result<WatchNextResult, String>,
+) {
+    if let Ok(wn) = result {
+        app.lyrics_browse_id = wn.lyrics_browse_id.clone();
+        if seed_radio && !wn.tracks.is_empty() {
+            let cnt = wn.tracks.len();
+            app.play_queue.replace_upcoming(wn.tracks);
+            let now = app.now_ms();
+            app.status_bus
+                .push_info(true, format!("Radio seeded with {cnt} track(s)."), now);
+        }
+        // Lyrics are fetched lazily by `views::queue_lyrics` when visible (no wasted POSTs).
+        app.lyrics_video_id = None;
+        app.lyrics_payload = AsyncState::Idle;
+    } else if seed_radio && let Err(err) = result {
+        let now = app.now_ms();
+        app.status_bus
+            .push_info(false, format!("Radio load failed: {err}"), now);
+    }
+}
+
+pub(crate) fn lyrics_loaded(app: &mut YtmGuiApp, res: Result<Option<String>, String>) {
+    app.lyrics_state = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
+}
+
+pub(crate) fn audio_config_updated(
+    app: &mut YtmGuiApp,
+    cookie_jar: Option<PathBuf>,
+    quality: AudioQuality,
+    preferred_browser: Option<BrowserKind>,
+) {
+    app.cookie_bridge_active = cookie_jar.is_some();
+    app.audio_quality = quality;
+    if let Some(browser) = preferred_browser {
+        app.auth_browser = browser;
+    }
+    app.player.configure(cookie_jar, quality);
+}
+
+/// Session verified successfully: a later auth import must clear the no-account state.
+pub(crate) fn session_loaded(app: &mut YtmGuiApp, res: Result<SessionStatus, String>) {
+    if res.is_ok() {
+        app.offline_mode = false;
+        app.no_account = false;
+        app.session_refresh.finish_ok();
+    }
+    app.session = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
+}

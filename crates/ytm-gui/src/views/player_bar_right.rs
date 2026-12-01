@@ -133,6 +133,7 @@ pub(super) fn render_right_controls(
     }
     if show_secondary_inline
         && let (Some(fav_id), Some(track)) = (favourite_playlist_id, current)
+        && track.source.is_remote_account()
         && !fav_id.is_empty()
     {
         let fav_title = playlists
@@ -169,66 +170,53 @@ pub(super) fn render_right_controls(
     {
         out.toggle_queue_drawer = true;
     }
-    if show_secondary_inline {
-        if let Some(track) = current {
-            if ui
-                .add(egui::Button::image(
-                    Icon::Radio.image(14.0, ui.visuals().text_color()),
-                ))
-                .on_hover_text(tr(lang, Key::PlayerRadio))
-                .clicked()
-            {
+    ui.menu_button("•••", |ui| {
+        if let Some(badge) = format_codec_badge(snap) {
+            ui.colored_label(
+                egui::Color32::from_rgb(115, 200, 150),
+                format!("Stream: {badge}"),
+            );
+            ui.separator();
+        }
+        if let Some(track) = current
+            && track.source.is_remote_account()
+        {
+            if ui.button(tr(lang, Key::PlayerRadio)).clicked() {
                 out.actions.push(PlayAction::StartRadio(Track::from(track)));
+                ui.close_menu();
             }
-            ui.menu_button("YT", |ui| render_yt_menu(ui, lang, track, snap, out));
-        }
-        ui.menu_button("FX", |ui| render_fx_menu(ui, lang, current_effects, out));
-        if show_codec_badge && let Some(badge) = format_codec_badge(snap) {
-            ui.colored_label(egui::Color32::from_rgb(115, 200, 150), badge)
-                .on_hover_text("Live mpv audio stream codec & bitrate");
-        }
-    } else {
-        ui.menu_button("•••", |ui| {
-            if let Some(badge) = format_codec_badge(snap) {
-                ui.colored_label(
-                    egui::Color32::from_rgb(115, 200, 150),
-                    format!("Stream: {badge}"),
-                );
-                ui.separator();
-            }
-            if let Some(track) = current {
-                if ui.button(tr(lang, Key::PlayerRadio)).clicked() {
-                    out.actions.push(PlayAction::StartRadio(Track::from(track)));
+            if let Some(fav_id) = favourite_playlist_id
+                && !fav_id.is_empty()
+            {
+                let fav_title = playlists
+                    .iter()
+                    .find(|p| p.id == fav_id)
+                    .map(|p| p.title.as_str())
+                    .unwrap_or("Favourite Playlist");
+                if ui.button(format!("+ {fav_title}")).clicked() {
+                    out.stage_add = Some((
+                        fav_id.to_string(),
+                        fav_title.to_string(),
+                        Track::from(track),
+                    ));
                     ui.close_menu();
                 }
-                if let Some(fav_id) = favourite_playlist_id
-                    && !fav_id.is_empty()
-                {
-                    let fav_title = playlists
-                        .iter()
-                        .find(|p| p.id == fav_id)
-                        .map(|p| p.title.as_str())
-                        .unwrap_or("Favourite Playlist");
-                    if ui.button(format!("+ {fav_title}")).clicked() {
-                        out.stage_add = Some((
-                            fav_id.to_string(),
-                            fav_title.to_string(),
-                            Track::from(track),
-                        ));
-                        ui.close_menu();
-                    }
-                }
-                ui.menu_button("YouTube Links", |ui| {
-                    render_yt_menu(ui, lang, track, snap, out)
-                });
-                ui.separator();
             }
-            ui.menu_button("Audio FX / EQ / Timer", |ui| {
-                render_fx_menu(ui, lang, current_effects, out);
+            ui.menu_button("YouTube Links", |ui| {
+                render_yt_menu(ui, lang, track, snap, out)
             });
-        })
-        .response
-        .on_hover_text("Radio, YouTube links, Audio FX & Codec info");
+            ui.separator();
+        }
+        ui.menu_button("Audio FX / EQ / Timer", |ui| {
+            render_fx_menu(ui, lang, current_effects, out);
+        });
+    })
+    .response
+    .on_hover_text("Radio, YouTube links, Audio FX & Codec info");
+
+    if show_codec_badge && let Some(badge) = format_codec_badge(snap) {
+        ui.colored_label(egui::Color32::from_rgb(115, 200, 150), badge)
+            .on_hover_text("Live mpv audio stream codec & bitrate");
     }
 }
 

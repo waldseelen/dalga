@@ -1,116 +1,87 @@
-# Dalga v0.4.0 Release Notes
+# Dalga v0.6.0 Release Notes
 
-**Release Date:** 2026-11-27  
-**Version:** 0.4.0  
-**Codename:** "All of Artist & Audio Power Tools"
+**Release Date:** 2026-11-29
+**Version:** 0.6.0
+**Codename:** "First Light"
 
 ---
 
 ## Highlights
 
-This release introduces comprehensive "All of Artist" harvesting, playlist quick-add, professional audio effects (EQ, speed, sleep timer), play history tracking, accessibility improvements, and optional Last.fm scrobbling.
+This release is a **Windows 11 production stabilization** and a **full rebrand** from the old `ytm` / `ytm-architect` names to **Dalga** (`dalga` desktop, `dalga-cli` command line). The desktop window now appears reliably on first launch, child processes no longer flash console windows or steal focus, all diagnostics are written to a log file next to `dalga.exe`, and the missing `mpv` / `yt-dlp` / `ffmpeg` tools can be installed with one click.
 
 ---
 
-## New Features
+## New
 
-### Task 19: All of Artist Harvest
-- **Harvest Engine** (`ytm-core/src/artist_harvest.rs`): Recursive artist page walk collecting albums, singles, appears-on shelves with continuations and "See all" sub-pages. TR/EN shelf classification via fixture-verified recursive tree search.
-- **Dedupe Planner** (`ytm-ops/src/artist_plan.rs`): Strict ATV-over-UGC preference with `include_features` / `include_compilations` toggles and skip-existing filter. Unit tests for shelf classification, continuation walking, and option filters.
-- **Apply Flow** (`crates/ytm-gui/src/views/artist_harvest.rs`): Context-menu `All of Artist` enabled when artist browse ID present. Preview modal (New Playlist / Existing Playlist picker) stages `AddTracks` with `allow_duplicates = false`. Mocked-client test asserts mandatory pre-sync SQLite snapshot → POST → read-back.
+### Full rebrand (`ytm` → `dalga`)
+- Windows archive is now `dalga-v0.6.0-windows-x86_64.zip` with a flat root containing `dalga.exe` (desktop) and `dalga-cli.exe` (CLI/TUI) — no more `ytm*` binaries.
+- `dalga.exe` carries the Dalga icon and PE version metadata (Explorer, Task Manager, Volume Mixer).
+- Named pipes are `\\.\pipe\dalga-mpv-*`; runtime paths are single-level `%APPDATA%\dalga` / `%LOCALAPPDATA%\dalga` (no doubled `dalga\dalga`); the database is `dalga.sqlite`.
+- A legacy `ytm.sqlite` / `ytm-architect` database is migrated automatically on first launch.
+- Environment variables are `DALGA_*` (legacy `YTM_*` accepted silently).
 
-### Task 20: Playlist Quick-Add
-- `favourite_playlist_id` config field + player-bar one-click `+ Favourite Playlist` button staging `AddTracks` (`allow_duplicates = false`).
-- Unit test verifies staged op + snapshot/read-back.
+### Reliable window visibility (Windows 11)
+- The main window is forced visible from the native Win32 `HWND` inside the `eframe` creation context, fixing the `WS_VISIBLE = 0` stall where the window never appeared without an external `ShowWindow` workaround.
 
-### Task 21: Audio Power Tools
-- **EQ Presets** (`crates/ytm-gui/src/audio_fx.rs`): Flat, Bass Boost, Vocal, Custom 5-band, Custom 10-band via mpv `af=equalizer` filter chains.
-- **Speed Control**: 0.75x–1.5x pitch-corrected via `scaletempo`.
-- **Sleep Timer**: State machine (armed → fading → paused) with injected `Instant` clock and Ribbon status.
-- All with unit tests for filter strings, threshold calculation, and state transitions.
+### Portable logging & crash dialog
+- `dalga.log` is created next to `dalga.exe` on launch (falls back to `%LOCALAPPDATA%\dalga\logs` if read-only), with real-time flushed entries for paths, single-instance, HWND visibility, OpenGL, first frame, and dependency resolution.
+- Fatal errors and panics are written to `dalga-crash.log` and shown in a native Windows message box.
 
-### Task 22: History & Notifications
-- **22.1 Play History** (`ytm-store/src/db.rs`): SQLite `play_history` table (capped 500 entries, `played_at` index) with insert/get/cap tests. Auto-recorded on track start via worker.
-- **22.2 Desktop Notifications**: `notifications_enabled` config (default `false`), stub implementation ready for `notify-rust` (Linux) / `windows-toast` (Windows). Zero network when disabled.
+### Single instance
+- Launching `dalga.exe` twice restores and focuses the existing window instead of opening a duplicate contending for the database.
 
-### Task 23: Accessibility
-- **Font Scale** (`font_scale` 0.8–2.0): Applied to all text styles in `theme.rs`.
-- **High Contrast** (`high_contrast` bool): WCAG-AA-safe palette override.
-- **Focus Ring**: 2px accent stroke on active widgets.
-- **AccessKit Readiness**: Via existing `Icon` enum tooltip labels.
+### Zero console flashes
+- All subprocesses (`mpv`, `yt-dlp`, `ffmpeg`, `reg`, `where`, `winget`, browser launch) spawn with `CREATE_NO_WINDOW`; the 2-second `reg.exe` theme-poll loop is gone (theme is read in-process via `RegGetValueW`).
 
-### Task 24: Discovery Extras
-- **24.1 Similar & Radio**: Existing `WatchNextResult` / `LoadWatchNext` infrastructure reused for "Similar songs" shelf and radio station from any track/album/artist.
-- **24.2 Last.fm Scrobble Opt-In** (`crates/ytm-gui/src/lastfm.rs`): Injected-clock state machine (idle → pending → submitting → submitted/failed) with 50%/4-min threshold. Credentials stored like auth. Disabled = zero network. Unit tests for threshold calc and state transitions.
+### Self-contained dependency provisioning
+- **Settings → System Check → Auto Install** downloads official standalone `mpv.exe` (real CLI, never `mpv.net`), `yt-dlp.exe`, and `ffmpeg.exe`/`ffprobe.exe` into `%LOCALAPPDATA%\dalga\data\bin\` with live progress and zero console flashes.
+- **Recheck** performs a live Registry `PATH` refresh, so manually installed tools are detected without restarting Dalga.
 
----
-
-## Fixed
-- Theme palette `high_contrast`/`font_scale` integration with egui `Visuals`
-- `ScrobbleState` Default derive conflict (now uses `#[derive(Default)]` with `#[default]` variant)
-- Last.fm API signature parameter lifetime issues (owned `String` params)
-- `SleepTimerState` Fading variant missing `started_at` field
+### Also in this release (from v0.5.5)
+- First-run mode picker (Radio / Local / YouTube Music / Watch & Download).
+- Radio and local modes work with no account and zero startup network calls.
+- Grouped, collapsible sidebar; live radio bar (no fake duration); local favorites.
 
 ---
 
-## Verification Gates (All PASS)
-| Gate | Command | Status |
-|------|---------|--------|
-| Format | `cargo fmt --all -- --check` | ✅ PASS |
-| Check | `cargo check --workspace --all-targets` | ✅ PASS |
-| Clippy | `cargo clippy --workspace --all-targets -- -D warnings` | ✅ PASS |
-| Tests | `cargo test --workspace --locked` | ✅ PASS (all tests) |
-| Release Build | `cargo build --release --locked --bin ytm-gui --bin ytm` | ✅ PASS |
-| Line Limit | `wc -l` (max 399 lines) | ✅ PASS |
+## Improved
+
+### Dependencies
+- `mpv`, `yt-dlp`, and `ffmpeg` are detected and can be auto-installed; the wrong `winget install mpv.net` command has been removed.
+
+### Player
+- `mpv` is launched headless (`--no-video --force-window=no --idle=yes --really-quiet --no-terminal --audio-display=no`) via the resolved absolute path and is terminated with Dalga via a Windows Job Object (no orphan audio).
 
 ---
 
-## Binaries
-| Binary | Platform | Size |
-|--------|----------|------|
-| `ytm` | Linux x86_64 | ~15 MB |
-| `ytm-gui` | Linux x86_64 | ~39 MB |
-| `ytm.exe` | Windows x86_64 | ~15 MB |
-| `ytm-gui.exe` | Windows x86_64 | ~39 MB |
+## Install
 
-**SHA256SUMS.txt** published alongside binaries.
-
----
-
-## Installation
-
-### Linux (Arch/Arch-based)
-```bash
-# From release assets
-tar xzf ytm-architect-v0.4.0-linux-x86_64.tar.gz
-cd ytm-architect-v0.4.0
-./install.sh  # or copy ytm, ytm-gui to ~/.local/bin/
-```
-
-### Windows
-```powershell
-# Extract zip and run ytm-gui.exe
-Expand-Archive ytm-architect-v0.4.0-windows-x86_64.zip
-.\ytm-architect-v0.4.0\ytm-gui.exe
-```
-
-### From Source
 ```bash
 git clone https://github.com/waldseelen/YTMUSICFY
 cd YTMUSICFY
-git checkout v0.4.0
-cargo build --release --locked --bin ytm-gui --bin ytm
+git checkout v0.6.0
+cargo build --release --locked --bin dalga --bin dalga-cli
 ```
+
+Windows (portable): download `dalga-v0.6.0-windows-x86_64.zip`, extract, and double-click `dalga.exe`.
 
 ---
 
 ## Configuration
-New config options in `config.toml`:
+Config options in `config.toml`:
 ```toml
-favourite_playlist_id = "PL_..."      # Task 20 Quick-Add target
-notifications_enabled = false         # Task 22.2 Desktop notifications
-font_scale = 1.0                      # Task 23 Font scaling (0.8-2.0)
-high_contrast = false                 # Task 23 High contrast mode
+app_mode = "radio"          # radio | local_music | youtube_music | watch_download (omit = ask on first run)
+nav_collapsed = false       # collapsed 48 px icon rail
+```
+
+---
+
+## Checksums
+Filled in by CI (`SHA256SUMS.txt` on the GitHub Release):
+```
+dalga-v0.6.0-linux-x86_64.tar.gz    <sha256>
+dalga-v0.6.0-windows-x86_64.zip     <sha256>
 ```
 
 ---
@@ -118,5 +89,5 @@ high_contrast = false                 # Task 23 High contrast mode
 ## Credits
 Built with ❤️ using Rust, egui, mpv, and the YouTube Music InnerTube API.
 
-**Repository:** https://github.com/waldseelen/YTMUSICFY  
+**Repository:** https://github.com/waldseelen/YTMUSICFY
 **Issues:** https://github.com/waldseelen/YTMUSICFY/issues

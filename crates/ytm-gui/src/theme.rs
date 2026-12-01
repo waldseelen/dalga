@@ -297,10 +297,13 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, text_primary);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
 
-    visuals.widgets.inactive.bg_fill = pal.bg_elevated;
+    // `bg_fill` drives slider rails and scrollbar handles; `bg_elevated` was indistinguishable
+    // from the panel, so both controls read as invisible. `weak_bg_fill` (buttons) is untouched.
+    visuals.widgets.inactive.bg_fill = border_subtle;
     visuals.widgets.inactive.bg_stroke = Stroke::NONE;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, text_primary);
     visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
+    visuals.slider_trailing_fill = true;
 
     visuals.widgets.hovered.bg_fill = pal.bg_hover;
     visuals.widgets.hovered.bg_stroke = Stroke::new(0.75_f32, accent_primary);

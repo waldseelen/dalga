@@ -1,22 +1,26 @@
 use eframe::egui;
+use std::collections::HashSet;
 use std::time::Duration;
 use ytm_core::{PlaylistSummary, Track};
 
 use crate::audio_fx::AudioEffects;
-use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, icon_button};
+use crate::i18n::ResolvedLang;
+use crate::media_source::MediaSource;
 use crate::navigation::ToastState;
-use crate::play_queue::{PlayQueue, RepeatMode};
+use crate::play_queue::PlayQueue;
 use crate::playback_ops::PlayAction;
-use crate::player::{PlayerController, PlayerSnapshot, PlayerState};
+use crate::player::{PlayerController, PlayerState};
 use crate::right_drawer::RightDrawerTab;
 use crate::sync_queue::SyncQueue;
-use crate::views::inspect_helpers::format_duration;
 
 #[path = "player_bar_left.rs"]
 mod left;
 #[path = "player_bar_right.rs"]
 mod right;
+#[path = "player_bar_transport.rs"]
+mod transport;
+
+pub(crate) use transport::render_live_elapsed_badge;
 
 /// Control events emitted by the persistent bottom player bar.
 #[derive(Default)]
@@ -42,6 +46,7 @@ pub struct PlayerBarOutcome {
     pub set_sleep_timer: Option<Duration>,
     pub cancel_sleep_timer: bool,
     pub toggle_video_mode: bool,
+    pub toggle_local_favorite: Option<MediaSource>,
     pub actions: Vec<PlayAction>,
 }
 
@@ -57,6 +62,7 @@ pub struct PlayerBarCtx<'a> {
     pub current_effects: &'a mut AudioEffects,
     pub sync_queue: &'a mut SyncQueue,
     pub toast: &'a mut Option<ToastState>,
+    pub favorite_ids: &'a HashSet<String>,
 }
 
 /// Render responsive 3-zone persistent bottom audio player bar (`mpv` IPC + `PlayQueue`).
@@ -73,6 +79,7 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
         current_effects,
         sync_queue,
         toast,
+        favorite_ids,
     } = bar;
     let mut out = PlayerBarOutcome::default();
     let snap = player.snapshot();
@@ -99,7 +106,7 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
 
     if layout.compact_two_row {
         ui.vertical(|ui| {
-            render_center_transport(ui, lang, queue, &snap, &mut out);
+            transport::render_center_transport(ui, lang, queue, &snap, &mut out);
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 let row_h = (bar_height - 34.0 * font_scale).max(40.0);
@@ -117,6 +124,7 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
                                 art_tex,
                                 sync_queue,
                                 toast,
+                                favorite_ids,
                             },
                             &mut out,
                         );
@@ -163,6 +171,7 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
                             art_tex,
                             sync_queue,
                             toast,
+                            favorite_ids,
                         },
                         &mut out,
                     );
@@ -174,7 +183,7 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
                 |ui| {
                     ui.set_min_width(layout.center_width);
                     ui.set_max_width(layout.center_width);
-                    render_center_transport(ui, lang, queue, &snap, &mut out);
+                    transport::render_center_transport(ui, lang, queue, &snap, &mut out);
                 },
             );
             ui.allocate_ui_with_layout(
@@ -230,133 +239,4 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
     }
 
     out
-}
-
-fn render_center_transport(
-    ui: &mut egui::Ui,
-    lang: ResolvedLang,
-    queue: &PlayQueue,
-    snap: &PlayerSnapshot,
-    out: &mut PlayerBarOutcome,
-) {
-    let has_current = queue.current_track().is_some();
-    ui.vertical_centered(|ui| {
-        ui.horizontal(|ui| {
-            let side_pad = ((ui.available_width() - 168.0) * 0.5).max(0.0);
-            if side_pad > 0.0 {
-                ui.add_space(side_pad);
-            }
-            let shuf_tint = if queue.is_shuffle() {
-                ui.visuals().selection.stroke.color
-            } else {
-                ui.visuals().text_color()
-            };
-            if ui
-                .add(
-                    egui::Button::image(Icon::Shuffle.image(15.0, shuf_tint))
-                        .selected(queue.is_shuffle()),
-                )
-                .on_hover_text(tr(lang, Key::PlayerShuffle))
-                .clicked()
-            {
-                out.toggle_shuffle = true;
-            }
-            if ui
-                .add_enabled(
-                    has_current,
-                    egui::Button::image(Icon::Prev.image(18.0, ui.visuals().text_color())),
-                )
-                .on_hover_text(tr(lang, Key::PlayerPrev))
-                .clicked()
-            {
-                out.previous = true;
-            }
-            let play_icon = match &snap.state {
-                PlayerState::Playing { .. } => Icon::Pause,
-                PlayerState::Loading { .. } => Icon::Refresh,
-                _ => Icon::Play,
-            };
-            let play_hover = match &snap.state {
-                PlayerState::Playing { .. } => tr(lang, Key::PlayerPause),
-                PlayerState::Loading { .. } => "Loading...",
-                _ => tr(lang, Key::PlayerPlay),
-            };
-            let is_playing = matches!(snap.state, PlayerState::Playing { .. });
-            let play_btn = egui::Button::image(play_icon.image(18.0, ui.visuals().text_color()))
-                .corner_radius(14.0)
-                .min_size(egui::vec2(34.0, 28.0))
-                .selected(is_playing);
-            if ui
-                .add(play_btn)
-                .on_hover_text(format!("{} (Space)", play_hover))
-                .clicked()
-            {
-                out.toggle_pause = true;
-            }
-            if icon_button(ui, Icon::Next, 18.0, has_current, tr(lang, Key::PlayerNext)).clicked() {
-                out.next = true;
-            }
-            let rep = queue.repeat_mode();
-            if ui
-                .add(
-                    egui::Button::image(rep.icon_kind().image(15.0, ui.visuals().text_color()))
-                        .selected(rep != RepeatMode::Off),
-                )
-                .on_hover_text(tr(lang, Key::PlayerRepeat))
-                .clicked()
-            {
-                out.cycle_repeat = true;
-            }
-        });
-
-        ui.horizontal(|ui| {
-            let max_dur = snap.duration_sec.max(1.0) as f32;
-            let mut pos = (snap.position_sec as f32).clamp(0.0, max_dur);
-            let pos_str = format_duration(snap.position_sec.max(0.0) as u64);
-            let dur_str = format_duration(snap.duration_sec.max(0.0) as u64);
-            ui.monospace(pos_str);
-            let mono_font = egui::TextStyle::Monospace.resolve(ui.style());
-            let dur_w = ui.fonts(|f| {
-                f.layout_no_wrap(dur_str.clone(), mono_font, ui.visuals().text_color())
-                    .size()
-                    .x
-            });
-            let slider_w =
-                (ui.available_width() - dur_w - ui.spacing().item_spacing.x - 16.0).max(40.0);
-            let resp = ui
-                .add_enabled_ui(has_current && snap.duration_sec > 0.0, |ui| {
-                    ui.spacing_mut().slider_width = slider_w;
-                    ui.add(
-                        egui::Slider::new(&mut pos, 0.0..=max_dur)
-                            .show_value(false)
-                            .trailing_fill(true),
-                    )
-                })
-                .inner;
-            if resp.hovered() {
-                if let Some(pointer) = ui.ctx().pointer_latest_pos()
-                    && resp.rect.width() > 1.0
-                {
-                    let frac = ((pointer.x - resp.rect.left()) / resp.rect.width()).clamp(0.0, 1.0);
-                    let hover_sec = (f64::from(frac) * snap.duration_sec.max(0.0)) as u64;
-                    resp.clone().on_hover_text(format_duration(hover_sec));
-                }
-                let (scroll, shift) = ui.input(|i| (i.smooth_scroll_delta, i.modifiers.shift));
-                if let Some(target) = crate::bar_layout::scroll_seek_target(
-                    snap.position_sec,
-                    snap.duration_sec,
-                    scroll.y,
-                    scroll.x,
-                    shift,
-                ) {
-                    out.seek_to = Some(target);
-                }
-            }
-            if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
-                out.seek_to = Some(f64::from(pos));
-            }
-            ui.monospace(dur_str);
-        });
-        ui.add_space(2.0);
-    });
 }

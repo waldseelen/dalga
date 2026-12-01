@@ -34,7 +34,7 @@ pub trait SessionVerifier: Send + Sync {
     ) -> Result<SessionStatus>;
 }
 
-/// Live `ReqwestTransport` session verifier used by `ytm auth import`.
+/// Live `ReqwestTransport` session verifier used by `dalga-cli auth import`.
 #[derive(Debug, Default)]
 pub struct LiveSessionVerifier;
 

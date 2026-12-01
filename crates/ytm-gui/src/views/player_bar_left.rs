@@ -1,4 +1,5 @@
 use eframe::egui;
+use std::collections::HashSet;
 use ytm_core::{PlaylistAccess, PlaylistSummary, Track};
 
 use crate::i18n::{Key, ResolvedLang, tr};
@@ -19,6 +20,7 @@ pub(super) struct LeftTrackCtx<'a> {
     pub art_tex: Option<&'a egui::TextureHandle>,
     pub sync_queue: &'a mut SyncQueue,
     pub toast: &'a mut Option<ToastState>,
+    pub favorite_ids: &'a HashSet<String>,
 }
 
 pub(super) fn render_left_track_info(
@@ -34,6 +36,7 @@ pub(super) fn render_left_track_info(
         art_tex,
         sync_queue,
         toast,
+        favorite_ids,
     } = ctx;
     ui.spacing_mut().button_padding = egui::vec2(6.0, 3.0);
     ui.spacing_mut().item_spacing.x = 4.0;
@@ -79,67 +82,23 @@ pub(super) fn render_left_track_info(
     };
 
     if let Some(resp) = art_resp {
-        attach_player_track_menu(&resp, track, queue, lang, playlists, sync_queue, toast, out);
+        attach_player_track_menu(&resp, track, lang, playlists, sync_queue, toast, out);
     }
 
-    let info_w = (ui.available_width() - 6.0).max(80.0);
+    // Fixed action column: the title truncates instead of pushing the heart/plus off the bar.
+    let action_w = 64.0;
+    let info_w = (ui.available_width() - action_w - 8.0).max(90.0);
     let info_resp = ui
-        .vertical(|ui| {
-            ui.set_max_width(info_w);
-            ui.horizontal(|ui| {
+        .allocate_ui_with_layout(
+            egui::vec2(info_w, 42.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
                 ui.set_max_width(info_w);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.menu_button("+", |ui| {
-                        ui.label("Stage add to playlist:");
-                        for pl in playlists
-                            .iter()
-                            .filter(|p| p.access() == PlaylistAccess::EditableOwned)
-                        {
-                            if ui.button(&pl.title).clicked() {
-                                out.stage_add =
-                                    Some((pl.id.clone(), pl.title.clone(), Track::from(track)));
-                                ui.close_menu();
-                            }
-                        }
-                    });
-                    let liked = queue.is_liked(track.video_id().unwrap_or_default());
-                    let color = if liked {
-                        egui::Color32::from_rgb(235, 85, 115)
-                    } else {
-                        ui.visuals().weak_text_color()
-                    };
-                    if ui
-                        .add(egui::Button::image(Icon::Heart.image(14.0, color)))
-                        .on_hover_text(if liked {
-                            tr(lang, Key::PlayerUnlike)
-                        } else {
-                            tr(lang, Key::PlayerLike)
-                        })
-                        .clicked()
-                    {
-                        out.actions.push(PlayAction::ToggleLike(Track::from(track)));
-                    }
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let title_resp = ui.add(
-                            egui::Label::new(egui::RichText::new(&track.title).strong())
-                                .truncate()
-                                .sense(egui::Sense::click()),
-                        );
-                        attach_player_track_menu(
-                            &title_resp,
-                            track,
-                            queue,
-                            lang,
-                            playlists,
-                            sync_queue,
-                            toast,
-                            out,
-                        );
-                    });
-                });
-            });
-            ui.horizontal(|ui| {
-                ui.set_max_width(info_w);
+                ui.add(
+                    egui::Label::new(egui::RichText::new(&track.title).strong())
+                        .truncate()
+                        .sense(egui::Sense::click()),
+                );
                 let artist_name = track.primary_artist_name().unwrap_or("");
                 let sub_line = match &track.album {
                     Some(al) if !al.name.is_empty() && !artist_name.is_empty() => {
@@ -160,35 +119,83 @@ pub(super) fn render_left_track_info(
                         out.actions.push(PlayAction::OpenBrowse(bid.clone()));
                     }
                 }
-            });
-        })
+            },
+        )
         .response
         .interact(egui::Sense::click());
-    attach_player_track_menu(
-        &info_resp, track, queue, lang, playlists, sync_queue, toast, out,
-    );
+    attach_player_track_menu(&info_resp, track, lang, playlists, sync_queue, toast, out);
+
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if track.source.is_remote_account() {
+            ui.menu_button("+", |ui| {
+                ui.label(tr(lang, Key::PlayerStageAddTitle));
+                for pl in playlists
+                    .iter()
+                    .filter(|p| p.access() == PlaylistAccess::EditableOwned)
+                {
+                    if ui.button(&pl.title).clicked() {
+                        out.stage_add = Some((pl.id.clone(), pl.title.clone(), Track::from(track)));
+                        ui.close_menu();
+                    }
+                }
+            });
+        }
+        if track.source.is_remote_account() {
+            let liked = queue.is_liked(track.video_id().unwrap_or_default());
+            let color = if liked {
+                egui::Color32::from_rgb(235, 85, 115)
+            } else {
+                ui.visuals().weak_text_color()
+            };
+            if ui
+                .add(egui::Button::image(Icon::Heart.image(14.0, color)))
+                .on_hover_text(if liked {
+                    tr(lang, Key::PlayerUnlike)
+                } else {
+                    tr(lang, Key::PlayerLike)
+                })
+                .clicked()
+            {
+                out.actions.push(PlayAction::ToggleLike(Track::from(track)));
+            }
+        } else {
+            let fav = favorite_ids.contains(&track.source.stable_id());
+            let color = if fav {
+                egui::Color32::from_rgb(235, 85, 115)
+            } else {
+                ui.visuals().weak_text_color()
+            };
+            if ui
+                .add(egui::Button::image(Icon::Heart.image(14.0, color)))
+                .on_hover_text(if fav {
+                    tr(lang, Key::PlayerUnlike)
+                } else {
+                    tr(lang, Key::PlayerLike)
+                })
+                .clicked()
+            {
+                out.toggle_local_favorite = Some(track.source.clone());
+            }
+        }
+    });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn attach_player_track_menu(
     resp: &egui::Response,
     track: &PlayableItem,
-    queue: &PlayQueue,
     lang: ResolvedLang,
     playlists: &[PlaylistSummary],
     sync_queue: &mut SyncQueue,
     toast: &mut Option<ToastState>,
     out: &mut PlayerBarOutcome,
 ) {
-    let idx = queue.current_index().unwrap_or(0);
+    let t = Track::from(track);
     attach_context_menu(
         resp,
         ContextTarget::Track {
-            track: Track::from(track),
-            queue_list: std::sync::Arc::from(
-                queue.tracks().iter().map(Track::from).collect::<Vec<_>>(),
-            ),
-            row_idx: idx,
+            queue_list: std::sync::Arc::from([t.clone()]),
+            track: t,
+            row_idx: 0,
         },
         ContextMenuEnv {
             lang,

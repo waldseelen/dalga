@@ -1,23 +1,69 @@
 use eframe::egui::{self, Vec2};
 
-/// Paint a crisp 20×15 SVG country flag (zero emoji, lazy texture-cached by egui `bytes://`).
+/// Paint a crisp 20×15 country flag, or a legible 2-letter ISO badge when no art exists.
 ///
-/// Uses clean geometric 4:3 SVGs for common countries and a clean 20×15 SVG ISO badge
-/// for any other ISO-3166-1 alpha-2 code (R3, Non-Goal #5).
+/// Uses clean geometric 4:3 SVGs for the 25 supported countries. The SVG `<text>` element is
+/// not rendered by the egui loader, so unsupported codes are painted with the egui painter
+/// instead of an SVG badge (otherwise they degrade to blank grey chips).
 pub fn paint_country_flag(ui: &mut egui::Ui, country_code: &str) {
     let cc = country_code.trim().to_ascii_uppercase();
-    let uri = format!("bytes://dalga-flag-{cc}.svg");
-    let svg = flag_svg_bytes(&cc);
-    ui.add(
-        egui::Image::from_bytes(uri, svg)
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(20.0, 15.0), egui::Sense::hover());
+    paint_flag_at(ui, rect, &cc);
+}
+
+/// Paint a flag (or ISO text badge) into an existing rect.
+fn paint_flag_at(ui: &egui::Ui, rect: egui::Rect, cc: &str) {
+    if has_flag_art(cc) {
+        egui::Image::from_bytes(format!("bytes://dalga-flag-{cc}.svg"), flag_svg_bytes(cc))
             .fit_to_exact_size(Vec2::new(20.0, 15.0))
-            .corner_radius(2.0),
+            .corner_radius(2.0)
+            .paint_at(ui, rect);
+        return;
+    }
+    let painter = ui.painter();
+    painter.rect_filled(rect, 2.0, ui.visuals().widgets.inactive.bg_fill);
+    let safe: String = cc
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(2)
+        .collect();
+    let label = if safe.is_empty() { "??" } else { &safe };
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(7.5),
+        ui.visuals().weak_text_color(),
     );
+}
+
+/// True when `country_code` has hand-drawn flag art; other codes render as a text badge.
+#[must_use]
+pub fn has_flag_art(country_code: &str) -> bool {
+    flag_body(&country_code.trim().to_ascii_uppercase()).is_some()
+}
+
+/// Clickable flag button; `name` is shown as a hover tooltip only (H-D5: no code text on the button).
+pub fn flag_button(ui: &mut egui::Ui, code: &str, name: &str, selected: bool) -> egui::Response {
+    let cc = code.trim().to_ascii_uppercase();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(30.0, 22.0), egui::Sense::click());
+    if selected || resp.hovered() {
+        ui.painter().rect_stroke(
+            rect,
+            3.0,
+            ui.visuals().selection.stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
+    let flag_rect = egui::Rect::from_center_size(rect.center(), Vec2::new(20.0, 15.0));
+    paint_flag_at(ui, flag_rect, &cc);
+    resp.on_hover_text(name)
 }
 
 /// Generate a 20×15 SVG document for `country_code` (uppercase ISO-3166-1 alpha-2).
 #[must_use]
-pub fn flag_svg_bytes(cc: &str) -> Vec<u8> {
+/// Hand-drawn flag body for a supported ISO-3166-1 alpha-2 code (`None` when unsupported).
+fn flag_body(cc: &str) -> Option<&'static str> {
     let body = match cc {
         "TR" => {
             r##"<rect width="20" height="15" fill="#E30A17"/><circle cx="8.5" cy="7.5" r="3.6" fill="#FFF"/><circle cx="9.6" cy="7.5" r="2.9" fill="#E30A17"/><polygon points="12.2,7.5 14.3,6.8 13.0,8.6 13.0,6.4 14.3,8.2" fill="#FFF"/>"##
@@ -94,18 +140,26 @@ pub fn flag_svg_bytes(cc: &str) -> Vec<u8> {
         "MX" => {
             r##"<rect width="6.7" height="15" x="0" fill="#006847"/><rect width="6.7" height="15" x="6.7" fill="#FFF"/><rect width="6.7" height="15" x="13.3" fill="#CE1126"/><circle cx="10" cy="7.5" r="1.5" fill="#8B5A2B"/>"##
         }
-        _ => {
-            let safe: String = cc
-                .chars()
-                .filter(char::is_ascii_alphanumeric)
-                .take(2)
-                .collect();
-            let label = if safe.is_empty() { "??" } else { &safe };
-            return format!(
-                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 15" width="20" height="15"><rect width="20" height="15" rx="2" fill="#334155"/><text x="10" y="10.5" text-anchor="middle" font-family="sans-serif" font-size="8" font-weight="700" fill="#E2E8F0">{label}</text></svg>"##
-            )
-            .into_bytes();
-        }
+        _ => return None,
+    };
+    Some(body)
+}
+
+/// Serialize the SVG for `cc`; unsupported codes fall back to a self-describing ISO badge SVG.
+#[must_use]
+pub fn flag_svg_bytes(cc: &str) -> Vec<u8> {
+    let cc = cc.trim().to_ascii_uppercase();
+    let Some(body) = flag_body(&cc) else {
+        let safe: String = cc
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .take(2)
+            .collect();
+        let label = if safe.is_empty() { "??" } else { &safe };
+        return format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 15" width="20" height="15"><rect width="20" height="15" rx="2" fill="#334155"/><text x="10" y="10.5" text-anchor="middle" font-family="sans-serif" font-size="8" font-weight="700" fill="#E2E8F0">{label}</text></svg>"##
+        )
+        .into_bytes();
     };
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 15" width="20" height="15">{body}</svg>"##
@@ -126,5 +180,13 @@ mod tests {
         let zz = String::from_utf8(flag_svg_bytes("ZZ")).expect("utf8");
         assert!(zz.starts_with("<svg"));
         assert!(zz.contains(">ZZ<"));
+    }
+
+    #[test]
+    fn flag_art_detection_covers_only_painted_flags() {
+        assert!(has_flag_art("tr"));
+        assert!(has_flag_art("US"));
+        assert!(!has_flag_art("AF"));
+        assert!(!has_flag_art(""));
     }
 }

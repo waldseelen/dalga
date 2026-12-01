@@ -27,7 +27,7 @@ impl Workspace {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::HomeExplore => "Home & Explore",
+            Self::HomeExplore => "YouTube Music",
             Self::Radio => "Radio",
             Self::LocalLibrary => "Local Files",
             Self::LibraryPlaylist => "Library & Playlist",
@@ -188,6 +188,12 @@ pub fn show_tab_bar(ui: &mut egui::Ui, active_tab: &mut GuiTab, sync_len: usize)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_explore_workspace_is_labeled_youtube_music() {
+        assert_eq!(Workspace::HomeExplore.label(), "YouTube Music");
+        assert_eq!(Workspace::HomeExplore.default_tab(), GuiTab::Browse);
+    }
 
     #[test]
     fn every_gui_tab_maps_to_a_workspace_and_sub_tab() {

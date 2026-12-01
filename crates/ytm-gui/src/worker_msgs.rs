@@ -159,6 +159,10 @@ pub enum WorkerCmd {
         path: PathBuf,
         track_paths: Vec<String>,
     },
+    LocalToggleFavorite {
+        path: String,
+    },
+    LocalLoadFavorites,
     InstallDependency(crate::dep_check::DepKind),
     CancelJob(JobId),
 }
@@ -167,6 +171,11 @@ pub enum WorkerCmd {
 #[derive(Debug, Clone)]
 pub enum WorkerEvent {
     SessionLoaded(Result<SessionStatus, String>),
+    /// Startup found no saved credentials at all (no `auth.json`): connect-account state,
+    /// not an error banner.
+    AuthMissing,
+    /// Startup skipped all YouTube networking because the chosen app mode is Radio/Local.
+    YtStartupSkipped,
     LibraryLoaded(Result<Vec<PlaylistSummary>, String>),
     PlaylistLoaded {
         playlist_id: String,
@@ -277,6 +286,7 @@ pub enum WorkerEvent {
         playlists: Vec<LocalPlaylist>,
     },
     LocalScanFinished(String),
+    LocalFavoritesLoaded(Vec<String>),
     DependencyInstalled {
         kind: crate::dep_check::DepKind,
         result: Result<String, String>,

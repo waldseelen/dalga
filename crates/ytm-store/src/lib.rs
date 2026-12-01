@@ -1,6 +1,7 @@
 pub mod db;
 pub mod error;
 pub mod export;
+pub mod local_favorites;
 pub mod local_library;
 pub mod local_scanner;
 pub mod models;
@@ -18,6 +19,7 @@ pub mod traits;
 pub use db::SqliteStore;
 pub use error::StoreError;
 pub use export::{export_playlist_to_path, export_playlist_to_string, import_playlist_from_json};
+pub use local_favorites::MAX_LOCAL_FAVORITES;
 pub use local_library::{LocalPlaylist, LocalScanReport, LocalTrack};
 pub use local_scanner::{
     expand_drop_paths, export_local_playlist_m3u8, import_local_playlist_m3u8,

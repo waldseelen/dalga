@@ -85,6 +85,7 @@ pub fn attach_context_menu(
                 }
                 ContextActionId::StartRadio => {
                     if let ContextTarget::Track { track, .. } = &target
+                        && !track.video_id.is_empty()
                         && icon_text_button(
                             ui,
                             Icon::Radio,
@@ -100,6 +101,7 @@ pub fn attach_context_menu(
                 }
                 ContextActionId::ToggleLike => {
                     if let ContextTarget::Track { track, .. } = &target
+                        && !track.video_id.is_empty()
                         && icon_text_button(
                             ui,
                             Icon::Heart,
@@ -114,7 +116,9 @@ pub fn attach_context_menu(
                     }
                 }
                 ContextActionId::AddToPlaylist => {
-                    if let ContextTarget::Track { track, .. } = &target {
+                    if let ContextTarget::Track { track, .. } = &target
+                        && !track.video_id.is_empty()
+                    {
                         ui.menu_button(tr(lang, Key::CtxStageAdd), |ui| {
                             for dest in playlists
                                 .iter()

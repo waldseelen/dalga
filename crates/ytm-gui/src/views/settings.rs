@@ -4,7 +4,7 @@ use eframe::egui;
 
 use crate::contracts::{AccentPalette, ThemeMode, UiLang};
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::state::{GuiAppConfig, MutationPolicy, WindowCloseAction, WorkerCmd};
+use crate::state::{AppMode, GuiAppConfig, MutationPolicy, WindowCloseAction, WorkerCmd};
 
 /// Dedicated Settings panel editing `config.toml` governance, appearance, ribbon, and enrichment.
 pub fn show(
@@ -12,6 +12,7 @@ pub fn show(
     lang: ResolvedLang,
     cfg: &mut GuiAppConfig,
     cmd_tx: &Sender<WorkerCmd>,
+    open_mode_picker: &mut bool,
 ) -> bool {
     let mut open_system_check = false;
     ui.horizontal(|ui| {
@@ -23,6 +24,22 @@ pub fn show(
         });
     });
     ui.separator();
+
+    ui.horizontal(|ui| {
+        ui.label(format!("{}:", tr(lang, Key::SettingsAppMode)));
+        let current = match cfg.app_mode {
+            Some(AppMode::Radio) => tr(lang, Key::ModeRadio),
+            Some(AppMode::LocalMusic) => tr(lang, Key::ModeLocal),
+            Some(AppMode::YouTubeMusic) => tr(lang, Key::ModeYt),
+            Some(AppMode::WatchDownload) => tr(lang, Key::ModeWatch),
+            None => "—",
+        };
+        ui.label(current);
+        if ui.button(tr(lang, Key::SettingsAppModeChange)).clicked() {
+            *open_mode_picker = true;
+        }
+    });
+    ui.add_space(6.0);
 
     egui::ScrollArea::vertical()
         .id_salt("settings_panel_scroll")

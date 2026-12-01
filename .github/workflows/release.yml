@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0)"
+        description: "Release tag (e.g. v0.6.0)"
         required: true
-        default: "v0.1.0"
+        default: "v0.6.0"
 
 permissions:
   contents: write
@@ -53,8 +53,10 @@ jobs:
       - name: Verify workspace tests
         run: cargo test --workspace --locked
 
+      # `crates/ytm-gui/build.rs` embeds `assets/brand/dalga.ico` + PE version metadata via
+      # `winresource` (needs `rc.exe`, available by default on windows-latest MSVC runners).
       - name: Build release binaries
-        run: cargo build --release --locked --bin ytm --bin ytm-gui
+        run: cargo build --release --locked --bin dalga --bin dalga-cli
 
       - name: Resolve release tag
         id: meta
@@ -67,10 +69,10 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          PKG="ytm-architect-${{ steps.meta.outputs.tag }}-${{ matrix.target }}"
+          PKG="dalga-${{ steps.meta.outputs.tag }}-${{ matrix.target }}"
           mkdir -p "dist/${PKG}/config"
-          cp target/release/ytm-gui "dist/${PKG}/dalga"
-          cp target/release/ytm "dist/${PKG}/"
+          cp target/release/dalga "dist/${PKG}/dalga"
+          cp target/release/dalga-cli "dist/${PKG}/dalga-cli"
           cp config/*.toml "dist/${PKG}/config/"
           cp README.md LICENSE-MIT LICENSE-APACHE "dist/${PKG}/"
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
@@ -80,14 +82,14 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
-          $pkg = "ytm-architect-$tag-${{ matrix.target }}"
+          $pkg = "dalga-$tag-${{ matrix.target }}"
           $root = "dist/$pkg"
           New-Item -ItemType Directory -Force -Path "$root/config" | Out-Null
-          # Primary double-click binary branded dalga.exe; CLI (ytm.exe) rides along
-          Copy-Item target/release/ytm-gui.exe "$root/dalga.exe"
-          Copy-Item target/release/ytm.exe $root/
-          Copy-Item config/*.toml $root/config/
+          Copy-Item target/release/dalga.exe "$root/dalga.exe"
+          Copy-Item target/release/dalga-cli.exe "$root/dalga-cli.exe"
+          Copy-Item config/*.toml "$root/config/"
           Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE $root/
+          # Flat archive root: dalga.exe, dalga-cli.exe, README, licenses, config/
           Compress-Archive -Path "$root/*" -DestinationPath "dist/$pkg.zip" -Force
 
       - name: Upload build artifacts
@@ -119,11 +121,11 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           mkdir -p release-files
           cp artifacts/*.tar.gz artifacts/*.zip release-files/
-          (cd release-files && sha256sum ytm-architect-*) > release-files/SHA256SUMS.txt
+          (cd release-files && sha256sum dalga-*) > release-files/SHA256SUMS.txt
           {
-            echo "## Dalga ${TAG} (\`ytm-architect\`) — Linux & Windows Release"
+            echo "## Dalga ${TAG} — Linux & Windows Release"
             echo ""
-            echo "Native pure-Rust YouTube Music desktop player & library studio (\`ytm-gui\`) + CLI/TUI (\`ytm\`) powered by direct InnerTube HTTP requests and local \`mpv\` audio playback (no Electron / WebView)."
+            echo "Native pure-Rust YouTube Music desktop player & library studio (\`dalga\`) + CLI/TUI (\`dalga-cli\`) powered by direct InnerTube HTTP requests and local \`mpv\` audio playback (no Electron / WebView)."
             echo ""
             if [ -f CHANGELOG.md ]; then
               NOTES=$(awk -v tag="${TAG}" '
@@ -149,8 +151,8 @@ jobs:
               echo ""
             fi
             echo "### Downloads"
-            echo "- **Linux (x86_64):** \`ytm-architect-${TAG}-linux-x86_64.tar.gz\` — run \`./dalga\` (CLI/TUI: \`./ytm\`)"
-            echo "- **Windows (x86_64):** \`ytm-architect-${TAG}-windows-x86_64.zip\` — double-click \`dalga.exe\` (CLI/TUI: \`ytm.exe\`)"
+            echo "- **Linux (x86_64):** \`dalga-${TAG}-linux-x86_64.tar.gz\` — run \`./dalga\` (CLI/TUI: \`./dalga-cli\`)"
+            echo "- **Windows (x86_64):** \`dalga-${TAG}-windows-x86_64.zip\` — double-click \`dalga.exe\` (CLI/TUI: \`dalga-cli.exe\`)"
             echo ""
             echo "### SHA-256 Checksums"
             echo '```text'
@@ -158,7 +160,7 @@ jobs:
             echo '```'
             echo ""
             echo "### Runtime Prerequisites for Audio Playback"
-            echo "- \`mpv\` + \`yt-dlp\` on \`PATH\` for GUI audio playback (library inspection, sync staging, dedupe, LIS sort, set algebra, and snapshots require zero external binaries)."
+            echo "- \`mpv\` + \`yt-dlp\` + \`ffmpeg\` are detected by the in-app System Check and can be auto-installed into Dalga's managed \`data/bin\` folder (no system PATH changes). Library inspection, sync staging, dedupe, LIS sort, set algebra, and snapshots require zero external binaries."
           } > release-notes.md
 
       - name: Create or update GitHub Release

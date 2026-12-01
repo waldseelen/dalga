@@ -59,6 +59,7 @@ impl SqliteStore {
             crate::offline_cache::migrate_offline_cache(conn)?;
             crate::radio::migrate_radio_schema(conn)?;
             crate::local_library::migrate_local_library_schema(conn)?;
+            crate::local_favorites::migrate_local_favorites_schema(conn)?;
             Ok(())
         })
     }

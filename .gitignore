@@ -8,3 +8,4 @@ auth.json
 browser.json
 headers_auth.json
 .env
+/src/temp/

@@ -17,11 +17,11 @@ fi
 cp "$REPO_ROOT/assets/brand/dalga-launcher.svg" "$ICON_BASE/scalable/apps/dalga.svg"
 cp "$REPO_ROOT/assets/brand/dalga.desktop" "$APP_DIR/dalga.desktop"
 
-if [[ -x "$REPO_ROOT/target/release/ytm-gui" ]] && ! [[ "$REPO_ROOT/target/release/ytm-gui" -ef "$BIN_DIR/ytm-gui" ]]; then
-    cp "$REPO_ROOT/target/release/ytm-gui" "$BIN_DIR/ytm-gui"
+if [[ -x "$REPO_ROOT/target/release/dalga" ]] && ! [[ "$REPO_ROOT/target/release/dalga" -ef "$BIN_DIR/dalga" ]]; then
+    cp "$REPO_ROOT/target/release/dalga" "$BIN_DIR/dalga"
 fi
-if [[ -x "$REPO_ROOT/target/release/ytm" ]] && ! [[ "$REPO_ROOT/target/release/ytm" -ef "$BIN_DIR/ytm" ]]; then
-    cp "$REPO_ROOT/target/release/ytm" "$BIN_DIR/ytm"
+if [[ -x "$REPO_ROOT/target/release/dalga-cli" ]] && ! [[ "$REPO_ROOT/target/release/dalga-cli" -ef "$BIN_DIR/dalga-cli" ]]; then
+    cp "$REPO_ROOT/target/release/dalga-cli" "$BIN_DIR/dalga-cli"
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then

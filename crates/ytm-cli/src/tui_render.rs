@@ -109,7 +109,7 @@ fn draw_playlists_tab(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
 
 fn draw_dedupe_tab(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
     let Some(plan) = &app.dedupe_plan else {
-        let msg = "Select a playlist and run `ytm dedupe <playlist>` to inspect clusters.";
+        let msg = "Select a playlist and run `dalga-cli dedupe <playlist>` to inspect clusters.";
         let empty = Paragraph::new(msg).block(
             Block::default()
                 .title("Dedupe Preview")
@@ -153,7 +153,7 @@ fn draw_dedupe_tab(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
 
 fn draw_sort_tab(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
     let Some(plan) = &app.sort_plan else {
-        let msg = "Run `ytm sort <playlist> --by artist:asc` to preview LIS minimal moves.";
+        let msg = "Run `dalga-cli sort <playlist> --by artist:asc` to preview LIS minimal moves.";
         let empty =
             Paragraph::new(msg).block(Block::default().title("Sort Preview").borders(Borders::ALL));
         frame.render_widget(empty, area);
@@ -199,7 +199,7 @@ fn draw_sort_tab(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
 
 fn draw_health_tab(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
     let Some(report) = &app.health_report else {
-        let msg = "Run `ytm health <playlist> --find-official` to audit tracks.";
+        let msg = "Run `dalga-cli health <playlist> --find-official` to audit tracks.";
         let empty =
             Paragraph::new(msg).block(Block::default().title("Health Audit").borders(Borders::ALL));
         frame.render_widget(empty, area);
@@ -241,7 +241,7 @@ fn draw_health_tab(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
 
 fn draw_genres_tab(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
     let Some(plan) = &app.genre_plan else {
-        let msg = "Run `ytm split-genre <playlist>` to inspect taxonomy buckets.";
+        let msg = "Run `dalga-cli split-genre <playlist>` to inspect taxonomy buckets.";
         let empty = Paragraph::new(msg).block(
             Block::default()
                 .title("Genre Buckets")

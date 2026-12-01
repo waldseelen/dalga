@@ -1,5 +1,5 @@
 use crate::app::YtmGuiApp;
-use crate::state::{AsyncState, WorkerEvent};
+use crate::state::{AsyncState, WorkerCmd, WorkerEvent};
 
 /// Apply multi-source worker events (Radio, Local Library) without growing `app_events.rs` past 400 lines.
 pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
@@ -23,6 +23,10 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
         }
         WorkerEvent::RadioFavoritesLoaded(favs) => {
             app.radio.favorites = favs;
+            app.favorite_ids.retain(|k| !k.starts_with("radio:"));
+            for s in &app.radio.favorites {
+                app.favorite_ids.insert(format!("radio:{}", s.stationuuid));
+            }
         }
         WorkerEvent::RadioRecentLoaded(recent) => {
             app.radio.recent = recent;
@@ -37,6 +41,12 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
             app.local_lib.last_report = Some(summary.clone());
             let now = app.now_ms();
             app.status_bus.push_info(true, summary, now);
+        }
+        WorkerEvent::LocalFavoritesLoaded(favs) => {
+            app.favorite_ids.retain(|k| !k.starts_with("file:"));
+            for p in &favs {
+                app.favorite_ids.insert(format!("file:{p}"));
+            }
         }
         WorkerEvent::DependencyInstalled { kind, result } => {
             app.dep_installing = None;
@@ -61,4 +71,10 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
         }
         _ => {}
     }
+}
+
+/// Request the local library index and favorites together (used from `GuiConfigLoaded`).
+pub(crate) fn request_local_index_and_favorites(app: &YtmGuiApp) {
+    let _ = app.cmd_tx.send(WorkerCmd::LocalLoadIndex);
+    let _ = app.cmd_tx.send(WorkerCmd::LocalLoadFavorites);
 }

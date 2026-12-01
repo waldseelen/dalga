@@ -346,6 +346,13 @@ pub fn format_duration(total_secs: u64) -> String {
     }
 }
 
+/// Fixed-width `HH:MM:SS` elapsed time for the live radio badge (stable width, no jitter).
+pub fn format_elapsed_hms(total_secs: f64) -> String {
+    let total = total_secs.max(0.0) as u64;
+    let (hrs, mins, secs) = (total / 3600, (total % 3600) / 60, total % 60);
+    format!("{hrs:02}:{mins:02}:{secs:02}")
+}
+
 #[cfg(test)]
 #[path = "inspect_helpers_tests.rs"]
 mod tests;

@@ -104,7 +104,10 @@ pub async fn import_browser_auth_inner(
     let gnome_ok = allow_gnome_keyring(
         std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
         std::env::var("DESKTOP_SESSION").ok().as_deref(),
-        std::env::var("YTM_USE_SECRET_SERVICE").ok().as_deref(),
+        std::env::var("DALGA_USE_SECRET_SERVICE")
+            .or_else(|_| std::env::var("YTM_USE_SECRET_SERVICE"))
+            .ok()
+            .as_deref(),
     );
 
     let mut last_err = String::new();
@@ -212,6 +215,12 @@ pub(crate) async fn handle_bootstrap(
     use ytm_core::InnerTubeClientTrait;
     use ytm_store::SnapshotStore;
 
+    // Radio/Local modes: zero credential reads, zero cache hydration, zero network.
+    if state.config.app_mode.is_some_and(|mode| !mode.yt_enabled()) {
+        let _ = tx.send(crate::state::WorkerEvent::YtStartupSkipped);
+        return;
+    }
+
     sweep_stale_cookie_files(&state.paths);
     if state.client.is_none() {
         remove_mpv_cookie_jar_at(&mpv_cookie_jar_path(&state.paths));
@@ -298,9 +307,12 @@ pub(crate) async fn handle_bootstrap(
         }
     }
 
-    let msg = verify_err
-        .unwrap_or_else(|| "No saved auth.json. Paste browser headers in Auth tab.".to_string());
-    let _ = tx.send(crate::state::WorkerEvent::SessionLoaded(Err(msg)));
+    if let Some(msg) = verify_err {
+        let _ = tx.send(crate::state::WorkerEvent::SessionLoaded(Err(msg)));
+    } else {
+        // No client was ever built and auto-refresh was not requested: nothing to verify.
+        let _ = tx.send(crate::state::WorkerEvent::AuthMissing);
+    }
 }
 
 #[cfg(test)]

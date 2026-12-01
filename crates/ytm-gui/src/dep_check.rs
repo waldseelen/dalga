@@ -31,7 +31,7 @@ impl DepKind {
 
     #[must_use]
     pub const fn required(self) -> bool {
-        matches!(self, Self::Mpv | Self::YtDlp)
+        matches!(self, Self::Mpv | Self::YtDlp | Self::Ffmpeg)
     }
 }
 
@@ -201,6 +201,11 @@ mod tests {
             Some("n7.1.1")
         );
         assert_eq!(parse_dep_version(DepKind::Mpv, "   \n"), None);
+    }
+
+    #[test]
+    fn all_dependencies_are_required() {
+        assert!(DepKind::ALL.iter().all(|k| k.required()));
     }
 
     #[test]

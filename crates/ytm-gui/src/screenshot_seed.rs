@@ -66,7 +66,7 @@ pub(crate) fn apply_preview_scene(app: &mut YtmGuiApp) {
     let Ok(scene) = std::env::var("DALGA_PREVIEW_SCENE") else {
         return;
     };
-    if let Some(dirs) = directories::ProjectDirs::from("io", "ytm-architect", "ytm-architect") {
+    if let Some(dirs) = directories::ProjectDirs::from("", "", "dalga") {
         let art_dir = dirs.cache_dir().join("artwork");
         let _ = std::fs::create_dir_all(&art_dir);
         write_demo_cover(

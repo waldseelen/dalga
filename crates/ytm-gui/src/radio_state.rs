@@ -39,6 +39,7 @@ pub struct RadioState {
     pub active_search_req_id: u64,
     pub selected_station: Option<RadioStation>,
     pub import_export_path: String,
+    pub country_query: String,
 }
 
 impl Default for RadioState {
@@ -62,6 +63,7 @@ impl Default for RadioState {
             active_search_req_id: 0,
             selected_station: None,
             import_export_path: String::new(),
+            country_query: String::new(),
         }
     }
 }

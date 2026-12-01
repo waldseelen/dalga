@@ -50,13 +50,13 @@ pub fn default_ipc_endpoint(pid: u32) -> String {
     #[cfg(unix)]
     {
         std::env::temp_dir()
-            .join(format!("ytm-architect-mpv-{pid}.sock"))
+            .join(format!("dalga-mpv-{pid}.sock"))
             .to_string_lossy()
             .into_owned()
     }
     #[cfg(windows)]
     {
-        format!(r"\\.\pipe\ytm-architect-mpv-{pid}")
+        format!(r"\\.\pipe\dalga-mpv-{pid}")
     }
 }
 
@@ -139,7 +139,7 @@ pub(crate) fn spawn_ipc_reader(
     });
 }
 
-/// Classify the root cause from the tail of `ytm-architect-mpv.log`.
+/// Classify the root cause from the tail of `dalga-mpv.log`.
 #[must_use]
 pub fn classify_mpv_log_error(log_tail: &str, fallback: &str) -> PlaybackErrorKind {
     let lower = log_tail.to_ascii_lowercase();
@@ -301,6 +301,9 @@ fn apply_property_change(
             }
         }
         "duration" => {
+            if snap.is_live {
+                return false;
+            }
             if let Some(dur) = data.as_f64()
                 && dur > 0.0
             {

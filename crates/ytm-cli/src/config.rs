@@ -15,7 +15,8 @@ pub struct AppConfig {
     pub enrichment: EnrichmentConfig,
 }
 
-/// Loads `config.toml` if present, applying `YTM_LASTFM_API_KEY` env override.
+/// Loads `config.toml` if present, applying `DALGA_LASTFM_API_KEY` env override
+/// (legacy `YTM_LASTFM_API_KEY` accepted as a silent fallback).
 pub fn load_app_config(paths: &AppPaths) -> Result<AppConfig> {
     let config_path = paths.config_file();
     let mut cfg = if config_path.exists() {
@@ -28,7 +29,8 @@ pub fn load_app_config(paths: &AppPaths) -> Result<AppConfig> {
     };
 
     if cfg.enrichment.lastfm_api_key.is_none()
-        && let Ok(env_key) = std::env::var("YTM_LASTFM_API_KEY")
+        && let Ok(env_key) =
+            std::env::var("DALGA_LASTFM_API_KEY").or_else(|_| std::env::var("YTM_LASTFM_API_KEY"))
     {
         let trimmed = env_key.trim();
         if !trimmed.is_empty() {

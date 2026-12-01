@@ -140,8 +140,14 @@ pub struct YtmGuiApp {
     pub(crate) lyrics_browse_id: Option<String>,
     pub(crate) lyrics_state: AsyncState<Option<String>>,
     pub(crate) radio: crate::radio_state::RadioState,
+    pub(crate) radio_ctx: Option<crate::radio_context::StationContext>,
     pub(crate) local_lib: crate::local_state::LocalLibraryState,
+    pub(crate) favorite_ids: HashSet<String>,
     pub(crate) system_check_open: bool,
+    /// First-run mode picker is visible (persisted `app_mode` is `None`).
+    pub(crate) mode_picker_open: bool,
+    /// No usable YouTube credentials: YT tabs render a connect-account card instead of errors.
+    pub(crate) no_account: bool,
     pub(crate) dep_statuses: Vec<crate::dep_check::DepStatus>,
     pub(crate) dep_installing: Option<crate::dep_check::DepKind>,
     pub(crate) artwork: ArtworkCache,
@@ -288,6 +294,7 @@ impl eframe::App for YtmGuiApp {
                     current_effects: &mut self.audio_effects,
                     sync_queue: &mut self.sync_queue,
                     toast: &mut self.toast,
+                    favorite_ids: &self.favorite_ids,
                 },
             ));
         });
@@ -298,10 +305,18 @@ impl eframe::App for YtmGuiApp {
         let prev_selected = self.selected_playlist_id.clone();
         let focus_sidebar = self.focus_search_once
             && (self.active_tab != GuiTab::Inspector || self.selected_playlist_id.is_none());
+        // Collapsed rail is a 48 px icon strip; expanded keeps the resizable 220–360 px range.
+        let (side_w, side_min, side_max) = if self.gui_config.nav_collapsed {
+            (48.0, 48.0, 48.0)
+        } else {
+            (250.0, 220.0, 360.0)
+        };
+        // Toggled inside the panel closure, written back after the frame (disjoint borrows).
+        let mut nav_collapsed = self.gui_config.nav_collapsed;
         egui::SidePanel::left("library_sidebar_v2")
-            .default_width(250.0)
-            .min_width(220.0)
-            .max_width(360.0)
+            .exact_width(side_w)
+            .min_width(side_min)
+            .max_width(side_max)
             .show(ctx, |ui| {
                 sidebar::show(
                     ui,
@@ -326,9 +341,12 @@ impl eframe::App for YtmGuiApp {
                     &mut self.toast,
                     focus_sidebar,
                     &mut self.sidebar_focused_idx,
+                    &mut nav_collapsed,
+                    &self.gui_config,
                     &self.cmd_tx,
                 );
             });
+        self.gui_config.nav_collapsed = nav_collapsed;
         if prev_selected != self.selected_playlist_id {
             self.inspect_selected.clear();
             self.inspect_last_clicked = None;

@@ -60,6 +60,7 @@ pub(crate) struct BackendState {
     pub(crate) mutation_lock: Arc<AsyncMutex<()>>,
     pub(crate) active_jobs: HashMap<JobId, Arc<AtomicBool>>,
     pub(crate) next_job_id: u64,
+    pub(crate) folder_watcher_stop: Option<Arc<AtomicBool>>,
 }
 
 impl BackendState {
@@ -136,6 +137,13 @@ async fn worker_loop(
         }
     };
     let _ = paths.ensure_dirs();
+    if let Some(legacy) = paths.migrate_legacy_db() {
+        tracing::info!(
+            from = %legacy.display(),
+            to = %paths.db_file().display(),
+            "Migrated legacy Dalga database to dalga.sqlite"
+        );
+    }
     crate::theme_detect::spawn_theme_watcher(evt_tx.clone(), egui_ctx.clone());
     let config = load_config(&paths);
     let store = match SqliteStore::open(&paths.db_file(), Some(paths.snapshots_dir())) {
@@ -148,7 +156,14 @@ async fn worker_loop(
             return;
         }
     };
-    let client = load_saved_client(&paths, &config).ok().map(Arc::new);
+    // Radio/Local modes never read credentials: no auth.json, no keyring, no network.
+    let yt_enabled = config.app_mode.is_none_or(|mode| mode.yt_enabled());
+    let client = if yt_enabled {
+        load_saved_client(&paths, &config).ok()
+    } else {
+        None
+    }
+    .map(Arc::new);
     let mut state = BackendState {
         paths,
         config,
@@ -157,6 +172,7 @@ async fn worker_loop(
         mutation_lock: Arc::new(AsyncMutex::new(())),
         active_jobs: HashMap::new(),
         next_job_id: 0,
+        folder_watcher_stop: None,
     };
 
     while let Some(cmd) = cmd_rx.recv().await {

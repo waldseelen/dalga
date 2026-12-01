@@ -11,6 +11,7 @@ pub enum LocalSubView {
     Albums,
     Artists,
     Playlists,
+    Favorites,
 }
 
 /// UI state for the Local Library workspace (K4).

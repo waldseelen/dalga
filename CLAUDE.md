@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Binding engineering rules and operational invariants for **Dalga** (workspace `ytm-architect`), a local-first cross-platform (Windows & Linux) native music & media desktop player and library engineering suite in pure Rust.
+Binding engineering rules and operational invariants for **Dalga** (workspace `dalga`), a local-first cross-platform (Windows & Linux) native music & media desktop player and library engineering suite in pure Rust.
 
 ---
 
@@ -38,7 +38,7 @@ Binding engineering rules and operational invariants for **Dalga** (workspace `y
    - Never rely on brittle hardcoded array index chains (`json["contents"][0]...`) for `youtubei/v1` payloads.
    - Use recursive JSON tree-search helpers (`find_all_by_key`, `find_first_by_key`, `extract_runs_text`) verified against sanitized JSON fixtures in `tests/fixtures/`.
 6. **Cross-Platform First-Class Support (Windows & Linux):**
-   - Resolve all config, cache, and snapshot paths via `directories::ProjectDirs::from("io", "ytm-architect", "ytm-architect")`. Never hardcode `~/.config`, `~/.local/share`, or platform-specific separators.
+   - Resolve all config, cache, and snapshot paths via `directories::ProjectDirs::from("", "", "dalga")` (single-level `%APPDATA%\dalga` / `%LOCALAPPDATA%\dalga` on Windows, `~/.config/dalga` / `~/.local/share/dalga` on Linux). Never hardcode `~/.config`, `~/.local/share`, or platform-specific separators.
    - Configure `reqwest` with `default-features = false` and `rustls-tls` (zero system OpenSSL dependency).
    - Set `0600` permissions on `auth.json` on Unix (`#[cfg(unix)]`); emit user-scoped ACL notice on Windows (`#[cfg(windows)]`).
 7. **Hygiene & Licensing:**

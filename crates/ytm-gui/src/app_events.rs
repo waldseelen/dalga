@@ -7,12 +7,17 @@ pub(crate) use crate::app_frame::finish_frame;
 /// Apply a single background worker event onto `YtmGuiApp` state.
 pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
     match evt {
-        WorkerEvent::SessionLoaded(res) => {
-            if res.is_ok() {
-                app.offline_mode = false;
-                app.session_refresh.finish_ok();
-            }
-            app.session = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
+        WorkerEvent::SessionLoaded(res) => crate::app_events_browse::session_loaded(app, res),
+        WorkerEvent::AuthMissing => {
+            // No credentials at all: an empty state, never a red banner.
+            app.session = AsyncState::Idle;
+            app.library = AsyncState::Idle;
+            app.no_account = true;
+        }
+        WorkerEvent::YtStartupSkipped => {
+            // Radio/Local modes: no session, no library, no error — just stay idle.
+            app.session = AsyncState::Idle;
+            app.library = AsyncState::Idle;
         }
         WorkerEvent::LibraryCacheHydrated(list) => {
             if !matches!(app.library, AsyncState::Ready(_)) && !list.is_empty() {
@@ -228,71 +233,26 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
             }
         }
         WorkerEvent::BrowseCacheHydrated(page) => {
-            if page.browse_id == app.browse_target
-                && !matches!(app.browse_state, AsyncState::Ready(_))
-            {
-                app.browse_from_cache = true;
-                app.browse_state = AsyncState::Ready(page);
-            }
+            crate::app_events_browse::browse_cache_hydrated(app, page);
         }
         WorkerEvent::BrowseLoaded { browse_id, result } => {
-            if browse_id == app.browse_target || matches!(app.browse_state, AsyncState::Loading(_))
-            {
-                match result {
-                    Ok(page) => {
-                        app.browse_from_cache = false;
-                        app.browse_state = AsyncState::Ready(page);
-                    }
-                    Err(e) => {
-                        if app.browse_state.data().is_some() && browse_id == app.browse_target {
-                            app.offline_mode = true;
-                            let now = app.now_ms();
-                            let msg = tr(app.lang(), Key::OfflineUsingCache).to_string();
-                            app.status_bus.push_hint(msg, now);
-                        } else {
-                            app.browse_from_cache = false;
-                            app.browse_state = AsyncState::Failed(e);
-                        }
-                    }
-                }
-            }
+            crate::app_events_browse::browse_loaded(app, browse_id, result);
         }
         WorkerEvent::WatchNextLoaded { seed_radio, result } => {
-            if let Ok(wn) = result {
-                app.lyrics_browse_id = wn.lyrics_browse_id.clone();
-                if seed_radio && !wn.tracks.is_empty() {
-                    let cnt = wn.tracks.len();
-                    app.play_queue.replace_upcoming(wn.tracks);
-                    let now = app.now_ms();
-                    app.status_bus.push_info(
-                        true,
-                        format!("Radio seeded with {cnt} track(s)."),
-                        now,
-                    );
-                }
-                // Lyrics are fetched lazily by `views::queue_lyrics` when visible (no wasted POSTs).
-                app.lyrics_video_id = None;
-                app.lyrics_payload = AsyncState::Idle;
-            } else if seed_radio && let Err(err) = result {
-                let now = app.now_ms();
-                app.status_bus
-                    .push_info(false, format!("Radio load failed: {err}"), now);
-            }
+            crate::app_events_browse::watch_next_loaded(app, seed_radio, result);
         }
-        WorkerEvent::LyricsLoaded(res) => {
-            app.lyrics_state = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
-        }
+        WorkerEvent::LyricsLoaded(res) => crate::app_events_browse::lyrics_loaded(app, res),
         WorkerEvent::AudioConfigUpdated {
             cookie_jar,
             quality,
             preferred_browser,
         } => {
-            app.cookie_bridge_active = cookie_jar.is_some();
-            app.audio_quality = quality;
-            if let Some(browser) = preferred_browser {
-                app.auth_browser = browser;
-            }
-            app.player.configure(cookie_jar, quality);
+            crate::app_events_browse::audio_config_updated(
+                app,
+                cookie_jar,
+                quality,
+                preferred_browser,
+            );
         }
         WorkerEvent::PlaylistCacheHydrated(cached) => {
             for pl in cached {
@@ -384,11 +344,14 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
             app.search_controller.load_recent(&cfg.recent_searches);
             app.tray_ctrl
                 .set_enabled(cfg.tray_enabled, app.egui_ctx.clone());
-            if !cfg.system_check_done {
+            if cfg.app_mode.is_none() {
+                app.mode_picker_open = true;
+            } else if !cfg.system_check_done {
+                // First-run system check waits until a mode has been chosen.
                 app.system_check_open = true;
             }
             if !cfg.watched_folders.is_empty() {
-                let _ = app.cmd_tx.send(crate::state::WorkerCmd::LocalLoadIndex);
+                crate::app_events_media::request_local_index_and_favorites(app);
             }
             app.gui_config = cfg;
         }

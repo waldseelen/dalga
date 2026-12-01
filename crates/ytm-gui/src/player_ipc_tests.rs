@@ -138,6 +138,18 @@ fn playback_restart_after_pause_preserves_paused_state() {
 }
 
 #[test]
+fn live_snapshot_ignores_duration_property() {
+    let snap = Arc::new(Mutex::new(PlayerSnapshot {
+        is_live: true,
+        ..PlayerSnapshot::default()
+    }));
+    let prop = json!({ "event": "property-change", "name": "duration", "data": 35.0 });
+    // Live sources never adopt mpv's growing duration and never request a repaint for it.
+    assert!(!apply_ipc_event(&prop, &snap));
+    assert!(snap.lock().expect("lock").duration_sec.abs() < f64::EPSILON);
+}
+
+#[test]
 fn time_pos_throttles_slower_when_window_is_inactive() {
     let snap = Arc::new(Mutex::new(PlayerSnapshot {
         window_active: false,

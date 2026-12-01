@@ -22,6 +22,13 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     let paths = AppPaths::from_project_dirs()?;
     paths.ensure_dirs()?;
+    if let Some(legacy) = paths.migrate_legacy_db() {
+        eprintln!(
+            "Migrated legacy database from {} to {}",
+            legacy.display(),
+            paths.db_file().display()
+        );
+    }
     let config = load_app_config(&paths)?;
     let verifier = LiveSessionVerifier;
 
@@ -55,7 +62,7 @@ async fn main() -> Result<()> {
     let auth_path = paths.auth_file();
     if !auth_path.exists() {
         bail!(
-            "No saved credentials at {}. Run `ytm auth import --file <browser.json>` first.",
+            "No saved credentials at {}. Run `dalga-cli auth import --file <browser.json>` first.",
             auth_path.display()
         );
     }

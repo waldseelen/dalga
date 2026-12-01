@@ -3,6 +3,42 @@
 All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 `.github/workflows/release.yml` extracts the matching `## [vX.Y.Z]` section directly into GitHub Release notes.
 
+## [v0.5.5] — 2026-11-29
+
+Dalga grows up as a **daily driver**: the interface is rebuilt around how the app is actually used (Radio and local files first, YouTube Music when an account exists), playback stops lying about live radio, and the two things that used to leak across sources — likes and the queue — are now strictly isolated.
+
+### Added
+
+- **First-run mode picker (`gui_config.rs`, `views/mode_picker.rs`, `views/settings.rs`):**
+  - A persisted `app_mode` (`Radio` / `LocalMusic` / `YouTubeMusic` / `WatchDownload`) is chosen on first launch from a four-card dialog; Watch & Download is marked "Soon" until Phase 5.6. The choice sets the initial tab, survives restarts, and can be re-opened from a new Settings row.
+  - Old `config.toml` files without `app_mode` load as `None` (serde default) and are treated as first run.
+- **No-account state (`views/connect_account.rs`, `tab_router.rs`, `worker_auth.rs`):**
+  - Missing `auth.json` now emits `WorkerEvent::AuthMissing` instead of a session error: `session`/`library` stay `Idle`, **zero ribbon messages**, and every YouTube-backed tab renders a connect card with `Connect account` / `Use Radio`.
+  - Radio and Local modes skip credential reads, cookie sweeps, cache hydration, session verification, and library loading entirely (`WorkerEvent::YtStartupSkipped`) — a disabled feature has zero side effects.
+- **Grouped, collapsible left rail (`studio_menu.rs`, `sidebar.rs`, `sidebar_playlists.rs`, `tab_bar.rs`):**
+  - Navigation is grouped **Library** (Radio / Local Files / YouTube Music) → **Studio** (Studio Tools / Safety & History) → **System** (Settings); a chevron collapses the rail to a 48 px icon strip with hover labels and persists `nav_collapsed`.
+  - YouTube playlist tools (filter, `Index All`, new-playlist staging) are hidden on Radio / Local / Settings / Auth workspaces; the playlist row renderer moved into `sidebar_playlists.rs` so `sidebar.rs` stays at 206 lines.
+- **Radio station context (`radio_context.rs`, `app_events*.rs`):**
+  - Playing a station from a list records `StationContext { list_id, stations, idx }`, so next/previous (player bar, MPRIS, media keys) walk the visible list with wraparound, survive filter changes, and never auto-skip an Offline station.
+- **Local favorites (`ytm-store/local_favorites.rs`, schema v6):** local tracks get their own `local_favorites` table (capped, `MAX_LOCAL_FAVORITES`) with a heart in the player bar that never touches YouTube Music.
+
+### Improved
+
+- **Radio & Local layout rework (`views/radio*.rs`, `flags.rs`, `theme.rs`):**
+  - The country rail is now 8 pinned flag+code shortcuts plus a framed search over the full country list; unsupported country codes paint a text badge through the egui painter (the SVG `<text>` fallback never rendered, which produced ~225 blank gray chips).
+  - Station rows have a single play affordance (artwork = play, hover ▶ / active ❚❚), row click selects, double-click plays, and the favourite star sits in a fixed 30 px right column so it can never clip at the window edge.
+  - Search fields are framed boxes with a magnifier and a clear button; the M3U8/XSPF path field uses the same frame; the bottom detail strip reserves its height so the virtualized list cannot push it off-screen.
+- **Player bar (`views/player_bar_left.rs`, `player_bar_right.rs`, `player_bar_transport.rs`):**
+  - The left block is LTR with a reserved 64 px action column, so the title truncates instead of pushing heart/plus out of the bar; `YT` / `FX` text buttons collapsed into one `•••` menu; the codec badge only shows in wide mode.
+  - The seek bar is a custom 4 px rail with accent fill, 4.5/6 px knob, hover/drag time preview, and click-and-drag seek; slider rails and scrollbar handles use `border_subtle` so they are visible against the panel.
+- **Live radio playback (`player.rs`, `views/player_bar*.rs`):** `PlayerSnapshot.is_live` hides the seek slider and duration for radio streams, so the bar no longer shows a fake duration or flickers on ICY metadata updates.
+- **Dependencies:** `ffmpeg` is now a **required** runtime dependency (all `DepKind`s are required); `mpv` and `yt-dlp` remain required for playback and library sync.
+
+### Fixed
+
+- Radio station rows no longer overlap under `ScrollArea::show_rows` virtualization (in-row vertical spacing zeroed).
+- The player-bar title no longer clips to `"usic | Cyberpunk 2077"` at 1310 pt logical width.
+
 ## [v0.5.0] — 2026-11-29
 
 Dalga becomes a true **multi-source player**: YouTube Music is now one source among Radio, Local Files, and Video, all driven by a single source abstraction that flows through the player, queue, session restore, and MPRIS. This release also lands the **Smart Route** Studio tool, a **Dedupe v2** overhaul, and a measured performance pre-flight (off-thread artwork decode, bounded runtimes, per-frame clone removal).

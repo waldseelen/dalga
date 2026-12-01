@@ -1,5 +1,6 @@
 pub mod app;
 pub mod app_events;
+pub mod app_events_browse;
 pub mod app_events_media;
 pub mod app_frame;
 pub mod artwork;
@@ -16,12 +17,14 @@ pub mod dep_installer;
 pub mod draft_cache;
 pub mod flags;
 pub mod greetings;
+pub mod gui_config;
 pub mod i18n;
 pub mod icons;
 pub mod interaction;
 pub mod lastfm;
 pub mod lightbox;
 pub mod local_state;
+pub mod logging;
 pub mod media_controls;
 pub mod media_source;
 pub mod mini_player;
@@ -30,11 +33,13 @@ pub mod notifications;
 pub mod overlays;
 pub mod play_queue;
 pub mod play_queue_types;
+pub mod playback_favorites;
 pub mod playback_ops;
 pub mod playback_retry;
 pub mod player;
 pub mod player_ipc;
 pub mod playlist_meta_modal;
+pub mod radio_context;
 pub mod radio_state;
 pub mod right_drawer;
 #[cfg(feature = "screenshot-harness")]
@@ -42,6 +47,7 @@ pub mod screenshot_seed;
 pub mod search_controller;
 pub mod shortcuts;
 pub mod sidebar;
+pub mod sidebar_playlists;
 pub mod state;
 pub mod status_bus;
 pub mod status_ribbon;
@@ -71,12 +77,16 @@ pub mod worker_plans;
 pub mod worker_radio;
 pub mod youtube_links;
 
+// Deferred-dependency links (Cargo 1.100 `unused_dependencies`): `sevenz-rust` and `zip`
+// are consumed by the in-process Windows dependency extractor in Phase 6.
+use sevenz_rust as _;
+use zip as _;
+
 use std::ffi::OsStr;
 use std::sync::Arc;
 
 use anyhow::Result;
 use eframe::egui;
-use tracing_subscriber::EnvFilter;
 
 use crate::app::YtmGuiApp;
 
@@ -88,10 +98,6 @@ fn should_enable_vsync(wayland_display: Option<&OsStr>) -> bool {
 
 /// Launch the Dalga desktop GUI application.
 pub fn run() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
-        .init();
-
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id("dalga")
         .with_visible(true)
@@ -118,10 +124,12 @@ pub fn run() -> Result<()> {
         ..Default::default()
     };
 
+    tracing::info!("eframe::run_native starting");
     eframe::run_native(
         brand::WINDOW_TITLE,
         options,
         Box::new(|cc| {
+            tracing::info!("eframe CreationContext ready");
             egui_extras::install_image_loaders(&cc.egui_ctx);
             theme::apply_theme(&cc.egui_ctx, false, 1.0);
             // Guarantee initial Win32 WS_VISIBLE / SW_SHOW presentation on Windows 11 + winit 0.30.

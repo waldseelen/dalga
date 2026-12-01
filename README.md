@@ -7,11 +7,11 @@
 </p>
 
 <p align="center">
-  <strong>Dalga</strong> — Local-first, pure-Rust YouTube Music desktop player &amp; playlist studio (<code>ytm-gui</code> + <code>ytm</code>) for Linux &amp; Windows.
+  <strong>Dalga</strong> — Local-first, pure-Rust YouTube Music desktop player &amp; playlist studio (<code>dalga</code> + <code>dalga-cli</code>) for Linux &amp; Windows.
 </p>
 
 <p align="center">
-  <a href="https://github.com/waldseelen/YTMUSICFY/releases"><img alt="Version 0.4.2" src="https://img.shields.io/badge/version-0.4.2-4CAF80?style=flat-square"></a>
+  <a href="https://github.com/waldseelen/YTMUSICFY/releases"><img alt="Version 0.6.0" src="https://img.shields.io/badge/version-0.6.0-4CAF80?style=flat-square"></a>
   <a href="LICENSE-MIT"><img alt="License MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square"></a>
   <img alt="Platforms Linux & Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-222834?style=flat-square">
   <img alt="Rust 1.85+" src="https://img.shields.io/badge/rust-1.85%2B-orange?style=flat-square">
@@ -29,14 +29,14 @@ Instead of wrapping YouTube Music in Electron or a heavy browser process, **Dalg
 
 ## Why Dalga?
 
-- **Zero Electron / WebView Overhead:** Native `eframe`/`egui` desktop studio (`ytm-gui`), terminal dashboard (`ytm tui`), and scriptable CLI (`ytm`).
+- **Zero Electron / WebView Overhead:** Native `eframe`/`egui` desktop studio (`dalga`), terminal dashboard (`dalga-cli tui`), and scriptable CLI (`dalga-cli`).
 - **Offline-First Resilience:** SQLite-backed library, playlists, Home shelves, and lyrics cache (`schema v4`) hydrate instantly on launch and remain browsable even when your network or session goes offline.
 - **No Unattended Background Scraping:** Uses your existing YouTube Music browser cookies explicitly on demand—plus a one-click **Refresh Session** flow that opens YouTube Music and imports the renewed session once ready.
 - **Safety-Locked Playlist Engineering:** `FetchManifest` completeness checks, `PlanFingerprint` staleness guards, chunked verified writes, SQLite pre-mutation snapshots with restore diffs, and `StrictLock` / `QuickLike` controls.
 
 ---
 
-## What's Inside Dalga (`v0.4.2`)
+## What's Inside Dalga (`v0.6.0`)
 
 | Area | Highlights |
 | :--- | :--- |
@@ -55,7 +55,7 @@ Instead of wrapping YouTube Music in Electron or a heavy browser process, **Dalg
 | **Unified Chrome & Status Ribbon** | Top bar with Back/Forward history, centered search, interactive **Status Ribbon** ticker (error/staged/hint/greeting priority + 50-item history popup + click-to-undo/Sync), and collapsible **Studio Tools** sidebar. |
 | **Typeahead Instant Search** | Debounced InnerTube autocomplete + live categorized dropdown (`Top Match`, `Songs`, `Artist`, `Album`) with full keyboard navigation (`Up`/`Down`/`Enter`/`Esc`) and 12-item recent history. |
 | **Playback, Drawers & Lightbox** | Headless `mpv` IPC with 15s prefetch, MPRIS2/SMTC OS media controls, independent right-hand **Queue** & **Lyrics** drawers, and click-to-zoom **Album Artwork Lightbox**. |
-| **Playlist Studio (`ytm` + GUI)** | Exact/fuzzy **Dedupe**, `O(N log N)` LIS minimal-move **Sort**, **Set Algebra** (`diff`, `intersect`, `merge`), **Health** (`UGC -> Official ATV` upgrade), **Genre Split**, and **Snapshots**. |
+| **Playlist Studio (`dalga-cli` + GUI)** | Exact/fuzzy **Dedupe**, `O(N log N)` LIS minimal-move **Sort**, **Set Algebra** (`diff`, `intersect`, `merge`), **Health** (`UGC -> Official ATV` upgrade), **Genre Split**, and **Snapshots**. |
 
 ### Mini Player (Compact & Expanded Search)
 
@@ -80,12 +80,12 @@ Instead of wrapping YouTube Music in Electron or a heavy browser process, **Dalg
 ## Download Pre-Built Releases (Linux & Windows)
 
 Pre-built archives and checksums are published on [**GitHub Releases**](https://github.com/waldseelen/YTMUSICFY/releases).  
-*(Release archive and crate identifiers preserve `ytm-architect` / `ytm` / `ytm-gui` for seamless `v0.1.x` config compatibility.)*
+*(Archives ship `dalga` / `dalga.exe` (desktop) and `dalga-cli` / `dalga-cli.exe` (CLI/TUI).)*
 
 | Platform | Target | Archive | Binaries Included |
 | :--- | :--- | :--- | :--- |
-| **Linux (x86_64)** | `x86_64-unknown-linux-gnu` | `ytm-architect-v0.4.2-linux-x86_64.tar.gz` | `ytm-gui`, `ytm` |
-| **Windows (x86_64)** | `x86_64-pc-windows-msvc` | `ytm-architect-v0.4.2-windows-x86_64.zip` | `ytm-gui.exe`, `ytm.exe` |
+| **Linux (x86_64)** | `x86_64-unknown-linux-gnu` | `dalga-v0.6.0-linux-x86_64.tar.gz` | `dalga`, `dalga-cli` |
+| **Windows (x86_64)** | `x86_64-pc-windows-msvc` | `dalga-v0.6.0-windows-x86_64.zip` | `dalga.exe`, `dalga-cli.exe` |
 
 ### Verify Checksums (`SHA256SUMS.txt`)
 
@@ -93,29 +93,29 @@ Download `SHA256SUMS.txt` alongside the archive from the [**GitHub Release**](ht
 
 #### Linux
 ```bash
-tar -xzf ytm-architect-v0.4.2-linux-x86_64.tar.gz
+tar -xzf dalga-v0.6.0-linux-x86_64.tar.gz
 sha256sum -c SHA256SUMS.txt --ignore-missing
-./ytm-architect-v0.4.2-linux-x86_64/ytm-gui
+./dalga-v0.6.0-linux-x86_64/dalga
 ```
 
 #### Windows (PowerShell)
 ```powershell
-Expand-Archive .\ytm-architect-v0.4.2-windows-x86_64.zip -DestinationPath .\dalga
-Get-FileHash .\dalga\ytm-architect-v0.4.2-windows-x86_64\ytm-gui.exe -Algorithm SHA256
-.\dalga\ytm-architect-v0.4.2-windows-x86_64\ytm-gui.exe
+Expand-Archive .\dalga-v0.6.0-windows-x86_64.zip -DestinationPath .\dalga
+Get-FileHash .\dalga\dalga.exe -Algorithm SHA256
+.\dalga\dalga.exe
 ```
 
 ### Runtime Dependencies (Not Bundled)
 
-Dalga never bundles third-party binaries. On first launch (and anytime from **Settings -> System Check**), Dalga probes `PATH` for the following tools and displays per-platform install commands:
+Dalga never bundles third-party binaries. On first launch (and anytime from **Settings -> System Check**), Dalga detects `mpv`, `yt-dlp`, and `ffmpeg` and offers a one-click **Auto Install** that downloads the official standalone Windows binaries into Dalga's managed `%LOCALAPPDATA%\dalga\data\bin\` folder (no `winget`, no system `PATH` changes, no console flashes). Manual install is also supported:
 
 | Tool | Role | Official Download / Install |
 | :--- | :--- | :--- |
-| **`mpv`** *(required for playback)* | Headless audio engine & borderless video window (YouTube Music, Radio, Local Audio/Video) | Linux: `sudo pacman -S mpv` / `sudo apt install mpv` · Windows: official [`mpv` installation guide](https://mpv.io/installation/) or `winget install mpv.net` |
+| **`mpv`** *(required for playback)* | Headless audio engine & borderless video window (YouTube Music, Radio, Local Audio/Video) | Linux: `sudo pacman -S mpv` / `sudo apt install mpv` · Windows: `scoop install mpv` or the official [`mpv` installation guide](https://mpv.io/installation/) (standalone CLI `mpv.exe`, **not** `mpv.net`) |
 | **`yt-dlp`** *(required for YouTube)* | YouTube Music stream resolution & browser cookie import | Linux: `sudo pacman -S yt-dlp` · Windows: [`yt-dlp` releases](https://github.com/yt-dlp/yt-dlp/releases) or `winget install yt-dlp.yt-dlp` |
-| **`ffmpeg`** *(optional)* | Extended media container & codec support | Linux: `sudo pacman -S ffmpeg` · Windows: [`ffmpeg` downloads](https://ffmpeg.org/download.html) or `winget install Gyan.FFmpeg` |
+| **`ffmpeg`** *(required for media & downloads)* | Extended media container & codec support | Linux: `sudo pacman -S ffmpeg` · Windows: [`ffmpeg` downloads](https://ffmpeg.org/download.html) or `winget install Gyan.FFmpeg` |
 
-> **Windows SHA-256 Verification Note:** When downloading Windows `mpv` or `yt-dlp` archives manually, verify the published SHA-256 checksum via PowerShell (`Get-FileHash <archive> -Algorithm SHA256`) before placing the binary on your `PATH`. Library inspection, offline browsing, local search, dedupe, sorting, set algebra, exports, and verified sync work standalone without external binaries.
+> **Windows SHA-256 Verification Note:** Auto Install verifies each downloaded archive/binary before placing it in `data\bin`. When downloading manually, verify the published SHA-256 via PowerShell (`Get-FileHash <archive> -Algorithm SHA256`). Library inspection, offline browsing, local search, dedupe, sorting, set algebra, exports, and verified sync work standalone without external binaries.
 
 ---
 
@@ -126,14 +126,14 @@ Requires **Rust 1.85+** (Edition 2024).
 ### Linux
 ```bash
 # Arch / Omarchy / Debian / Ubuntu build deps: dbus, xkbcommon, gtk3, openssl, sqlite
-cargo build --release --locked --bin ytm-gui --bin ytm
-./target/release/ytm-gui
+cargo build --release --locked --bin dalga --bin dalga-cli
+./target/release/dalga
 ```
 
 ### Windows (PowerShell)
 ```powershell
-cargo build --release --locked --bin ytm-gui --bin ytm
-.\target\release\ytm-gui.exe
+cargo build --release --locked --bin dalga --bin dalga-cli
+.\target\release\dalga.exe
 ```
 
 ### Linux (Hyprland Floating Rule for Mini Player)
@@ -168,52 +168,53 @@ windowrulev2 = float, title:^(Dalga Mini)$
 
 ```bash
 # Linux
-ytm auth import --file headers.txt
-ytm auth status
+dalga-cli auth import --file headers.txt
+dalga-cli auth status
 ```
 
 ```powershell
 # Windows (PowerShell)
-Get-Content headers.txt -Raw | .\ytm.exe auth import
-.\ytm.exe auth status
+Get-Content headers.txt -Raw | .\dalga-cli.exe auth import
+.\dalga-cli.exe auth status
 ```
 
 ---
 
 ## Configuration & Storage Paths
 
-Standard OS paths remain anchored at `ProjectDirs("io", "ytm-architect", "ytm-architect")` so existing configs and caches upgrade in place cleanly:
+Standard OS paths are anchored at the single-level application directory `dalga` (a legacy `ytm.sqlite` / `ytm-architect` database is migrated automatically on first launch):
 
 - **Linux:**
-  - Config: `~/.config/ytm-architect/{auth.json, config.toml, genres.toml}`
-  - Data / Cache / Snapshots: `~/.local/share/ytm-architect/{ytm.sqlite, snapshots/}`
-  - Runtime cookies (`0700`/`0600` tmpfs): `$XDG_RUNTIME_DIR/ytm-architect/`
+  - Config: `~/.config/dalga/{auth.json, config.toml, genres.toml}`
+  - Data / Cache / Snapshots: `~/.local/share/dalga/{dalga.sqlite, snapshots/}`
+  - Runtime cookies (`0700`/`0600` tmpfs): `$XDG_RUNTIME_DIR/dalga/`
 - **Windows:**
-  - Config: `%APPDATA%\ytm-architect\ytm-architect\config\`
-  - Data / Cache / Snapshots: `%LOCALAPPDATA%\ytm-architect\ytm-architect\data\`
+  - Config: `%APPDATA%\dalga\config\`
+  - Data / Cache / Snapshots: `%LOCALAPPDATA%\dalga\data\`
+  - Managed tools (`Auto Install`): `%LOCALAPPDATA%\dalga\data\bin\`
 
-Starter templates live in [`config/config.example.toml`](config/config.example.toml) and [`config/genres.example.toml`](config/genres.example.toml). Optionally set `YTM_LASTFM_API_KEY` for Last.fm genre tags.
+Starter templates live in [`config/config.example.toml`](config/config.example.toml) and [`config/genres.example.toml`](config/genres.example.toml). Optionally set `DALGA_LASTFM_API_KEY` for Last.fm genre tags.
 
 ---
 
-## CLI Command Reference (`ytm`)
+## CLI Command Reference (`dalga-cli`)
 
 Mutating CLI commands run in **dry-run preview** mode unless `--execute` is passed, and automatically save a SQLite pre-mutation snapshot before touching remote playlists.
 
 ```bash
-ytm list
-ytm inspect LM
-ytm backup all --format csv --out ./backups
-ytm snapshots list
-ytm snapshots show <SNAPSHOT_ID>
-ytm snapshots restore <SNAPSHOT_ID> --execute
+dalga-cli list
+dalga-cli inspect LM
+dalga-cli backup all --format csv --out ./backups
+dalga-cli snapshots list
+dalga-cli snapshots show <SNAPSHOT_ID>
+dalga-cli snapshots restore <SNAPSHOT_ID> --execute
 
-ytm dedupe <PLAYLIST_ID> --threshold 0.90 --duration-tol 15 --keep quality --execute
-ytm sort <PLAYLIST_ID> --by artist:asc,year:asc,title:asc --execute
-ytm set diff LM <PLAYLIST_ID> --fuzzy --into <TARGET_ID> --execute
-ytm health <PLAYLIST_ID> --find-official --prune-unavailable --upgrade --execute
-ytm split-genre <PLAYLIST_ID> --min-tracks 5 --execute
-ytm tui
+dalga-cli dedupe <PLAYLIST_ID> --threshold 0.90 --duration-tol 15 --keep quality --execute
+dalga-cli sort <PLAYLIST_ID> --by artist:asc,year:asc,title:asc --execute
+dalga-cli set diff LM <PLAYLIST_ID> --fuzzy --into <TARGET_ID> --execute
+dalga-cli health <PLAYLIST_ID> --find-official --prune-unavailable --upgrade --execute
+dalga-cli split-genre <PLAYLIST_ID> --min-tracks 5 --execute
+dalga-cli tui
 ```
 
 ---
@@ -226,8 +227,8 @@ crates/
 ├── ytm-store   # SQLite offline cache (v4: library_cache, lyrics_cache, browse_cache, staged_ops, snapshots), exports
 ├── ytm-ops     # Pure playlist engines: Dedupe, O(N log N) LIS Sort, Set Algebra, Health, Restore Diff
 ├── ytm-enrich  # Normalized SQLite enrichment cache + MusicBrainz / Deezer / Last.fm / ListenBrainz genre pipeline
-├── ytm-cli     # `ytm` CLI binary + 5-tab Ratatui TUI
-└── ytm-gui     # `ytm-gui` Dalga desktop studio: tray, Mini Player, themes, Lucide SVGs, EN/TR i18n, mpv IPC player
+├── ytm-cli     # `dalga-cli` CLI binary + 5-tab Ratatui TUI
+└── ytm-gui     # `dalga` Dalga desktop studio: tray, Mini Player, themes, Lucide SVGs, EN/TR i18n, mpv IPC player
 ```
 
 For architectural contracts and domain terms, see [`ARCHITECTURE.md`](ARCHITECTURE.md), [`SPEC.md`](SPEC.md), and [`GLOSSARY.md`](GLOSSARY.md).

@@ -57,6 +57,36 @@ fn radio_source_carries_stationuuid_and_url_roundtrip() {
 }
 
 #[test]
+fn is_remote_account_only_true_for_youtube() {
+    assert!(
+        MediaSource::YouTube {
+            video_id: "abc".to_string()
+        }
+        .is_remote_account()
+    );
+    assert!(
+        !MediaSource::Radio {
+            stationuuid: "u-1".to_string(),
+            url: "https://stream.example/live.mp3".to_string()
+        }
+        .is_remote_account()
+    );
+    assert!(
+        !MediaSource::LocalFile {
+            path: "/music/a.flac".to_string()
+        }
+        .is_remote_account()
+    );
+    assert!(
+        !MediaSource::Video {
+            source: "/videos/a.mp4".to_string(),
+            is_local: true
+        }
+        .is_remote_account()
+    );
+}
+
+#[test]
 fn play_to_track_to_play_is_lossless_for_youtube() {
     let original = PlayableItem::from(&track("q1"));
     let as_track = Track::from(&original);

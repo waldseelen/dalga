@@ -17,10 +17,13 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// Resolve OS-standard directories (`io.dalga.dalga`) via `ProjectDirs`.
+    /// Resolve OS-standard directories via `ProjectDirs`.
+    ///
+    /// Uses an empty qualifier/organization with application `dalga` so Windows resolves to
+    /// single-level `%APPDATA%\dalga\config` and `%LOCALAPPDATA%\dalga\data` (no doubled
+    /// `dalga\dalga` segment), while Linux stays `~/.config/dalga` and `~/.local/share/dalga`.
     pub fn from_project_dirs() -> Result<Self, StoreError> {
-        let dirs =
-            ProjectDirs::from("io", "dalga", "dalga").ok_or(StoreError::ProjectDirUnavailable)?;
+        let dirs = ProjectDirs::from("", "", "dalga").ok_or(StoreError::ProjectDirUnavailable)?;
         Ok(Self {
             config_dir: dirs.config_dir().to_path_buf(),
             data_dir: dirs.data_local_dir().to_path_buf(),
@@ -64,7 +67,7 @@ impl AppPaths {
 
     #[must_use]
     pub fn db_file(&self) -> PathBuf {
-        self.data_dir.join("ytm.sqlite")
+        self.data_dir.join("dalga.sqlite")
     }
 
     #[must_use]
@@ -76,6 +79,38 @@ impl AppPaths {
     #[must_use]
     pub fn bin_dir(&self) -> PathBuf {
         self.data_dir.join("bin")
+    }
+
+    /// One-time migration of a legacy database into the new `dalga.sqlite` location.
+    ///
+    /// If `dalga.sqlite` does not yet exist but a legacy database does (the old doubled
+    /// `dalga\dalga` path or the historical `ytm-architect` path), copy it once and return
+    /// the source path so the caller can log the migration. Returns `None` when nothing moved.
+    pub fn migrate_legacy_db(&self) -> Option<PathBuf> {
+        let new = self.db_file();
+        if new.exists() {
+            return None;
+        }
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Some(d) = ProjectDirs::from("io", "dalga", "dalga") {
+            let base = d.data_local_dir();
+            candidates.push(base.join("ytm.sqlite"));
+            candidates.push(base.join("dalga.sqlite"));
+        }
+        if let Some(d) = ProjectDirs::from("io", "ytm-architect", "ytm-architect") {
+            candidates.push(d.data_local_dir().join("ytm.sqlite"));
+        }
+        for cand in candidates {
+            if cand.is_file()
+                && cand != new
+                && let Some(parent) = new.parent()
+                && fs::create_dir_all(parent).is_ok()
+                && fs::copy(&cand, &new).is_ok()
+            {
+                return Some(cand);
+            }
+        }
+        None
     }
 
     /// Create `config_dir`, `data_dir`, and `snapshots_dir` if absent.
