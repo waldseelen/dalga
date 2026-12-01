@@ -46,7 +46,7 @@ pub fn show(ctx: &egui::Context, app: &mut YtmGuiApp) {
                 .spacing([12.0, 12.0])
                 .show(ui, |ui| {
                     for (idx, mode) in AppMode::ALL.iter().enumerate() {
-                        let enabled = *mode != AppMode::WatchDownload;
+                        let enabled = true;
                         if mode_card(ui, lang, *mode, enabled, current == Some(*mode)).clicked()
                             && enabled
                         {

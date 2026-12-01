@@ -6253,6 +6253,7 @@ dependencies = [
  "tracing-subscriber",
  "ytm-core",
  "ytm-enrich",
+ "ytm-media",
  "ytm-ops",
  "ytm-store",
 ]
@@ -6321,9 +6322,22 @@ dependencies = [
  "winresource",
  "ytm-core",
  "ytm-enrich",
+ "ytm-media",
  "ytm-ops",
  "ytm-store",
  "zip",
+]
+
+[[package]]
+name = "ytm-media"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -79,6 +79,7 @@ async fn handle_bootstrap_emits_auth_missing_and_hydrates_records_without_auto_r
         active_jobs: std::collections::HashMap::new(),
         next_job_id: 0,
         folder_watcher_stop: None,
+        media_dl: Default::default(),
     };
     let (tx, rx) = mpsc::channel();
     handle_bootstrap(&mut state, &tx).await;
@@ -120,6 +121,7 @@ async fn radio_mode_bootstrap_skips_youtube_network_entirely() {
         active_jobs: std::collections::HashMap::new(),
         next_job_id: 0,
         folder_watcher_stop: None,
+        media_dl: Default::default(),
     };
     let (tx, rx) = mpsc::channel();
     handle_bootstrap(&mut state, &tx).await;

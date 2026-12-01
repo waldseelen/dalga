@@ -7,6 +7,8 @@ pub enum Workspace {
     HomeExplore,
     Radio,
     LocalLibrary,
+    Watch,
+    Download,
     LibraryPlaylist,
     StudioTools,
     SafetyHistory,
@@ -14,10 +16,12 @@ pub enum Workspace {
 }
 
 impl Workspace {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::HomeExplore,
         Self::Radio,
         Self::LocalLibrary,
+        Self::Watch,
+        Self::Download,
         Self::LibraryPlaylist,
         Self::StudioTools,
         Self::SafetyHistory,
@@ -30,6 +34,8 @@ impl Workspace {
             Self::HomeExplore => "YouTube Music",
             Self::Radio => "Radio",
             Self::LocalLibrary => "Local Files",
+            Self::Watch => "Watch",
+            Self::Download => "Download",
             Self::LibraryPlaylist => "Library & Playlist",
             Self::StudioTools => "Studio Tools",
             Self::SafetyHistory => "Safety & History",
@@ -43,6 +49,8 @@ impl Workspace {
             Self::HomeExplore => GuiTab::Browse,
             Self::Radio => GuiTab::Radio,
             Self::LocalLibrary => GuiTab::LocalLibrary,
+            Self::Watch => GuiTab::Watch,
+            Self::Download => GuiTab::Download,
             Self::LibraryPlaylist => GuiTab::Inspector,
             Self::StudioTools => GuiTab::Dedupe,
             Self::SafetyHistory => GuiTab::Snapshots,
@@ -56,6 +64,8 @@ impl Workspace {
             Self::HomeExplore => &[GuiTab::Browse, GuiTab::Search, GuiTab::QueueLyrics],
             Self::Radio => &[GuiTab::Radio],
             Self::LocalLibrary => &[GuiTab::LocalLibrary],
+            Self::Watch => &[GuiTab::Watch],
+            Self::Download => &[GuiTab::Download],
             Self::LibraryPlaylist => &[GuiTab::Inspector],
             Self::StudioTools => &[
                 GuiTab::Dedupe,
@@ -76,6 +86,8 @@ impl Workspace {
             Self::HomeExplore => Color32::from_rgb(66, 150, 210),
             Self::Radio => Color32::from_rgb(220, 108, 72),
             Self::LocalLibrary => Color32::from_rgb(76, 168, 154),
+            Self::Watch => Color32::from_rgb(138, 114, 214),
+            Self::Download => Color32::from_rgb(72, 164, 198),
             Self::LibraryPlaylist => Color32::from_rgb(66, 168, 112),
             Self::StudioTools => Color32::from_rgb(206, 146, 56),
             Self::SafetyHistory => Color32::from_rgb(148, 120, 196),
@@ -89,6 +101,8 @@ impl Workspace {
             Self::HomeExplore => Color32::from_rgb(24, 34, 46),
             Self::Radio => Color32::from_rgb(46, 30, 26),
             Self::LocalLibrary => Color32::from_rgb(24, 40, 38),
+            Self::Watch => Color32::from_rgb(32, 28, 46),
+            Self::Download => Color32::from_rgb(24, 38, 44),
             Self::LibraryPlaylist => Color32::from_rgb(24, 40, 32),
             Self::StudioTools => Color32::from_rgb(44, 36, 24),
             Self::SafetyHistory => Color32::from_rgb(35, 30, 46),
@@ -103,6 +117,8 @@ pub const fn workspace_of(tab: GuiTab) -> Workspace {
         GuiTab::Browse | GuiTab::Search | GuiTab::QueueLyrics => Workspace::HomeExplore,
         GuiTab::Radio => Workspace::Radio,
         GuiTab::LocalLibrary => Workspace::LocalLibrary,
+        GuiTab::Watch => Workspace::Watch,
+        GuiTab::Download => Workspace::Download,
         GuiTab::Inspector => Workspace::LibraryPlaylist,
         GuiTab::Dedupe
         | GuiTab::SmartRoute
@@ -125,6 +141,8 @@ pub const fn tab_tooltip(tab: GuiTab) -> &'static str {
         GuiTab::LocalLibrary => {
             "Browse watched local music folders, albums, artists, and local M3U8 playlists."
         }
+        GuiTab::Watch => "Stream video URLs directly in the borderless mpv video window.",
+        GuiTab::Download => "Probe media URLs and download video or audio via yt-dlp + ffmpeg.",
         GuiTab::Search => {
             "Full YouTube Music catalog search across Songs, Videos, Albums, Artists, Playlists."
         }

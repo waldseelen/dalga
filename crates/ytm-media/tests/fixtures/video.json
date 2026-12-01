@@ -1,0 +1,13 @@
+{
+  "id": "abc123XYZ00",
+  "title": "Daft Punk - Voyager (Official Audio)",
+  "uploader": "Daft Punk",
+  "duration": 227,
+  "thumbnail": "https://i.ytimg.com/vi/abc123XYZ00/hqdefault.jpg",
+  "formats": [
+    { "format_id": "251", "acodec": "opus", "vcodec": "none" },
+    { "format_id": "137", "height": 1080, "vcodec": "avc1" },
+    { "format_id": "136", "height": 720, "vcodec": "avc1" },
+    { "format_id": "135", "height": 480, "vcodec": "avc1" }
+  ]
+}

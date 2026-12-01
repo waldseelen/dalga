@@ -61,6 +61,8 @@ pub enum Commands {
     Health(HealthArgs),
     /// Enrich track genres and split playlist idempotently by genre (dry-run by default).
     SplitGenre(SplitGenreArgs),
+    /// Download a video or audio URL via yt-dlp + ffmpeg (dry-run by default).
+    Dl(DlArgs),
     /// Launch the interactive Ratatui dashboard.
     Tui,
 }
@@ -115,6 +117,37 @@ pub enum CliSetOp {
     Diff,
     Intersect,
     Merge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CliMediaFormat {
+    Mp4,
+    Webm,
+    Mkv,
+    Mp3,
+    M4a,
+    Opus,
+}
+
+#[derive(Debug, Args)]
+pub struct DlArgs {
+    /// Source video, audio, or playlist URL.
+    pub url: String,
+    /// Target output container or audio format.
+    #[arg(long, value_enum, default_value_t = CliMediaFormat::Mp4)]
+    pub format: CliMediaFormat,
+    /// Maximum video height (e.g. 1080, 720, 480).
+    #[arg(long)]
+    pub height: Option<u32>,
+    /// Output directory (defaults to current working directory).
+    #[arg(long)]
+    pub out: Option<PathBuf>,
+    /// Allow downloading full playlists instead of single entries.
+    #[arg(long, default_value_t = false)]
+    pub playlist: bool,
+    /// Execute download (default is dry-run preview printing exact yt-dlp args).
+    #[arg(long, default_value_t = false)]
+    pub execute: bool,
 }
 
 impl From<CliExportFormat> for ytm_store::ExportFormat {
@@ -317,6 +350,22 @@ mod tests {
             Commands::Snapshots {
                 action: SnapshotCommands::Restore { execute, .. },
             } => assert!(!execute),
+            other => panic!("unexpected command: {other:?}"),
+        }
+
+        let dl = Cli::try_parse_from([
+            "dalga-cli",
+            "dl",
+            "https://example.com/watch?v=1",
+            "--format",
+            "mp3",
+        ])
+        .expect("dl");
+        match dl.command {
+            Commands::Dl(args) => {
+                assert!(!args.execute);
+                assert_eq!(args.format, CliMediaFormat::Mp3);
+            }
             other => panic!("unexpected command: {other:?}"),
         }
     }

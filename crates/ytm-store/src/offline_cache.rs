@@ -5,7 +5,7 @@ use ytm_core::{BrowsePage, LyricsPayload, PlaylistSummary};
 use crate::db::SqliteStore;
 use crate::error::StoreError;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 6;
+pub const LATEST_SCHEMA_VERSION: i64 = 7;
 
 const OFFLINE_CACHE_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS library_cache (

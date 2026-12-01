@@ -112,6 +112,8 @@ pub enum GuiTab {
     Browse,
     Radio,
     LocalLibrary,
+    Watch,
+    Download,
     Search,
     QueueLyrics,
     Inspector,
@@ -128,10 +130,12 @@ pub enum GuiTab {
 }
 
 impl GuiTab {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::Browse,
         Self::Radio,
         Self::LocalLibrary,
+        Self::Watch,
+        Self::Download,
         Self::Search,
         Self::QueueLyrics,
         Self::Inspector,
@@ -173,6 +177,8 @@ impl GuiTab {
             Self::Browse => "Home & Explore",
             Self::Radio => "Radio",
             Self::LocalLibrary => "Local Files",
+            Self::Watch => "Watch",
+            Self::Download => "Download",
             Self::Search => "Search",
             Self::QueueLyrics => "Queue & Lyrics",
             Self::Inspector => "Inspector",
@@ -217,14 +223,15 @@ impl AppMode {
         match self {
             Self::Radio => GuiTab::Radio,
             Self::LocalMusic => GuiTab::LocalLibrary,
-            Self::YouTubeMusic | Self::WatchDownload => GuiTab::Browse,
+            Self::YouTubeMusic => GuiTab::Browse,
+            Self::WatchDownload => GuiTab::Watch,
         }
     }
 
     /// Whether startup may verify the InnerTube session and load the YT library.
     #[must_use]
     pub const fn yt_enabled(self) -> bool {
-        matches!(self, Self::YouTubeMusic | Self::WatchDownload)
+        matches!(self, Self::YouTubeMusic)
     }
 }
 

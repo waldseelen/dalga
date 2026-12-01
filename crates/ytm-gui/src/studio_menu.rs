@@ -45,6 +45,16 @@ pub fn show_primary_sidebar_nav(
             icon: Icon::Globe,
             label: Workspace::HomeExplore.label().to_string(),
         },
+        NavItem {
+            ws: Workspace::Watch,
+            icon: Icon::Monitor,
+            label: tr(lang, Key::WatchTitle).to_string(),
+        },
+        NavItem {
+            ws: Workspace::Download,
+            icon: Icon::Download,
+            label: tr(lang, Key::DlTitle).to_string(),
+        },
     ];
     let studio = vec![
         NavItem {

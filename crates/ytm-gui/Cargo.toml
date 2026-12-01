@@ -38,6 +38,7 @@ tracing-subscriber.workspace = true
 zip.workspace = true
 ytm-core.workspace = true
 ytm-enrich.workspace = true
+ytm-media.workspace = true
 ytm-ops.workspace = true
 ytm-store.workspace = true
 

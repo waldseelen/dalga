@@ -73,6 +73,36 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
                 let _ = app.cmd_tx.send(WorkerCmd::InstallDependency(next));
             }
         }
+        WorkerEvent::MediaProbed(res) => match res {
+            Ok(info) => {
+                app.media_dl.selected_entries =
+                    info.entries.iter().map(|e| e.url.clone()).collect();
+                app.media_dl.probe_state = AsyncState::Ready(info);
+            }
+            Err(err) => {
+                let now = app.now_ms();
+                app.status_bus.push_info(false, err.clone(), now);
+                app.media_dl.probe_state = AsyncState::Failed(err);
+            }
+        },
+        WorkerEvent::MediaJobsUpdated(jobs) => {
+            app.media_dl.jobs = jobs;
+        }
+        WorkerEvent::WatchResolved { item, add_to_queue } => {
+            app.watch_ui.resolving = false;
+            if add_to_queue {
+                let title = item.title.clone();
+                if app.play_queue.append_item(item.clone()) {
+                    crate::playback_ops::start_playing_item(&item, app);
+                }
+                let now = app.now_ms();
+                app.status_bus
+                    .push_info(true, format!("Queued video: {title}"), now);
+            } else {
+                app.play_queue.start_with_items(vec![item.clone()], 0, 1);
+                crate::playback_ops::start_playing_item(&item, app);
+            }
+        }
         _ => {}
     }
 }

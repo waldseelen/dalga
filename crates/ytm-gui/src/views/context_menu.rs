@@ -225,6 +225,16 @@ pub fn attach_context_menu(
                         ui.close_menu();
                     }
                 }
+                ContextActionId::DownloadMedia => {
+                    if let ContextTarget::Track { track, .. } = &target
+                        && !track.video_id.is_empty()
+                        && icon_text_button(ui, Icon::Download, tr(lang, Key::DlTitle), 13.0, true)
+                            .clicked()
+                    {
+                        actions.push(PlayAction::OpenDownloadUrl(target.ytm_url()));
+                        ui.close_menu();
+                    }
+                }
             }
         }
 

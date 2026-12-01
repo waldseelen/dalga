@@ -8,6 +8,8 @@ pub mod context_menu_model;
 pub mod dedupe;
 pub mod dedupe_controls;
 pub mod dedupe_state;
+pub mod download;
+pub mod download_queue;
 pub mod genre_split;
 pub mod genres_snapshots;
 pub mod health;
@@ -43,6 +45,7 @@ pub mod split_diff;
 pub mod split_pane;
 pub mod sync;
 pub mod system_check;
+pub mod watch;
 
 use eframe::egui;
 

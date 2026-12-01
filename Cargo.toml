@@ -5,6 +5,7 @@ members = [
     "crates/ytm-store",
     "crates/ytm-ops",
     "crates/ytm-enrich",
+    "crates/ytm-media",
     "crates/ytm-cli",
     "crates/ytm-gui",
 ]
@@ -59,3 +60,4 @@ ytm-core = { path = "crates/ytm-core" }
 ytm-store = { path = "crates/ytm-store" }
 ytm-ops = { path = "crates/ytm-ops" }
 ytm-enrich = { path = "crates/ytm-enrich" }
+ytm-media = { path = "crates/ytm-media" }

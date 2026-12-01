@@ -1,0 +1,10 @@
+{
+  "_type": "playlist",
+  "id": "PL_SYNTH_01",
+  "title": "Night Drive Synth",
+  "uploader": "Dalga Curations",
+  "entries": [
+    { "id": "vid001", "title": "Track One", "duration": 180 },
+    { "id": "vid002", "title": "Track Two", "url": "https://www.youtube.com/watch?v=vid002", "duration": 240 }
+  ]
+}

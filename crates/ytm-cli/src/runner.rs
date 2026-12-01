@@ -234,6 +234,7 @@ where
         Commands::Set(args) => handle_set(ctx, args).await?,
         Commands::Health(args) => handle_health(ctx, args).await?,
         Commands::SplitGenre(args) => handle_split_genre(ctx, args).await?,
+        Commands::Dl(args) => crate::download::run_dl_command(args).await?,
         Commands::Tui => {
             let app = build_tui_app(ctx.client, ctx.store).await?;
             tui_runner(app)?;

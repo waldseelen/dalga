@@ -56,10 +56,11 @@ pub enum Icon {
     Tags,
     GitCompare,
     Bell,
+    Download,
 }
 
 impl Icon {
-    pub const ALL: [Self; 53] = [
+    pub const ALL: [Self; 54] = [
         Self::Play,
         Self::Pause,
         Self::Stop,
@@ -113,6 +114,7 @@ impl Icon {
         Self::Tags,
         Self::GitCompare,
         Self::Bell,
+        Self::Download,
     ];
 
     /// Stable URI key used by `egui_extras` SVG loader cache.
@@ -172,6 +174,7 @@ impl Icon {
             Self::Tags => "bytes://lucide/tags.svg",
             Self::GitCompare => "bytes://lucide/git-compare.svg",
             Self::Bell => "bytes://lucide/bell.svg",
+            Self::Download => "bytes://lucide/download.svg",
         }
     }
 
@@ -232,6 +235,7 @@ impl Icon {
             Self::Tags => include_bytes!("../../../assets/icons/tags.svg"),
             Self::GitCompare => include_bytes!("../../../assets/icons/git-compare.svg"),
             Self::Bell => include_bytes!("../../../assets/icons/bell.svg"),
+            Self::Download => include_bytes!("../../../assets/icons/download.svg"),
         }
     }
 

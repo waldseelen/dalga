@@ -1,4 +1,5 @@
 pub mod db;
+pub mod download_jobs;
 pub mod error;
 pub mod export;
 pub mod local_favorites;
@@ -17,6 +18,7 @@ pub mod staged_ops;
 pub mod traits;
 
 pub use db::SqliteStore;
+pub use download_jobs::{DownloadJobRow, MAX_PERSISTED_DOWNLOAD_JOBS};
 pub use error::StoreError;
 pub use export::{export_playlist_to_path, export_playlist_to_string, import_playlist_from_json};
 pub use local_favorites::MAX_LOCAL_FAVORITES;

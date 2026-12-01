@@ -32,6 +32,7 @@ pub enum PlayAction {
     },
     SearchMyLibrary(String),
     PlayLocalTrack(ytm_store::LocalTrack),
+    OpenDownloadUrl(String),
 }
 
 /// Dispatch playback, queue, like, radio, and browse intents onto `app`.
@@ -115,6 +116,10 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
                 let item = PlayableItem::from_local_track(&lt);
                 app.play_queue.start_with_items(vec![item.clone()], 0, 1);
                 start_playing_item(&item, app);
+            }
+            PlayAction::OpenDownloadUrl(url) => {
+                app.media_dl.url_input = url;
+                app.active_tab = GuiTab::Download;
             }
         }
     }

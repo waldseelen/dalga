@@ -64,6 +64,12 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         GuiTab::LocalLibrary => {
             views::local_library::show(ui, app);
         }
+        GuiTab::Watch => {
+            views::watch::show(ui, app);
+        }
+        GuiTab::Download => {
+            views::download::show(ui, app);
+        }
         GuiTab::Search => {
             let lang = app.lang();
             pending_actions = views::search::show(

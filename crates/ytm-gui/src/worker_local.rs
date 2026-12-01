@@ -131,7 +131,7 @@ pub(crate) fn handle_local_cmd(
             });
             None
         }
-        other => Some(other),
+        other => crate::worker_media_dl::handle_media_dl_cmd(state, other, tx, ctx),
     }
 }
 

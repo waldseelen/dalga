@@ -164,6 +164,24 @@ pub enum WorkerCmd {
     },
     LocalLoadFavorites,
     InstallDependency(crate::dep_check::DepKind),
+    MediaLoadJobs,
+    MediaProbe {
+        url: String,
+    },
+    MediaEnqueue {
+        title: String,
+        spec: ytm_media::DownloadSpec,
+    },
+    MediaCancel {
+        id: ytm_media::JobId,
+    },
+    MediaRetry {
+        id: ytm_media::JobId,
+    },
+    WatchOpen {
+        url: String,
+        add_to_queue: bool,
+    },
     CancelJob(JobId),
 }
 
@@ -290,6 +308,12 @@ pub enum WorkerEvent {
     DependencyInstalled {
         kind: crate::dep_check::DepKind,
         result: Result<String, String>,
+    },
+    MediaProbed(Result<ytm_media::ProbeInfo, String>),
+    MediaJobsUpdated(Vec<ytm_media::DownloadJob>),
+    WatchResolved {
+        item: crate::media_source::PlayableItem,
+        add_to_queue: bool,
     },
 }
 

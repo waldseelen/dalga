@@ -131,6 +131,8 @@ impl YtmGuiApp {
             radio: crate::radio_state::RadioState::default(),
             radio_ctx: None,
             local_lib: crate::local_state::LocalLibraryState::default(),
+            media_dl: crate::media_dl_state::DownloadViewState::default(),
+            watch_ui: crate::media_dl_state::WatchViewState::default(),
             favorite_ids: HashSet::new(),
             system_check_open: false,
             mode_picker_open: false,

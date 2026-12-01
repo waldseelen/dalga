@@ -32,6 +32,11 @@ async fn main() -> Result<()> {
     let config = load_app_config(&paths)?;
     let verifier = LiveSessionVerifier;
 
+    // Handle `dl` before requiring YouTube Music credentials.
+    if let Commands::Dl(ref args) = cli.command {
+        return ytm_cli::run_dl_command(args).await;
+    }
+
     // Handle `auth import` before requiring existing saved `auth.json`.
     if let Commands::Auth {
         action: AuthCommands::Import { ref file },

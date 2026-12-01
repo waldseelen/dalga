@@ -191,6 +191,11 @@ impl PlayQueue {
         self.insert_item(PlayableItem::from(&track), false)
     }
 
+    /// Append a multi-source [`PlayableItem`] to the end of the queue.
+    pub fn append_item(&mut self, item: PlayableItem) -> bool {
+        self.insert_item(item, false)
+    }
+
     /// Replace upcoming tracks (after `current_index`) with `radio_tracks`, preserving active item.
     pub fn replace_upcoming(&mut self, radio_tracks: Vec<Track>) {
         let items = into_items(radio_tracks);

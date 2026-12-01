@@ -158,6 +158,7 @@ pub enum ContextActionId {
     OpenInYtm,
     SearchOnYoutube,
     CopyLink,
+    DownloadMedia,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,6 +280,12 @@ pub fn build_menu_spec(
             id: ContextActionId::CopyLink,
             enabled: true,
         });
+        if matches!(target, ContextTarget::Track { .. }) {
+            items.push(ContextMenuItemSpec {
+                id: ContextActionId::DownloadMedia,
+                enabled: true,
+            });
+        }
     }
     items
 }

@@ -142,6 +142,8 @@ pub struct YtmGuiApp {
     pub(crate) radio: crate::radio_state::RadioState,
     pub(crate) radio_ctx: Option<crate::radio_context::StationContext>,
     pub(crate) local_lib: crate::local_state::LocalLibraryState,
+    pub(crate) media_dl: crate::media_dl_state::DownloadViewState,
+    pub(crate) watch_ui: crate::media_dl_state::WatchViewState,
     pub(crate) favorite_ids: HashSet<String>,
     pub(crate) system_check_open: bool,
     /// First-run mode picker is visible (persisted `app_mode` is `None`).

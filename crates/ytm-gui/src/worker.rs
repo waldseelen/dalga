@@ -61,6 +61,7 @@ pub(crate) struct BackendState {
     pub(crate) active_jobs: HashMap<JobId, Arc<AtomicBool>>,
     pub(crate) next_job_id: u64,
     pub(crate) folder_watcher_stop: Option<Arc<AtomicBool>>,
+    pub(crate) media_dl: crate::worker_media_dl::MediaDlManager,
 }
 
 impl BackendState {
@@ -173,6 +174,7 @@ async fn worker_loop(
         active_jobs: HashMap::new(),
         next_job_id: 0,
         folder_watcher_stop: None,
+        media_dl: Default::default(),
     };
 
     while let Some(cmd) = cmd_rx.recv().await {

@@ -49,6 +49,7 @@ fn context_targets_yield_expected_action_sets() {
             ContextActionId::OpenInYtm,
             ContextActionId::SearchOnYoutube,
             ContextActionId::CopyLink,
+            ContextActionId::DownloadMedia,
         ]
     );
     assert!(
