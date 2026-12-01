@@ -1,10 +1,4 @@
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-
-use ytm_media::{
-    AudioFormat, Container, DownloadSpec, Preset, parse_probe_json, presets_for, run_download,
-};
+use ytm_media::{Container, Preset, parse_probe_json, presets_for};
 
 #[test]
 fn parses_single_video_and_playlist_fixtures() {
@@ -37,6 +31,10 @@ fn parses_single_video_and_playlist_fixtures() {
 #[tokio::test]
 async fn fake_runner_streams_progress_and_returns_final_path() {
     use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use ytm_media::{AudioFormat, DownloadSpec, run_download};
 
     let tmp = tempfile::tempdir().expect("tempdir");
     let fake_bin = tmp.path().join("fake-yt-dlp.sh");

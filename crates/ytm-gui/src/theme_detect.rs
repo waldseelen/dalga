@@ -100,7 +100,7 @@ pub fn detect_os_dark_mode() -> bool {
     #[cfg(target_os = "windows")]
     {
         // Direct in-process Registry read via RegGetValueW — zero `reg.exe` subprocesses.
-        detect_windows_apps_light_theme().map_or(true, |light| !light)
+        detect_windows_apps_light_theme().is_none_or(|light| !light)
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {

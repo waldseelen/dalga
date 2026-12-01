@@ -45,7 +45,7 @@ pub fn spawn_windows_visibility_watchdog(cc: &eframe::CreationContext<'_>) {
                         ShowWindowAsync(hwnd, SW_SHOW);
                         SetForegroundWindow(hwnd);
                     }
-                    egui_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    egui_ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Visible(true));
                     egui_ctx.request_repaint();
                 } else {
                     break;
