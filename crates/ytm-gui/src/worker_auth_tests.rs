@@ -82,7 +82,7 @@ async fn handle_bootstrap_emits_auth_missing_and_hydrates_records_without_auto_r
         media_dl: Default::default(),
     };
     let (tx, rx) = mpsc::channel();
-    handle_bootstrap(&mut state, &tx).await;
+    handle_bootstrap(&mut state, &tx, &eframe::egui::Context::default()).await;
     drop(tx);
 
     let events: Vec<WorkerEvent> = rx.into_iter().collect();
@@ -124,7 +124,7 @@ async fn radio_mode_bootstrap_skips_youtube_network_entirely() {
         media_dl: Default::default(),
     };
     let (tx, rx) = mpsc::channel();
-    handle_bootstrap(&mut state, &tx).await;
+    handle_bootstrap(&mut state, &tx, &eframe::egui::Context::default()).await;
     drop(tx);
 
     let events: Vec<WorkerEvent> = rx.into_iter().collect();

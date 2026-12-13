@@ -110,7 +110,7 @@ pub async fn import_browser_auth_inner(
             .as_deref(),
     );
 
-    let mut last_err = String::new();
+    let mut failures = crate::cookie_errors::FailureCollector::default();
     for spec in browser.ytdlp_candidates() {
         if spec.ends_with("+gnomekeyring") && !gnome_ok {
             continue;
@@ -154,7 +154,7 @@ pub async fn import_browser_auth_inner(
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         if !stderr.is_empty() {
             tracing::warn!(browser = %spec, stderr = %stderr, "yt-dlp cookie extraction failed");
-            last_err = stderr;
+            failures.record(stderr);
         }
         // On Windows, if Brave/Chrome/Edge holds a lock on Cookies DB, copy via FILE_SHARE_* and retry.
         if cfg!(windows)
@@ -192,31 +192,20 @@ pub async fn import_browser_auth_inner(
                     let err2 = String::from_utf8_lossy(&out2.stderr).trim().to_string();
                     if !err2.is_empty() {
                         tracing::warn!(browser = %staged_spec, stderr = %err2, "Staged yt-dlp cookie extraction failed");
-                        last_err = err2;
+                        failures.record(err2);
                     }
                 }
             }
         }
-        if last_err.contains("secretstorage") {
-            anyhow::bail!(
-                "yt-dlp needs Python `secretstorage` to decrypt {} keyring cookies. Run: sudo pacman -S python-secretstorage",
-                browser.label()
-            );
-        }
     }
 
-    anyhow::bail!(
-        "yt-dlp failed reading {} cookies: {}",
+    anyhow::bail!(crate::cookie_errors::explain_cookie_failure(
         browser.label(),
-        if last_err.is_empty() {
-            "no signed-in YouTube Music cookies found".to_string()
-        } else {
-            last_err
-        }
-    );
+        failures.best()
+    ));
 }
 
-/// Reads clipboard text asynchronously off the UI thread (`wl-paste`/`xclip`/`powershell`)
+/// Reads clipboard text asynchronously off the UI thread (`wl-paste`/`xclip` on Linux, the Win32 clipboard API on Windows)
 /// to prevent Wayland `egui` clipboard freezes when pasting large DevTools headers.
 pub async fn import_clipboard_auth_inner(
     paths: &AppPaths,
@@ -229,11 +218,18 @@ pub async fn import_clipboard_auth_inner(
     import_auth_inner(paths, cfg, &raw).await
 }
 
+#[cfg(windows)]
 async fn read_system_clipboard_async() -> Result<String> {
-    #[cfg(windows)]
-    let candidates: &[(&str, &[&str])] =
-        &[("powershell", &["-NoProfile", "-Command", "Get-Clipboard"])];
-    #[cfg(not(windows))]
+    // Win32 API on a blocking thread: no `powershell.exe` spawn (~200-400 ms) and no console flash.
+    let text = tokio::task::spawn_blocking(crate::win_clipboard::read_text)
+        .await
+        .map_err(|e| anyhow::anyhow!("Clipboard read task failed: {e}"))?
+        .map_err(|e| anyhow::anyhow!(e))?;
+    text.ok_or_else(|| anyhow::anyhow!("Clipboard has no text."))
+}
+
+#[cfg(not(windows))]
+async fn read_system_clipboard_async() -> Result<String> {
     let candidates: &[(&str, &[&str])] = &[
         ("wl-paste", &["--no-newline"]),
         ("xclip", &["-o", "-selection", "clipboard"]),
@@ -258,6 +254,7 @@ async fn read_system_clipboard_async() -> Result<String> {
 pub(crate) async fn handle_bootstrap(
     state: &mut crate::worker::BackendState,
     tx: &std::sync::mpsc::Sender<crate::state::WorkerEvent>,
+    ctx: &eframe::egui::Context,
 ) {
     use ytm_core::InnerTubeClientTrait;
     use ytm_store::SnapshotStore;
@@ -295,6 +292,18 @@ pub(crate) async fn handle_bootstrap(
     }
     if let Ok(snaps) = state.store.list_snapshots(None).await {
         let _ = tx.send(crate::state::WorkerEvent::SnapshotsLoaded(Ok(snaps)));
+    }
+
+    let browser_refresh =
+        state.config.auto_refresh_browser_cookies && state.config.preferred_browser.is_some();
+    if !browser_refresh && let Some(client) = &state.client {
+        crate::worker_bootstrap::spawn_session_and_library(
+            std::sync::Arc::clone(client),
+            std::sync::Arc::clone(&state.store),
+            tx.clone(),
+            ctx.clone(),
+        );
+        return;
     }
 
     let mut verify_err: Option<String> = None;

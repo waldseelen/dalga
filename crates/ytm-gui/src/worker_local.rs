@@ -8,7 +8,6 @@ use eframe::egui;
 use notify::{RecursiveMode, Watcher};
 use ytm_store::export_local_playlist_m3u8;
 
-use crate::auth_store::save_gui_config;
 use crate::state::{WorkerCmd, WorkerEvent};
 use crate::worker::BackendState;
 
@@ -48,7 +47,7 @@ pub(crate) fn handle_local_cmd(
                 .iter()
                 .map(|p| p.to_string_lossy().to_string())
                 .collect();
-            let _ = save_gui_config(&state.paths, &state.config);
+            crate::worker_config::save_config(&state.paths, &state.config, tx);
             let artwork_dir = state.paths.data_dir().join("artwork");
             spawn_local_scan(
                 Arc::clone(&state.store),
@@ -140,6 +139,10 @@ pub(crate) fn handle_local_cmd(
                 let _ = tx.send(WorkerEvent::DependencyInstalled { kind, result: res });
                 ctx.request_repaint();
             });
+            None
+        }
+        WorkerCmd::DetectDeps => {
+            crate::dep_probe::spawn_probe(tx.clone(), ctx.clone());
             None
         }
         WorkerCmd::ExportMaintenanceLog { target_dir } => {

@@ -108,7 +108,7 @@ pub fn show(
         SidebarSearchMode::AllTracks => tr(lang, Key::SidebarTrackFilterHint),
     };
     let prev_filter = sidebar_filter.clone();
-    let box_w = (ui.available_width() - 42.0).clamp(140.0, 220.0);
+    let box_w = (ui.available_width() - 52.0).clamp(100.0, 220.0);
     search_box_with_clear(
         ui,
         "sidebar_filter_box",
@@ -145,7 +145,7 @@ pub fn show(
     }
     ui.horizontal(|ui| {
         let stage_lbl = format!("+ {}", tr(lang, Key::SidebarStageCreate));
-        let input_w = (ui.available_width() - 82.0).clamp(110.0, 175.0);
+        let input_w = (ui.available_width() - 92.0).clamp(80.0, 175.0);
         let new_resp = ui.add(
             egui::TextEdit::singleline(new_playlist_title)
                 .hint_text(tr(lang, Key::SidebarNewPlaylistHint))

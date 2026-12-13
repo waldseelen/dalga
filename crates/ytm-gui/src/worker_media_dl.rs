@@ -104,6 +104,24 @@ pub(crate) fn handle_media_dl_cmd(
             }
             None
         }
+        WorkerCmd::MediaEnqueueTorrent { input, out_dir } => {
+            let aria2c = resolve_tool_binary(DepKind::Aria2c);
+            match crate::worker_torrent::plan_enqueue(&input, &out_dir, aria2c.as_deref()) {
+                Ok((title, spec)) => {
+                    return handle_media_dl_cmd(
+                        state,
+                        WorkerCmd::MediaEnqueue { title, spec },
+                        tx,
+                        ctx,
+                    );
+                }
+                Err(reason) => {
+                    let _ = tx.send(WorkerEvent::MediaTorrentRejected(reason));
+                    ctx.request_repaint();
+                }
+            }
+            None
+        }
         WorkerCmd::MediaCancel { id } => {
             let now = chrono::Utc::now().timestamp();
             if let Some(flag) = state.media_dl.cancels.lock().expect("cancels").get(&id) {
@@ -252,6 +270,9 @@ async fn execute_one_job(
     tx: &Sender<WorkerEvent>,
     ctx: &egui::Context,
 ) -> Result<PathBuf, String> {
+    if ytm_media::looks_like_torrent(&spec.url) {
+        return crate::worker_torrent::execute(id, spec, cancel, queue, tx, ctx).await;
+    }
     let yt_dlp = resolve_tool_binary(DepKind::YtDlp)
         .ok_or_else(|| "yt-dlp not found (open System Check)".to_string())?;
     let ffmpeg = resolve_tool_binary(DepKind::Ffmpeg)

@@ -12,13 +12,14 @@ use ytm_store::{AppPaths, EnrichmentCacheStore, SqliteStore};
 #[path = "worker_jobs.rs"]
 mod worker_jobs;
 
-use crate::auth_store::{active_cookie_jar_path, save_gui_config};
+use crate::auth_store::active_cookie_jar_path;
 use crate::state::{GuiAppConfig, JobId, WorkerCmd, WorkerEvent};
 use crate::worker_auth::{
     handle_bootstrap, import_auth_inner, import_browser_auth_inner, import_clipboard_auth_inner,
 };
+use crate::worker_auth_finish::{finish_auth_import, import_auth_file_cmd};
 use crate::worker_exec::{
-    cache_fetched_playlist, hydrate_gui_startup_state, load_config, load_playlist_with_manifest,
+    cache_fetched_playlist, hydrate_gui_startup_state, load_playlist_with_manifest,
     load_saved_client, persist_staged_entries, sync_library_cache,
 };
 use crate::worker_index::spawn_index_all_job;
@@ -74,52 +75,12 @@ impl BackendState {
     }
 }
 
-fn emit_audio_config(state: &BackendState, tx: &Sender<WorkerEvent>) {
+pub(crate) fn emit_audio_config(state: &BackendState, tx: &Sender<WorkerEvent>) {
     let _ = tx.send(WorkerEvent::AudioConfigUpdated {
         cookie_jar: active_cookie_jar_path(&state.paths),
         quality: state.config.audio_quality,
         preferred_browser: state.config.preferred_browser,
     });
-}
-
-async fn finish_auth_import(
-    state: &mut BackendState,
-    res: anyhow::Result<(InnerTubeClient<ReqwestTransport>, ytm_core::SessionStatus)>,
-    preferred_browser: Option<crate::worker_auth::BrowserKind>,
-    ok_msg: String,
-    err_prefix: &str,
-    tx: &Sender<WorkerEvent>,
-) {
-    match res {
-        Ok((client, status)) => {
-            let client = Arc::new(client);
-            state.client = Some(Arc::clone(&client));
-            if let Some(browser) = preferred_browser {
-                state.config.preferred_browser = Some(browser);
-                let _ = save_gui_config(&state.paths, &state.config);
-            }
-            emit_audio_config(state, tx);
-            let _ = tx.send(WorkerEvent::SessionLoaded(Ok(status)));
-            let _ = tx.send(WorkerEvent::StatusToast {
-                ok: true,
-                message: ok_msg,
-            });
-            let libs = client
-                .get_library_playlists()
-                .await
-                .map_err(|e| e.to_string());
-            if let Ok(list) = &libs {
-                sync_library_cache(&state.store, list);
-            }
-            let _ = tx.send(WorkerEvent::LibraryLoaded(libs));
-        }
-        Err(e) => {
-            let _ = tx.send(WorkerEvent::StatusToast {
-                ok: false,
-                message: format!("{err_prefix}: {e}"),
-            });
-        }
-    }
 }
 
 async fn worker_loop(
@@ -146,7 +107,7 @@ async fn worker_loop(
         );
     }
     crate::theme_detect::spawn_theme_watcher(evt_tx.clone(), egui_ctx.clone());
-    let config = load_config(&paths);
+    let config = crate::worker_config::load_config_notify(&paths, &evt_tx);
     let store = match SqliteStore::open(&paths.db_file(), Some(paths.snapshots_dir())) {
         Ok(s) => Arc::new(s),
         Err(e) => {
@@ -179,8 +140,10 @@ async fn worker_loop(
 
     while let Some(cmd) = cmd_rx.recv().await {
         handle_cmd(&mut state, cmd, &evt_tx, &egui_ctx).await;
+        crate::worker_config::flush_protection_warning(&evt_tx);
         egui_ctx.request_repaint();
     }
+    crate::worker_bootstrap::abort_pending();
 }
 
 async fn handle_cmd(
@@ -201,7 +164,7 @@ async fn handle_cmd(
                 let _ = tx.send(WorkerEvent::BrowseCacheHydrated(home_page));
             }
             hydrate_gui_startup_state(&state.store, state.config.mutation_policy, tx);
-            handle_bootstrap(state, tx).await;
+            handle_bootstrap(state, tx, ctx).await;
         }
         WorkerCmd::CancelJob(job_id) => {
             if let Some(flag) = state.active_jobs.remove(&job_id) {
@@ -214,12 +177,12 @@ async fn handle_cmd(
         }
         WorkerCmd::SetAudioQuality(quality) => {
             state.config.audio_quality = quality;
-            let _ = save_gui_config(&state.paths, &state.config);
+            crate::worker_config::save_config(&state.paths, &state.config, tx);
             emit_audio_config(state, tx);
         }
         WorkerCmd::UpdateGuiConfig(new_cfg) => {
             state.config = new_cfg.clone();
-            let _ = save_gui_config(&state.paths, &state.config);
+            crate::worker_config::save_config(&state.paths, &state.config, tx);
             emit_audio_config(state, tx);
             let _ = tx.send(WorkerEvent::MutationPolicyLoaded(
                 state.config.mutation_policy,
@@ -252,6 +215,7 @@ async fn handle_cmd(
             )
             .await;
         }
+        WorkerCmd::ImportAuthFile(path) => import_auth_file_cmd(state, path, tx).await,
         WorkerCmd::ImportClipboardAuth => {
             let _ = tx.send(WorkerEvent::StatusToast {
                 ok: true,

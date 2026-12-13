@@ -8,14 +8,16 @@ use crate::browser_launch::SessionRefreshState;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, icon_text_button};
 use crate::state::{AsyncState, BrowserKind, WorkerCmd};
+use crate::theme::Palette;
 use crate::views::async_banner;
-use crate::views::layout_helpers::centered_container;
+use crate::views::layout_helpers::{centered_container, page_header};
 
 pub struct AuthAudioConfig<'a> {
     pub quality: &'a mut AudioQuality,
     pub cookie_bridge_active: bool,
     pub pending_quality: Option<AudioQuality>,
     pub refresh_state: &'a SessionRefreshState,
+    pub pal: Palette,
 }
 
 pub fn show(
@@ -27,7 +29,7 @@ pub fn show(
     audio: AuthAudioConfig<'_>,
     cmd_tx: &Sender<WorkerCmd>,
 ) -> (bool, bool) {
-    centered_container(ui, 880.0, |ui| {
+    centered_container(ui, crate::tokens::CONTENT_MAX_NARROW, |ui| {
         egui::ScrollArea::vertical()
             .id_salt("auth_panel_scroll")
             .auto_shrink([false, false])
@@ -48,14 +50,23 @@ fn show_inner(
     cmd_tx: &Sender<WorkerCmd>,
 ) -> (bool, bool) {
     let mut trigger_refresh = false;
-    ui.heading(tr(lang, Key::AuthTitle));
+    page_header(
+        ui,
+        &audio.pal,
+        Some(Icon::User),
+        tr(lang, Key::AuthTitle),
+        |_| {},
+    );
     match session {
         AsyncState::Ready(s) => {
             ui.colored_label(
-                egui::Color32::from_rgb(90, 200, 120),
+                ui.visuals().selection.stroke.color,
                 format!(
-                    "Active Session: {} ({}) | authuser={} | page_id={}",
-                    s.account_name.as_deref().unwrap_or("unknown"),
+                    "{} {} ({}) | authuser={} | page_id={}",
+                    tr(lang, Key::AuthActiveSession),
+                    s.account_name
+                        .as_deref()
+                        .unwrap_or(tr(lang, Key::SysUnknown)),
                     s.channel_handle.as_deref().unwrap_or("-"),
                     s.auth_user,
                     s.brand_page_id.as_deref().unwrap_or("-")
@@ -69,7 +80,7 @@ fn show_inner(
 
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.strong("Auto-Import from Browser:");
+        ui.strong(tr(lang, Key::AuthAutoImport));
         egui::ComboBox::from_id_salt("auth_browser_combo")
             .selected_text(browser.label())
             .show_ui(ui, |ui| {
@@ -102,11 +113,11 @@ fn show_inner(
         SessionRefreshState::Importing => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Importing cookies...");
+                ui.label(tr(lang, Key::AuthImporting));
             });
         }
         SessionRefreshState::Failed(err) => {
-            ui.colored_label(egui::Color32::from_rgb(235, 95, 95), err);
+            ui.colored_label(ui.visuals().error_fg_color, err);
         }
         _ => {}
     }
@@ -127,33 +138,28 @@ fn show_inner(
         }
         if audio.cookie_bridge_active {
             ui.colored_label(
-                egui::Color32::from_rgb(90, 200, 120),
-                "Cookie Bridge: Active (0600 -> web_music/tv)",
+                ui.visuals().selection.stroke.color,
+                tr(lang, Key::AuthBridgeActive),
             );
         } else {
-            ui.weak("Cookie Bridge: Anonymous (android fallback)");
+            ui.weak(tr(lang, Key::AuthBridgeAnon));
         }
     });
     let mut apply_now = false;
     if let Some(pq) = audio.pending_quality {
         ui.horizontal(|ui| {
             ui.colored_label(
-                egui::Color32::from_rgb(235, 185, 65),
-                format!(
-                    "Pending stream config ({}) — applies on next track.",
-                    pq.label()
-                ),
+                ui.visuals().warn_fg_color,
+                tr(lang, Key::AuthPendingFmt).replace("{}", pq.label()),
             );
-            if ui.button("Apply Now").clicked() {
+            if ui.button(tr(lang, Key::AuthApplyNow)).clicked() {
                 apply_now = true;
             }
         });
     }
 
     ui.add_space(8.0);
-    ui.label(
-        "DevTools Fallback: On music.youtube.com press F12 -> Network -> click Home or F5 -> filter 'youtubei/v1' -> Copy Request Headers:",
-    );
+    ui.label(tr(lang, Key::AuthDevtools));
     egui::ScrollArea::vertical()
         .max_height(220.0)
         .show(ui, |ui| {
@@ -168,7 +174,7 @@ fn show_inner(
     ui.horizontal_wrapped(|ui| {
         if ui
             .button(tr(lang, Key::AuthImportClipboard))
-            .on_hover_text("Reads system clipboard off the UI thread via wl-paste/xclip/PowerShell without freezing Wayland.")
+            .on_hover_text(tr(lang, Key::AuthClipboardHover))
             .clicked()
         {
             ui.ctx().memory_mut(|m| m.data.remove::<String>(err_id));
@@ -192,32 +198,18 @@ fn show_inner(
             let trimmed = raw_input.trim();
             if trimmed.is_empty() {
                 ui.ctx().memory_mut(|m| {
-                    m.data.insert_temp(
-                        err_id,
-                        "Enter a file path in the box above before clicking 'Import from File...'."
-                            .to_string(),
-                    );
+                    m.data
+                        .insert_temp(err_id, tr(lang, Key::AuthNeedPath).to_string());
                 });
             } else {
-                match std::fs::read_to_string(trimmed) {
-                    Ok(contents) => {
-                        ui.ctx().memory_mut(|m| m.data.remove::<String>(err_id));
-                        *raw_input = contents.clone();
-                        let _ = cmd_tx.send(WorkerCmd::ImportAuth(contents));
-                    }
-                    Err(err) => {
-                        ui.ctx().memory_mut(|m| {
-                            m.data
-                                .insert_temp(err_id, format!("Failed to read '{trimmed}': {err}"));
-                        });
-                    }
-                }
+                ui.ctx().memory_mut(|m| m.data.remove::<String>(err_id));
+                let _ = cmd_tx.send(WorkerCmd::ImportAuthFile(trimmed.to_string()));
             }
         }
     });
     if let Some(file_err) = ui.ctx().memory(|m| m.data.get_temp::<String>(err_id)) {
-        ui.colored_label(egui::Color32::from_rgb(235, 90, 90), file_err);
+        ui.colored_label(ui.visuals().error_fg_color, file_err);
     }
-    ui.small("Tip: To avoid clipboard freezes on Wayland, you can also paste a file path (e.g. /tmp/headers.txt) above and click 'Import from File...'.");
+    ui.small(tr(lang, Key::AuthTip));
     (apply_now, trigger_refresh)
 }

@@ -12,10 +12,18 @@ pub enum DepKind {
     YtDlp,
     Ffmpeg,
     Deno,
+    /// Optional: only needed for magnet links and `.torrent` files in the Download view.
+    Aria2c,
 }
 
 impl DepKind {
-    pub const ALL: [Self; 4] = [Self::Mpv, Self::YtDlp, Self::Ffmpeg, Self::Deno];
+    pub const ALL: [Self; 5] = [
+        Self::Mpv,
+        Self::YtDlp,
+        Self::Ffmpeg,
+        Self::Deno,
+        Self::Aria2c,
+    ];
 
     #[must_use]
     pub const fn binary_name(self) -> &'static str {
@@ -24,6 +32,7 @@ impl DepKind {
             Self::YtDlp => "yt-dlp",
             Self::Ffmpeg => "ffmpeg",
             Self::Deno => "deno",
+            Self::Aria2c => "aria2c",
         }
     }
 
@@ -34,12 +43,13 @@ impl DepKind {
             Self::YtDlp => "yt-dlp (YouTube Stream Resolver)",
             Self::Ffmpeg => "ffmpeg (Media & Codec Tools)",
             Self::Deno => "deno (YouTube EJS JS Runtime)",
+            Self::Aria2c => "aria2c (Torrent & Magnet Downloads, optional)",
         }
     }
 
     #[must_use]
     pub const fn required(self) -> bool {
-        matches!(self, Self::Mpv | Self::YtDlp | Self::Ffmpeg | Self::Deno)
+        !matches!(self, Self::Aria2c)
     }
 }
 
@@ -62,6 +72,7 @@ pub const fn install_command_for(kind: DepKind, is_windows: bool) -> &'static st
             DepKind::YtDlp => "winget install yt-dlp.yt-dlp",
             DepKind::Ffmpeg => "winget install Gyan.FFmpeg",
             DepKind::Deno => "winget install DenoLand.Deno   # or click Auto Install for deno.exe",
+            DepKind::Aria2c => "winget install aria2.aria2   # or: scoop install aria2",
         }
     } else {
         match kind {
@@ -71,6 +82,7 @@ pub const fn install_command_for(kind: DepKind, is_windows: bool) -> &'static st
             DepKind::Deno => {
                 "sudo pacman -S deno   # or: curl -fsSL https://deno.land/install.sh | sh"
             }
+            DepKind::Aria2c => "sudo pacman -S aria2   # or: sudo apt install aria2",
         }
     }
 }
@@ -80,6 +92,11 @@ pub const fn install_command_for(kind: DepKind, is_windows: bool) -> &'static st
 pub fn parse_dep_version(kind: DepKind, stdout: &str) -> Option<String> {
     let first = stdout.lines().map(str::trim).find(|l| !l.is_empty())?;
     match kind {
+        DepKind::Aria2c => first
+            .split_whitespace()
+            .nth(2)
+            .map(str::to_string)
+            .filter(|s| !s.is_empty()),
         DepKind::Mpv | DepKind::Deno => first
             .split_whitespace()
             .nth(1)
@@ -123,7 +140,7 @@ pub fn detect_dependency(kind: DepKind) -> DepStatus {
     let path = resolve_tool_binary(kind);
     let flag = match kind {
         DepKind::Ffmpeg => "-version",
-        DepKind::Mpv | DepKind::YtDlp | DepKind::Deno => "--version",
+        DepKind::Mpv | DepKind::YtDlp | DepKind::Deno | DepKind::Aria2c => "--version",
     };
     let version = path.as_deref().and_then(|p| {
         let out = silent_std_command(p).arg(flag).output().ok()?;
@@ -346,8 +363,17 @@ mod tests {
     }
 
     #[test]
-    fn all_dependencies_are_required_and_never_suggest_mpv_net() {
-        assert!(DepKind::ALL.iter().all(|k| k.required()));
+    fn only_aria2c_is_optional_and_no_install_hint_suggests_mpv_net() {
+        // Deliberate spec change: aria2c (torrent downloads) is the one optional dependency.
+        assert!(
+            DepKind::ALL
+                .iter()
+                .all(|k| k.required() == (*k != DepKind::Aria2c))
+        );
+        assert_eq!(
+            parse_dep_version(DepKind::Aria2c, "aria2 version 1.37.0\nCopyright (C) 2006"),
+            Some("1.37.0".to_string())
+        );
         for kind in DepKind::ALL {
             let win = install_command_for(kind, true);
             assert!(!win.is_empty());

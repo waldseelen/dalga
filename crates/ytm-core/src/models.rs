@@ -266,13 +266,32 @@ pub struct EditPlaylistResult {
 }
 
 /// Persisted browser credentials for InnerTube `SAPISIDHASH` authentication.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthCredentials {
     pub cookie: String,
     pub user_agent: String,
     pub x_goog_authuser: Option<String>,
     pub x_goog_page_id: Option<String>,
     pub x_goog_visitor_id: Option<String>,
+}
+
+/// `Debug` never prints the cookie or visitor id so credentials cannot leak through `{:?}` logging.
+impl std::fmt::Debug for AuthCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthCredentials")
+            .field(
+                "cookie",
+                &format_args!("<redacted {} bytes>", self.cookie.len()),
+            )
+            .field("user_agent", &self.user_agent)
+            .field("x_goog_authuser", &self.x_goog_authuser)
+            .field("x_goog_page_id", &self.x_goog_page_id)
+            .field(
+                "x_goog_visitor_id",
+                &self.x_goog_visitor_id.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }
 
 /// Result of `verify_session()` canary check.

@@ -93,3 +93,89 @@ async fn mutation_safe_policy_does_not_blind_retry_503() {
     assert!(matches!(err, CoreError::RateLimited { status: 503, .. }));
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn concurrent_first_requests_discover_the_api_key_once() {
+    let (discovery_url, hits) = spawn_http_sequence(vec![
+        "HTTP/1.1 200 OK\r\nContent-Length: 34\r\nConnection: close\r\n\r\n{\"INNERTUBE_API_KEY\":\"SINGLE0001\"}",
+    ])
+    .await;
+    let transport =
+        ReqwestTransport::with_test_urls(YTM_BASE_API.to_string(), Some(discovery_url), 0)
+            .expect("transport");
+
+    let all = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let (a, b, c, d) = tokio::join!(
+            transport.resolve_params(),
+            transport.resolve_params(),
+            transport.resolve_params(),
+            transport.resolve_params()
+        );
+        [a, b, c, d]
+    })
+    .await
+    .expect("single-flight discovery must not leave callers waiting on extra HTML fetches");
+
+    let expected = format!("{YTM_PARAMS_BASE}&key=SINGLE0001");
+    assert!(all.iter().all(|p| *p == expected), "{all:?}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "HTML must be fetched once");
+}
+
+#[tokio::test]
+async fn failed_discovery_is_not_redone_by_every_waiter() {
+    // One failing page; if every waiter redid discovery the mock would see several hits.
+    let (discovery_url, hits) = spawn_http_sequence(vec![
+        "HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        8
+    ])
+    .await;
+    let transport =
+        ReqwestTransport::with_test_urls(YTM_BASE_API.to_string(), Some(discovery_url), 0)
+            .expect("transport")
+            .with_discovery_retry_after(std::time::Duration::from_secs(60));
+
+    let all = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let (a, b, c, d, e) = tokio::join!(
+            transport.resolve_params(),
+            transport.resolve_params(),
+            transport.resolve_params(),
+            transport.resolve_params(),
+            transport.resolve_params()
+        );
+        [a, b, c, d, e]
+    })
+    .await
+    .expect("waiters must share one failed attempt");
+
+    assert!(all.iter().all(|p| p == YTM_PARAMS_BASE), "{all:?}");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        1,
+        "one failed fetch for all waiters"
+    );
+}
+
+#[tokio::test]
+async fn discovery_is_retried_once_the_negative_cache_expires() {
+    let (discovery_url, hits) = spawn_http_sequence(vec![
+        "HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 34\r\nConnection: close\r\n\r\n{\"INNERTUBE_API_KEY\":\"LATER00001\"}",
+    ])
+    .await;
+    let transport =
+        ReqwestTransport::with_test_urls(YTM_BASE_API.to_string(), Some(discovery_url), 0)
+            .expect("transport")
+            .with_discovery_retry_after(std::time::Duration::from_millis(80));
+    assert_eq!(transport.resolve_params().await, YTM_PARAMS_BASE);
+    assert_eq!(
+        transport.resolve_params().await,
+        YTM_PARAMS_BASE,
+        "suppressed"
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    assert_eq!(
+        transport.resolve_params().await,
+        format!("{YTM_PARAMS_BASE}&key=LATER00001")
+    );
+}

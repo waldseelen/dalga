@@ -1,10 +1,7 @@
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
-use ytm_core::{
-    BROWSE_EXPLORE, BROWSE_HISTORY, BROWSE_HOME, BROWSE_LIKED_ALBUMS, BrowsePage, BrowsePageKind,
-    PlaylistAccess, PlaylistSummary,
-};
+use ytm_core::{BROWSE_HOME, BrowsePage, BrowsePageKind, PlaylistAccess, PlaylistSummary};
 
 use crate::artwork::ArtworkCache;
 use crate::i18n::{Key, ResolvedLang, tr};
@@ -14,15 +11,18 @@ use crate::play_queue::PlayQueue;
 use crate::playback_ops::PlayAction;
 use crate::state::{AsyncState, BrowserKind, WorkerCmd};
 use crate::sync_queue::{StagedOp, SyncQueue};
+use crate::theme::Palette;
 use crate::views::async_banner;
 use crate::views::browse_rows::render_track_row;
 use crate::views::home_cards::{
     ShelfUiEnv, paint_art_box_rounded, render_collapsible_subtitle, render_continue_card,
     render_import_session_prompt, render_shelf_card, render_skeleton_shelves,
 };
+use crate::views::layout_helpers::{empty_note, page_header};
 
 pub struct BrowseCtx<'a> {
     pub lang: ResolvedLang,
+    pub pal: Palette,
     pub browse_target: &'a mut String,
     pub browse_state: &'a AsyncState<BrowsePage>,
     pub browse_from_cache: bool,
@@ -41,6 +41,7 @@ pub struct BrowseCtx<'a> {
 pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
     let BrowseCtx {
         lang,
+        pal,
         browse_target,
         browse_state,
         browse_from_cache,
@@ -64,42 +65,21 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
         actions: &mut actions,
     };
 
-    ui.horizontal_wrapped(|ui| {
-        if ui.button("Home").clicked() {
-            env.actions
-                .push(PlayAction::OpenBrowse(BROWSE_HOME.to_string()));
-        }
-        if ui.button("Explore").clicked() {
-            env.actions
-                .push(PlayAction::OpenBrowse(BROWSE_EXPLORE.to_string()));
-        }
-        if ui.button("History").clicked() {
-            env.actions
-                .push(PlayAction::OpenBrowse(BROWSE_HISTORY.to_string()));
-        }
-        if ui.button("Library Albums").clicked() {
-            env.actions
-                .push(PlayAction::OpenBrowse(BROWSE_LIKED_ALBUMS.to_string()));
-        }
-        if let AsyncState::Ready(page) = browse_state
-            && icon_text_button(ui, Icon::Refresh, "Refresh", 13.0, true).clicked()
-        {
-            env.actions
-                .push(PlayAction::OpenBrowse(page.browse_id.clone()));
-        }
-    });
-    ui.separator();
-
     match browse_state {
         AsyncState::Idle => {
             render_continue_card(ui, play_queue, &mut env);
             if session_failed {
                 render_import_session_prompt(ui, auth_browser, open_auth, cmd_tx);
             } else {
-                ui.label(
-                    "Browse YouTube Music Home recommendations, Artist profiles, or Album pages.",
+                page_header(
+                    ui,
+                    &pal,
+                    Some(Icon::Globe),
+                    tr(lang, Key::BrowseKindHome),
+                    |_| {},
                 );
-                if ui.button("Load Home Recommendations").clicked() {
+                empty_note(ui, &pal, tr(lang, Key::BrowseIntro));
+                if ui.button(tr(lang, Key::BrowseLoadHome)).clicked() {
                     env.actions
                         .push(PlayAction::OpenBrowse(BROWSE_HOME.to_string()));
                 }
@@ -108,6 +88,13 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
         }
         AsyncState::Loading(msg) => {
             render_continue_card(ui, play_queue, &mut env);
+            page_header(
+                ui,
+                &pal,
+                Some(Icon::Globe),
+                tr(lang, Key::BrowseKindHome),
+                |_| {},
+            );
             render_skeleton_shelves(ui, msg);
             return actions;
         }
@@ -115,7 +102,9 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
             async_banner(ui, None, Some(err.as_str()));
             if session_failed {
                 render_import_session_prompt(ui, auth_browser, open_auth, cmd_tx);
-            } else if ui.button("Retry").clicked() && !browse_target.trim().is_empty() {
+            } else if ui.button(tr(lang, Key::BrowseRetry)).clicked()
+                && !browse_target.trim().is_empty()
+            {
                 env.actions
                     .push(PlayAction::OpenBrowse(browse_target.trim().to_string()));
             }
@@ -136,7 +125,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
         if page.kind == BrowsePageKind::Home {
             render_continue_card(ui, play_queue, &mut env);
         }
-        render_header(ui, page, &mut env);
+        render_header(ui, lang, &pal, page, &mut env);
         ui.add_space(8.0);
 
         for (s_idx, section) in page.sections.iter().enumerate() {
@@ -144,7 +133,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
                 ui.horizontal(|ui| {
                     ui.heading(&section.title);
                     if let Some(bid) = &section.browse_id
-                        && ui.button("See all ->").clicked()
+                        && ui.button(tr(lang, Key::BrowseSeeAll)).clicked()
                     {
                         env.actions.push(PlayAction::OpenBrowseWithParams {
                             browse_id: bid.clone(),
@@ -173,7 +162,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
         }
         if let Some(token) = &page.continuation {
             ui.add_space(6.0);
-            if ui.button("Load More").clicked() {
+            if ui.button(tr(lang, Key::BrowseLoadMore)).clicked() {
                 let _ = cmd_tx.send(WorkerCmd::LoadBrowseContinuation {
                     browse_id: page.browse_id.clone(),
                     token: token.clone(),
@@ -185,7 +174,26 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
     actions
 }
 
-fn render_header(ui: &mut egui::Ui, page: &BrowsePage, env: &mut ShelfUiEnv<'_>) {
+fn render_header(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
+    page: &BrowsePage,
+    env: &mut ShelfUiEnv<'_>,
+) {
+    let plain = page.thumbnail_url.is_none() && page.artists.is_empty();
+    let refresh_label = tr(lang, Key::BrowseRefresh);
+    if plain {
+        // Home / Explore / History style pages: the shared page header carries the title and Refresh.
+        let mut refresh = false;
+        page_header(ui, pal, Some(Icon::Globe), &page.title, |ui| {
+            refresh = icon_text_button(ui, Icon::Refresh, refresh_label, 13.0, true).clicked();
+        });
+        if refresh {
+            env.actions
+                .push(PlayAction::OpenBrowse(page.browse_id.clone()));
+        }
+    }
     ui.horizontal(|ui| {
         if let Some(url) = &page.thumbnail_url {
             let (art_size, radius) = match page.kind {
@@ -200,7 +208,18 @@ fn render_header(ui: &mut egui::Ui, page: &BrowsePage, env: &mut ShelfUiEnv<'_>)
         }
         ui.vertical(|ui| {
             ui.set_max_width(ui.available_width().min(660.0));
-            ui.heading(&page.title);
+            if !plain {
+                ui.horizontal(|ui| {
+                    ui.heading(&page.title);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if icon_text_button(ui, Icon::Refresh, refresh_label, 13.0, true).clicked()
+                        {
+                            env.actions
+                                .push(PlayAction::OpenBrowse(page.browse_id.clone()));
+                        }
+                    });
+                });
+            }
             if !page.artists.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     for (idx, artist) in page.artists.iter().enumerate() {
@@ -218,25 +237,30 @@ fn render_header(ui: &mut egui::Ui, page: &BrowsePage, env: &mut ShelfUiEnv<'_>)
                 });
             }
             let kind_str = match page.kind {
-                BrowsePageKind::Home => "Home",
-                BrowsePageKind::Artist => "Artist",
-                BrowsePageKind::Album => "Album",
-                BrowsePageKind::Playlist => "Playlist",
-                BrowsePageKind::Unknown => "Browse",
+                BrowsePageKind::Home => tr(lang, Key::BrowseKindHome),
+                BrowsePageKind::Artist => tr(lang, Key::BrowseKindArtist),
+                BrowsePageKind::Album => tr(lang, Key::BrowseKindAlbum),
+                BrowsePageKind::Playlist => tr(lang, Key::BrowseKindPlaylist),
+                BrowsePageKind::Unknown => tr(lang, Key::BrowseKindOther),
             };
-            ui.small(kind_str);
+            // The kind label only helps on art pages; plain pages are named by the nav row and header.
+            if !plain && !kind_str.eq_ignore_ascii_case(&page.title) {
+                ui.small(kind_str);
+            }
             if let Some(sub) = &page.subtitle {
                 render_collapsible_subtitle(ui, &page.browse_id, sub);
             }
             if !page.tracks.is_empty() {
                 ui.horizontal_wrapped(|ui| {
-                    if icon_text_button(ui, Icon::Play, "Play All", 13.0, true).clicked() {
+                    if icon_text_button(ui, Icon::Play, tr(lang, Key::BrowsePlayAll), 13.0, true)
+                        .clicked()
+                    {
                         env.actions.push(PlayAction::PlayFromList {
                             tracks: page.tracks.clone(),
                             start_idx: 0,
                         });
                     }
-                    if ui.button("+ Queue All").clicked() {
+                    if ui.button(tr(lang, Key::BrowseQueueAll)).clicked() {
                         for t in &page.tracks {
                             env.actions.push(PlayAction::AppendQueue(t.clone()));
                         }
@@ -246,7 +270,7 @@ fn render_header(ui: &mut egui::Ui, page: &BrowsePage, env: &mut ShelfUiEnv<'_>)
                         .iter()
                         .any(|p| p.access() == PlaylistAccess::EditableOwned);
                     if has_editable {
-                        ui.menu_button("+ Stage All", |ui| {
+                        ui.menu_button(tr(lang, Key::BrowseStageAll), |ui| {
                             for dest in env
                                 .playlists
                                 .iter()
@@ -261,7 +285,9 @@ fn render_header(ui: &mut egui::Ui, page: &BrowsePage, env: &mut ShelfUiEnv<'_>)
                                         allow_duplicates: false,
                                     });
                                     *env.toast = Some(ToastState::staged(
-                                        format!("Staged {count} tracks -> '{}'", dest.title),
+                                        tr(lang, Key::BrowseStagedFmt)
+                                            .replacen("{}", &count.to_string(), 1)
+                                            .replacen("{}", &dest.title, 1),
                                         Some(eid),
                                     ));
                                     ui.close_menu();

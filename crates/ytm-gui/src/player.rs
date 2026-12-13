@@ -159,6 +159,12 @@ impl PlayerController {
     /// Loads the item's [`MediaSource`] directly — YouTube `video_id` or radio
     /// stream `url` — with no hard-coded `watch_url`.
     pub fn play_item(&self, item: &PlayableItem) {
+        self.mark_loading(item);
+        self.dispatch_play(item);
+    }
+
+    /// Show `item` as loading without starting mpv (radio waits for the stream host check).
+    pub fn mark_loading(&self, item: &PlayableItem) {
         let vid = item.video_id().unwrap_or_default().to_string();
         let dur = f64::from(item.duration_sec.unwrap_or(0));
         if let Ok(mut snap) = self.snapshot.lock() {
@@ -177,9 +183,31 @@ impl PlayerController {
             snap.current_source = Some(item.source.clone());
             snap.reset_media();
         }
+    }
+
+    /// Hand the source to the mpv actor.
+    pub fn dispatch_play(&self, item: &PlayableItem) {
         let _ = self.cmd_tx.send(ActorCmd::Play {
             source: item.source.clone(),
         });
+    }
+
+    /// True while `source` is still the loading target (not stopped or replaced meanwhile).
+    #[must_use]
+    pub fn is_loading_source(&self, source: &MediaSource) -> bool {
+        self.snapshot.lock().is_ok_and(|snap| {
+            matches!(snap.state, PlayerState::Loading { .. })
+                && snap.current_source.as_ref() == Some(source)
+        })
+    }
+
+    /// Turn the loading state into an error (stream host rejected before mpv was started).
+    pub fn fail_loading(&self, message: String) {
+        if let Ok(mut snap) = self.snapshot.lock() {
+            let kind = PlaybackErrorKind::Other(message);
+            snap.state = PlayerState::Error(kind.user_message());
+            snap.last_error_kind = Some(kind);
+        }
     }
 
     /// Re-issue the current source load (radio retry path, R6).

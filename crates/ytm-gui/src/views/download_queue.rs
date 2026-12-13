@@ -65,7 +65,10 @@ pub(super) fn show_job_rows(
                                                 ui.small(format!("{:.1} MB/s", bps / 1_000_000.0));
                                             }
                                             if let Some(eta) = eta_sec {
-                                                ui.small(format!("ETA {eta}s"));
+                                                ui.small(format!(
+                                                    "{} {eta}s",
+                                                    tr(lang, Key::DlEta)
+                                                ));
                                             }
                                         }
                                         JobState::Done { path } => {
@@ -73,7 +76,7 @@ pub(super) fn show_job_rows(
                                                 pal.status_ok,
                                                 path.file_name()
                                                     .and_then(|n| n.to_str())
-                                                    .unwrap_or("Done"),
+                                                    .unwrap_or(tr(lang, Key::DlStatusDone)),
                                             );
                                         }
                                         JobState::Failed { message, .. } => {

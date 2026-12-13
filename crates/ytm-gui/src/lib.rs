@@ -12,10 +12,13 @@ pub mod brand;
 pub mod browser_launch;
 pub mod command_palette;
 pub mod contracts;
+mod cookie_errors;
 pub mod dep_check;
 pub mod dep_installer;
+mod dep_probe;
 pub mod draft_cache;
 pub mod flags;
+mod fonts;
 pub mod greetings;
 pub mod gui_config;
 pub mod i18n;
@@ -24,6 +27,10 @@ pub mod interaction;
 pub mod lastfm;
 pub mod lightbox;
 pub mod local_state;
+// Only the stderr sink uses it (Linux and Windows debug builds); the file sink redacts itself.
+#[cfg(any(test, debug_assertions, not(target_os = "windows")))]
+mod log_redact;
+mod log_ring;
 pub mod logging;
 pub mod media_controls;
 pub mod media_dl_state;
@@ -40,15 +47,20 @@ pub mod playback_retry;
 pub mod player;
 pub mod player_ipc;
 pub mod player_preload;
+mod player_target;
 pub mod playlist_meta_modal;
 pub mod process_util;
 pub mod radio_context;
 pub mod radio_state;
+mod radio_vet;
 pub mod right_drawer;
+#[cfg(feature = "screenshot-harness")]
+pub mod screenshot_scenes;
 #[cfg(feature = "screenshot-harness")]
 pub mod screenshot_seed;
 pub mod search_controller;
 pub mod shortcuts;
+pub mod shutdown_guard;
 pub mod sidebar;
 pub mod sidebar_playlists;
 pub mod single_instance;
@@ -62,6 +74,7 @@ pub mod tab_router;
 pub mod theme;
 pub mod theme_accent;
 pub mod theme_detect;
+pub(crate) mod tokens;
 pub mod top_bar;
 pub mod tray;
 #[cfg(target_os = "linux")]
@@ -69,11 +82,15 @@ mod tray_linux;
 #[cfg(windows)]
 mod tray_windows;
 pub mod views;
+pub mod win_clipboard;
 pub mod win_cookie_stage;
 pub mod win_reveal;
 pub mod window_lifecycle;
 pub mod worker;
 pub mod worker_auth;
+mod worker_auth_finish;
+mod worker_bootstrap;
+mod worker_config;
 pub mod worker_exec;
 pub mod worker_index;
 pub mod worker_local;
@@ -82,6 +99,8 @@ pub mod worker_media_dl;
 pub mod worker_msgs;
 pub mod worker_plans;
 pub mod worker_radio;
+mod worker_radio_vet;
+pub mod worker_torrent;
 pub mod youtube_links;
 
 use std::ffi::OsStr;
@@ -142,6 +161,7 @@ pub fn run() -> Result<()> {
         Box::new(|cc| {
             tracing::info!("eframe CreationContext ready");
             egui_extras::install_image_loaders(&cc.egui_ctx);
+            fonts::install(&cc.egui_ctx);
             theme::apply_theme(&cc.egui_ctx, false, 1.0);
             // Guarantee initial Win32 WS_VISIBLE / SW_SHOW presentation on Windows 11 + winit 0.30.
             cc.egui_ctx

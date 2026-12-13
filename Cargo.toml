@@ -17,6 +17,8 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/waldseelen/dalga"
 description = "Dalga — local-first, pure-Rust YouTube Music desktop player & library studio"
 rust-version = "1.85"
+keywords = ["youtube-music", "music-player", "internet-radio", "yt-dlp", "egui"]
+categories = ["multimedia::audio", "gui", "command-line-utilities"]
 
 [workspace.dependencies]
 anyhow = "1"

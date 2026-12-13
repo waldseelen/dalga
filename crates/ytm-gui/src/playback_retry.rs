@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Max automatic reload attempts before a radio source is marked `Offline` (R6).
 pub const MAX_RADIO_RETRIES: u8 = 2;
@@ -78,6 +78,42 @@ impl SpawnBackoff {
         let ms = *Self::DELAYS_MS.get(idx)?;
         self.attempts = self.attempts.saturating_add(1);
         Some(Duration::from_millis(ms))
+    }
+}
+
+/// Refuses mpv spawn attempts that arrive before the backoff delay has passed, so a missing or
+/// crashing `mpv` cannot be re-launched in a tight loop by repeated Play requests. After
+/// [`SpawnBackoff::MAX_ATTEMPTS`] consecutive failures the gate holds for `COOLDOWN` and starts over.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SpawnGate {
+    backoff: SpawnBackoff,
+    blocked_until: Option<Instant>,
+}
+
+impl SpawnGate {
+    pub const COOLDOWN: Duration = Duration::from_secs(30);
+
+    /// `Err(remaining)` while a spawn is not allowed yet.
+    pub fn check(&self, now: Instant) -> Result<(), Duration> {
+        match self.blocked_until {
+            Some(until) if until > now => Err(until - now),
+            _ => Ok(()),
+        }
+    }
+
+    /// Record a failed spawn and schedule the next allowed attempt.
+    pub fn failed(&mut self, now: Instant) {
+        let wait = self.backoff.next_delay().unwrap_or_else(|| {
+            self.backoff.reset();
+            Self::COOLDOWN
+        });
+        self.blocked_until = Some(now + wait);
+    }
+
+    /// A spawn worked: forget earlier failures.
+    pub fn succeeded(&mut self) {
+        self.backoff.reset();
+        self.blocked_until = None;
     }
 }
 

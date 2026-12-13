@@ -193,7 +193,10 @@ pub fn apply_global_input(
         ));
     }
     if let Some(delta) = g.zoom_delta {
-        *ui_scale = (*ui_scale + delta).clamp(0.8, 2.0);
+        *ui_scale = (*ui_scale + delta).clamp(
+            crate::gui_config::UI_SCALE_MIN,
+            crate::gui_config::UI_SCALE_MAX,
+        );
     } else if g.reset_zoom {
         *ui_scale = 1.0;
     }

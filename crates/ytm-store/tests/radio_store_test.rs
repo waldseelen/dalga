@@ -178,3 +178,34 @@ fn radio_m3u8_and_xspf_roundtrip_merges_duplicates_and_reports_malformed_lines()
         "https://cdn.example/s2.mp3"
     );
 }
+
+#[test]
+fn capped_import_stops_reading_and_bounds_warnings() {
+    let mut m3u = String::from("#EXTM3U\n");
+    for i in 0..10 {
+        m3u.push_str(&format!("http://s{i}.example/live\n"));
+    }
+    let report = ytm_store::import_radio_m3u8_capped(&m3u, 3);
+    assert_eq!(report.stations.len(), 3);
+    assert!(report.limit_reached);
+
+    let all = ytm_store::import_radio_m3u8_capped(&m3u, 100);
+    assert_eq!(all.stations.len(), 10);
+    assert!(!all.limit_reached);
+
+    // Hostile file: thousands of bad URLs must not build a thousand-entry warning vector.
+    let bad = "#EXTM3U\nftp://nope.example/x\n".repeat(5_000);
+    let report = ytm_store::import_radio_m3u8_capped(&bad, 10);
+    assert_eq!(report.warnings.len(), ytm_store::MAX_IMPORT_WARNINGS);
+    assert_eq!(report.warning_count(), 5_000);
+
+    let xspf = format!(
+        "<playlist><trackList>{}</trackList></playlist>",
+        (0..10)
+            .map(|i| format!("<track><location>http://x{i}.example/s</location></track>"))
+            .collect::<String>()
+    );
+    let report = ytm_store::import_radio_xspf_capped(&xspf, 4);
+    assert_eq!(report.stations.len(), 4);
+    assert!(report.limit_reached);
+}

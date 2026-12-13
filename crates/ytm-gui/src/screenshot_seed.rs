@@ -330,12 +330,15 @@ pub(crate) fn apply_preview_scene(app: &mut YtmGuiApp) {
             }
             app.browse_state = AsyncState::Ready(make_home(home_cards, tracks));
         }
-        _ => {
+        other => {
             app.gui_config.theme_mode = ThemeMode::Dark;
             app.gui_config.accent_palette = AccentPalette::Emerald;
-            app.active_tab = GuiTab::Inspector;
+            app.active_tab =
+                crate::screenshot_scenes::tab_for_scene(other).unwrap_or(GuiTab::Inspector);
+            app.system_check_open = other == "syscheck";
         }
     }
+    crate::screenshot_scenes::apply_env_overrides(app);
 }
 
 /// Capture the current viewport framebuffer to `DALGA_SCREENSHOT_OUT` after warmup frames and return `true` when done.

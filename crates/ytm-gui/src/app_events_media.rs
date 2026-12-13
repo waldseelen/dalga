@@ -36,6 +36,9 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
                 app.favorite_ids.insert(format!("radio:{}", s.stationuuid));
             }
         }
+        WorkerEvent::RadioStreamVetted { token, result } => {
+            crate::radio_vet::on_vetted(app, token, result);
+        }
         WorkerEvent::RadioRecentLoaded(recent) => {
             app.radio.recent = recent;
         }
@@ -70,9 +73,10 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
                 app.favorite_ids.insert(format!("file:{p}"));
             }
         }
+        WorkerEvent::DepStatuses(statuses) => app.dep_statuses = statuses,
         WorkerEvent::DependencyInstalled { kind, result } => {
             app.dep_installing = None;
-            app.dep_statuses = crate::dep_check::detect_all_dependencies();
+            let _ = app.cmd_tx.send(WorkerCmd::DetectDeps);
             let now = app.now_ms();
             match result {
                 Ok(path) => {
@@ -111,6 +115,9 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
         },
         WorkerEvent::MediaJobsUpdated(jobs) => {
             app.media_dl.jobs = jobs;
+        }
+        WorkerEvent::MediaTorrentRejected(reason) => {
+            app.media_dl.torrent_notice = Some(reason);
         }
         WorkerEvent::MediaFolderPicked(path) => {
             let folder = path.to_string_lossy().into_owned();

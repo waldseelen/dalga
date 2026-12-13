@@ -1,13 +1,37 @@
 use std::collections::HashSet;
 
-use ytm_core::{RadioStation, validate_public_http_url};
+use ytm_core::{RadioStation, validate_stream_url};
 
 /// Result of importing a radio playlist (M3U/M3U8/XSPF); malformed lines are reported, never fatal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RadioImportReport {
     pub stations: Vec<RadioStation>,
     pub duplicates_merged: usize,
+    /// First [`MAX_IMPORT_WARNINGS`] warnings; the rest are only counted.
     pub warnings: Vec<String>,
+    /// Warnings beyond the stored cap.
+    pub warnings_dropped: usize,
+    /// True when parsing stopped because `max_stations` was reached; the rest was not read.
+    pub limit_reached: bool,
+}
+
+/// Upper bound on stored warning strings so a hostile file cannot build a huge vector.
+pub const MAX_IMPORT_WARNINGS: usize = 100;
+
+impl RadioImportReport {
+    fn warn(&mut self, message: String) {
+        if self.warnings.len() < MAX_IMPORT_WARNINGS {
+            self.warnings.push(message);
+        } else {
+            self.warnings_dropped += 1;
+        }
+    }
+
+    /// Total warnings seen, stored or dropped.
+    #[must_use]
+    pub fn warning_count(&self) -> usize {
+        self.warnings.len() + self.warnings_dropped
+    }
 }
 
 /// Export radio stations to M3U8 format.
@@ -62,11 +86,21 @@ pub fn export_radio_xspf(stations: &[RadioStation]) -> String {
 /// Import radio stations from M3U/M3U8 text, merging duplicate URLs and reporting malformed lines.
 #[must_use]
 pub fn import_radio_m3u8(raw: &str) -> RadioImportReport {
+    import_radio_m3u8_capped(raw, usize::MAX)
+}
+
+/// [`import_radio_m3u8`] that stops reading once `max_stations` unique stations were parsed.
+#[must_use]
+pub fn import_radio_m3u8_capped(raw: &str, max_stations: usize) -> RadioImportReport {
     let mut report = RadioImportReport::default();
     let mut seen_urls = HashSet::<String>::new();
     let mut pending_title: Option<String> = None;
 
     for (idx, line) in raw.lines().enumerate() {
+        if report.stations.len() >= max_stations {
+            report.limit_reached = true;
+            break;
+        }
         let line_no = idx + 1;
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed == "#EXTM3U" {
@@ -79,19 +113,15 @@ pub fn import_radio_m3u8(raw: &str) -> RadioImportReport {
                     pending_title = Some(clean.to_string());
                 }
             } else {
-                report
-                    .warnings
-                    .push(format!("Line {line_no}: malformed #EXTINF directive"));
+                report.warn(format!("Line {line_no}: malformed #EXTINF directive"));
             }
             continue;
         }
         if trimmed.starts_with('#') {
             continue;
         }
-        if let Err(reason) = validate_public_http_url(trimmed) {
-            report
-                .warnings
-                .push(format!("Line {line_no}: skipped URL ({reason})"));
+        if let Err(reason) = validate_stream_url(trimmed) {
+            report.warn(format!("Line {line_no}: skipped URL ({reason})"));
             pending_title = None;
             continue;
         }
@@ -113,35 +143,39 @@ pub fn import_radio_m3u8(raw: &str) -> RadioImportReport {
 /// Import radio stations from XSPF XML text, merging duplicate URLs and reporting malformed tracks.
 #[must_use]
 pub fn import_radio_xspf(raw: &str) -> RadioImportReport {
+    import_radio_xspf_capped(raw, usize::MAX)
+}
+
+/// [`import_radio_xspf`] that stops reading once `max_stations` unique stations were parsed.
+#[must_use]
+pub fn import_radio_xspf_capped(raw: &str, max_stations: usize) -> RadioImportReport {
     let mut report = RadioImportReport::default();
     let mut seen_urls = HashSet::<String>::new();
     let mut cursor = raw;
     let mut track_idx = 0usize;
 
     while let Some(start) = cursor.find("<track>") {
+        if report.stations.len() >= max_stations {
+            report.limit_reached = true;
+            break;
+        }
         track_idx += 1;
         let after_start = &cursor[start + "<track>".len()..];
         let Some(end) = after_start.find("</track>") else {
-            report
-                .warnings
-                .push(format!("Track {track_idx}: unclosed <track> element"));
+            report.warn(format!("Track {track_idx}: unclosed <track> element"));
             break;
         };
         let block = &after_start[..end];
         cursor = &after_start[end + "</track>".len()..];
 
         let Some(raw_loc) = extract_xml_tag(block, "location") else {
-            report
-                .warnings
-                .push(format!("Track {track_idx}: missing <location>"));
+            report.warn(format!("Track {track_idx}: missing <location>"));
             continue;
         };
         let loc = unescape_xml(&raw_loc);
         let trimmed = loc.trim();
-        if let Err(reason) = validate_public_http_url(trimmed) {
-            report
-                .warnings
-                .push(format!("Track {track_idx}: skipped URL ({reason})"));
+        if let Err(reason) = validate_stream_url(trimmed) {
+            report.warn(format!("Track {track_idx}: skipped URL ({reason})"));
             continue;
         }
         let norm = trimmed.to_ascii_lowercase();

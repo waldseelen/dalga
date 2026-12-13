@@ -77,7 +77,10 @@ pub fn show_top_workspace_nav(
         .frame(frame)
         .show(ctx, |ui| {
             let avail_w = ui.available_width();
-            let est_w = 720.0_f32;
+            let est_w = 800.0_f32;
+            // Below this width the full labels no longer fit on one row (and wrap into a second
+            // row that steals vertical space); inactive items shrink to icon-only with a tooltip.
+            let compact = avail_w < crate::tokens::NAV_COMPACT_BELOW;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if avail_w > est_w + 24.0 {
@@ -100,10 +103,15 @@ pub fn show_top_workspace_nav(
                     } else {
                         pal.text_muted
                     };
-                    let btn = egui::Button::image_and_text(
-                        icon.image(14.0, icon_col),
-                        egui::RichText::new(label).color(text_col).strong(),
-                    )
+                    let icon_only = compact && !selected;
+                    let btn = if icon_only {
+                        egui::Button::image(icon.image(crate::tokens::ICON_INLINE, icon_col))
+                    } else {
+                        egui::Button::image_and_text(
+                            icon.image(crate::tokens::ICON_INLINE, icon_col),
+                            egui::RichText::new(label).color(text_col).strong(),
+                        )
+                    }
                     .corner_radius(6.0)
                     .fill(if selected {
                         pal.accent_selection
@@ -111,7 +119,13 @@ pub fn show_top_workspace_nav(
                         egui::Color32::TRANSPARENT
                     })
                     .stroke(egui::Stroke::NONE);
-                    let resp = ui.add(btn);
+                    let mut resp = ui.add(btn);
+                    if icon_only {
+                        resp = resp.on_hover_text(label);
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label)
+                        });
+                    }
                     if selected {
                         let r = resp.rect;
                         ui.painter().line_segment(

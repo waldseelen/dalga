@@ -18,6 +18,75 @@ pub fn silent_std_command<S: AsRef<OsStr>>(program: S) -> std::process::Command 
     cmd
 }
 
+/// Why [`run_bounded`] gave up.
+#[derive(Debug)]
+pub enum BoundedRunError {
+    Spawn(std::io::Error),
+    TimedOut,
+    Cancelled,
+}
+
+/// Run `cmd` to completion, but kill it when `timeout` passes or `cancel` turns true.
+///
+/// stdout/stderr are drained on helper threads so a chatty child cannot block on a full pipe; the
+/// child is always killed and reaped on the error paths (no orphan processes).
+pub fn run_bounded(
+    mut cmd: std::process::Command,
+    timeout: std::time::Duration,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<std::process::Output, BoundedRunError> {
+    use std::io::Read;
+    use std::sync::atomic::Ordering;
+    use std::time::Instant;
+
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(BoundedRunError::Spawn)?;
+    fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.by_ref().take(1 << 20).read_to_end(&mut buf);
+            }
+            buf
+        })
+    }
+    let out = drain(child.stdout.take());
+    let err = drain(child.stderr.take());
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Ok(std::process::Output {
+                    status,
+                    stdout: out.join().unwrap_or_default(),
+                    stderr: err.join().unwrap_or_default(),
+                });
+            }
+            Ok(None) => {}
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(BoundedRunError::Spawn(e));
+            }
+        }
+        let stop = if cancel.load(Ordering::Relaxed) {
+            Some(BoundedRunError::Cancelled)
+        } else if Instant::now() >= deadline {
+            Some(BoundedRunError::TimedOut)
+        } else {
+            None
+        };
+        if let Some(reason) = stop {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = out.join();
+            let _ = err.join();
+            return Err(reason);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
 /// Build a `tokio::process::Command` with `Stdio::null()` stdin and `CREATE_NO_WINDOW` on Windows.
 pub fn silent_tokio_command<S: AsRef<OsStr>>(program: S) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(program);
@@ -133,5 +202,55 @@ mod tests {
         assert_eq!(std_cmd.get_program(), "echo");
         let tokio_cmd = silent_tokio_command("echo");
         assert_eq!(tokio_cmd.as_std().get_program(), "echo");
+    }
+
+    fn sleeper() -> std::process::Command {
+        // A child that outlives every test deadline, using only tools present on the host.
+        #[cfg(windows)]
+        let mut cmd = silent_std_command("ping");
+        #[cfg(windows)]
+        cmd.args(["-n", "30", "127.0.0.1"]);
+        #[cfg(not(windows))]
+        let mut cmd = silent_std_command("sleep");
+        #[cfg(not(windows))]
+        cmd.arg("30");
+        cmd
+    }
+
+    #[test]
+    fn run_bounded_kills_a_child_that_outlives_the_deadline() {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let started = std::time::Instant::now();
+        let res = run_bounded(sleeper(), std::time::Duration::from_millis(300), &cancel);
+        assert!(matches!(res, Err(BoundedRunError::TimedOut)), "{res:?}");
+        // Before the bound a hung yt-dlp blocked its thread for the child's full lifetime (30 s here).
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn run_bounded_stops_when_cancelled() {
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        let res = run_bounded(sleeper(), std::time::Duration::from_secs(20), &cancel);
+        assert!(matches!(res, Err(BoundedRunError::Cancelled)), "{res:?}");
+    }
+
+    #[test]
+    fn run_bounded_returns_output_of_a_finished_child() {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        #[cfg(windows)]
+        let cmd = {
+            let mut c = silent_std_command("cmd");
+            c.args(["/C", "echo", "hello"]);
+            c
+        };
+        #[cfg(not(windows))]
+        let cmd = {
+            let mut c = silent_std_command("echo");
+            c.arg("hello");
+            c
+        };
+        let out = run_bounded(cmd, std::time::Duration::from_secs(10), &cancel).expect("ran");
+        assert!(out.status.success());
+        assert!(String::from_utf8_lossy(&out.stdout).contains("hello"));
     }
 }

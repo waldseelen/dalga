@@ -56,6 +56,7 @@ pub async fn install_dependency(kind: DepKind, bin_dir: &Path) -> Result<PathBuf
         DepKind::Mpv => install_mpv(&client, bin_dir).await?,
         DepKind::Ffmpeg => install_ffmpeg(&client, bin_dir).await?,
         DepKind::Deno => install_deno(&client, bin_dir).await?,
+        DepKind::Aria2c => return Err("aria2c is optional; install it from System Check.".into()),
     };
     verify_installed_binary(kind, &installed)?;
     Ok(installed)
@@ -322,7 +323,7 @@ fn copy_sibling_dlls(found_exe: &Path, bin_dir: &Path) {
 fn verify_installed_binary(kind: DepKind, exe_path: &Path) -> Result<(), String> {
     let flag = match kind {
         DepKind::Ffmpeg => "-version",
-        DepKind::Mpv | DepKind::YtDlp | DepKind::Deno => "--version",
+        DepKind::Mpv | DepKind::YtDlp | DepKind::Deno | DepKind::Aria2c => "--version",
     };
     let out = silent_std_command(exe_path)
         .arg(flag)

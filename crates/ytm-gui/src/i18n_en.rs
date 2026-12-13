@@ -265,5 +265,51 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::SettingsMaintDirHint => "Leave empty for default (beside dalga.exe)",
         Key::SettingsExportLogBtn => "Export Maintenance Log",
         Key::SettingsLogsEmpty => "No runtime log entries captured in this session yet.",
+        Key::DlProbing => "Probing media metadata...",
+        Key::DlBrowseBtn => "Browse",
+        Key::DlKindVideo => "Video",
+        Key::DlKindAudio => "Audio",
+        Key::DlEta => "ETA",
+        Key::DlStatusDone => "Done",
+        Key::SysTitle => "System Check — Runtime Dependencies",
+        Key::SysIntro => {
+            "Dalga resolves mpv, yt-dlp, and ffmpeg from PATH or its isolated managed folder (zero system PATH edits)."
+        }
+        Key::SysManagedFolder => "Managed tools folder:",
+        Key::SysDownloading => "Downloading & verifying {} from official GitHub release...",
+        Key::SysChecking => "Checking tools...",
+        Key::SysRecheck => "Recheck",
+        Key::SysInstallAll => "Install All Missing",
+        Key::SysContinue => "Continue",
+        Key::SysCopied => "Install command copied to clipboard.",
+        Key::SysFound => "FOUND",
+        Key::SysMissing => "MISSING",
+        Key::SysOptional => "OPTIONAL",
+        Key::SysUpdate => "Update",
+        Key::SysAutoInstall => "Auto Install",
+        Key::SysVersion => "Version:",
+        Key::SysPath => "Path:",
+        Key::SysCopy => "Copy",
+        Key::SysUnknown => "unknown",
+        Key::AuthActiveSession => "Active Session:",
+        Key::AuthAutoImport => "Auto-Import from Browser:",
+        Key::AuthImporting => "Importing cookies...",
+        Key::AuthBridgeActive => "Cookie Bridge: Active (0600 -> web_music/tv)",
+        Key::AuthBridgeAnon => "Cookie Bridge: Anonymous (android fallback)",
+        Key::AuthPendingFmt => "Pending stream config ({}) — applies on next track.",
+        Key::AuthApplyNow => "Apply Now",
+        Key::AuthDevtools => {
+            "DevTools Fallback: On music.youtube.com press F12 -> Network -> click Home or F5 -> filter 'youtubei/v1' -> Copy Request Headers:"
+        }
+        Key::AuthClipboardHover => {
+            "Reads system clipboard off the UI thread via wl-paste/xclip (Linux) or the Windows clipboard API without freezing the window."
+        }
+        Key::AuthNeedPath => {
+            "Enter a file path in the box above before clicking 'Import from File...'."
+        }
+        Key::AuthTip => {
+            "Tip: To avoid clipboard freezes on Wayland, you can also paste a file path (e.g. /tmp/headers.txt) above and click 'Import from File...'."
+        }
+        _ => super::en_more::lookup(key),
     }
 }

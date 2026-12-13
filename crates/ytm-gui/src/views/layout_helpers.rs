@@ -3,7 +3,9 @@
 
 use eframe::egui::{self, Color32, CornerRadius, Margin, Rect, Stroke, Vec2};
 
+use crate::icons::{Icon, paint_icon};
 use crate::theme::Palette;
+use crate::tokens;
 
 /// Center content horizontally inside a bounded `max_width` column on wide viewports
 /// while preserving full available vertical height for nested `ScrollArea`s.
@@ -41,8 +43,11 @@ pub fn section_card<R>(
     let frame = egui::Frame::NONE
         .fill(pal.bg_elevated)
         .stroke(Stroke::new(1.0_f32, pal.border_subtle))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(14, 12));
+        .corner_radius(CornerRadius::same(tokens::RADIUS_CARD))
+        .inner_margin(Margin::symmetric(
+            tokens::CARD_MARGIN_X,
+            tokens::CARD_MARGIN_Y,
+        ));
     frame
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -52,7 +57,7 @@ pub fn section_card<R>(
                         .strong()
                         .color(pal.text_primary),
                 );
-                ui.add_space(6.0);
+                ui.add_space(tokens::SPACE_SM);
             }
             add_contents(ui)
         })
@@ -90,7 +95,7 @@ pub fn paint_focus_ring(ui: &egui::Ui, resp: &egui::Response, accent: Color32) {
     if resp.has_focus() {
         ui.painter().rect_stroke(
             resp.rect.expand(2.0),
-            CornerRadius::same(6),
+            CornerRadius::same(tokens::RADIUS_CONTROL),
             Stroke::new(2.0_f32, accent),
             egui::StrokeKind::Outside,
         );
@@ -107,4 +112,30 @@ pub fn paint_top_accent_rule(ui: &egui::Ui, accent: Color32) {
         ],
         Stroke::new(1.5_f32, accent),
     );
+}
+
+/// Consistent page header: muted icon, heading, right-aligned actions, then a seam.
+/// The icon is decoration, so it uses the muted text tier (accent is reserved for live state).
+pub fn page_header(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    icon: Option<Icon>,
+    title: &str,
+    actions: impl FnOnce(&mut egui::Ui),
+) {
+    ui.horizontal(|ui| {
+        if let Some(icon) = icon {
+            paint_icon(ui, icon, tokens::ICON_HEADER, pal.text_muted);
+        }
+        ui.heading(title);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions);
+    });
+    ui.add_space(tokens::SPACE_XS);
+    ui.separator();
+    ui.add_space(tokens::SPACE_MD);
+}
+
+/// Muted explanatory text for an empty or idle region (the one empty-state look).
+pub fn empty_note(ui: &mut egui::Ui, pal: &Palette, text: &str) {
+    ui.label(egui::RichText::new(text).color(pal.text_muted));
 }

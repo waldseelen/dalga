@@ -8,21 +8,23 @@ use crate::icons::{Icon, paint_icon};
 use crate::media_dl_state::WatchQuality;
 use crate::playback_ops::start_playing_item;
 use crate::state::WorkerCmd;
-use crate::views::layout_helpers::{centered_container, paint_list_row_chrome, section_card};
+use crate::views::layout_helpers::{
+    centered_container, page_header, paint_list_row_chrome, section_card,
+};
 
 /// Render the Watch workspace (Task 5.6.4) inside a centered `flat-dense` container.
 pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let lang = app.lang();
     let pal = app.theme_state.palette;
 
-    centered_container(ui, 880.0, |ui| {
-        ui.horizontal(|ui| {
-            paint_icon(ui, Icon::Monitor, 16.0, pal.accent_primary);
-            ui.heading(tr(lang, Key::WatchTitle));
-        });
-        ui.add_space(4.0);
-        ui.separator();
-        ui.add_space(8.0);
+    centered_container(ui, crate::tokens::CONTENT_MAX_NARROW, |ui| {
+        page_header(
+            ui,
+            &pal,
+            Some(Icon::Monitor),
+            tr(lang, Key::WatchTitle),
+            |_| {},
+        );
 
         section_card(ui, None, &pal, |ui| {
             ui.label(RichText::new(tr(lang, Key::WatchSubtitle)).color(pal.text_muted));

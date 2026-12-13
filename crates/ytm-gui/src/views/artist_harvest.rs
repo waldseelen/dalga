@@ -123,7 +123,9 @@ pub fn show_artist_harvest_modal(
     let Some(state) = modal.as_mut() else {
         return;
     };
-    let mut close = false;
+    // Esc dismisses the dialog unless it is only closing an open combo-box popup.
+    let mut close =
+        ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.memory(|m| m.any_popup_open());
     let mut stage = false;
 
     egui::Window::new(format!("All of Artist: {}", state.harvest.artist_name))

@@ -14,6 +14,7 @@ use crate::playback_ops::PlayAction;
 use crate::playlist_meta_modal::PlaylistMetaModal;
 use crate::state::{DragTrackPayload, SplitPaneState, WorkerCmd};
 use crate::sync_queue::{StagedOp, SyncQueue};
+use crate::tokens;
 use crate::views::async_banner;
 use crate::views::components::show_fetch_badge;
 use crate::views::inspect_helpers::format_duration;
@@ -253,7 +254,7 @@ pub(crate) fn show_filter_and_export_bar(
             160.0,
             p.focus_search,
         );
-        ui.separator();
+        ui.add_space(tokens::SPACE_MD);
         ui.label("Quick Add:");
         let qa = search_box_with_clear(
             ui,
@@ -269,7 +270,9 @@ pub(crate) fn show_filter_and_export_bar(
         } else if q_trim.is_empty() {
             ui.add_enabled(false, egui::Button::new("Search"));
         }
-        ui.separator();
+    });
+    // Second row: jump + export. Separate wrap group so the combo box never straddles the edge.
+    ui.horizontal_wrapped(|ui| {
         ui.label("# Go:");
         let jump_resp = ui.add(egui::TextEdit::singleline(p.jump_input).desired_width(42.0));
         if jump_resp.lost_focus()
@@ -280,7 +283,7 @@ pub(crate) fn show_filter_and_export_bar(
             scroll_target_row = Some((n - 1).min(p.pl.tracks.len().saturating_sub(1)));
             *p.focused_row = scroll_target_row;
         }
-        ui.separator();
+        ui.add_space(tokens::SPACE_MD);
         egui::ComboBox::from_id_salt("export_fmt_combo")
             .selected_text(format!("{:?}", p.export_fmt))
             .show_ui(ui, |ui| {

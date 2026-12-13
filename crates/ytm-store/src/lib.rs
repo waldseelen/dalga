@@ -16,6 +16,8 @@ pub mod radio_playlist;
 pub mod snapshot;
 pub mod staged_ops;
 pub mod traits;
+#[cfg(windows)]
+mod win_acl;
 
 pub use db::SqliteStore;
 pub use download_jobs::{DownloadJobRow, MAX_PERSISTED_DOWNLOAD_JOBS};
@@ -31,13 +33,17 @@ pub use models::{
     CachedArtistGenre, CachedPlaylistRecord, CachedTrack, CachedTrackEnrichment, ExportFormat,
     PersistedPlaybackSession, PersistedStagedOp, Snapshot, SnapshotMetadata,
 };
-pub use paths::{AppPaths, write_atomic, write_secret_file};
+pub use paths::{
+    AppPaths, sweep_stale_secret_temps, take_secret_protection_warning, write_atomic,
+    write_secret_file,
+};
 pub use play_history::PlayHistoryEntry;
 pub use radio::{
     CacheFreshness, MAX_RADIO_FAVORITES, MAX_RADIO_RECENT, RADIO_CLICK_COOLDOWN_SECS,
     RADIO_COUNTRY_TTL_SECS, RADIO_DIRECTORY_TTL_SECS,
 };
 pub use radio_playlist::{
-    RadioImportReport, export_radio_m3u8, export_radio_xspf, import_radio_m3u8, import_radio_xspf,
+    MAX_IMPORT_WARNINGS, RadioImportReport, export_radio_m3u8, export_radio_xspf,
+    import_radio_m3u8, import_radio_m3u8_capped, import_radio_xspf, import_radio_xspf_capped,
 };
 pub use traits::{EnrichmentCacheStore, SnapshotStore};

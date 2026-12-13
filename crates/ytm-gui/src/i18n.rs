@@ -2,10 +2,14 @@ use crate::contracts::UiLang;
 
 #[path = "i18n_en.rs"]
 mod en;
+#[path = "i18n_en_more.rs"]
+mod en_more;
 #[path = "i18n_keys.rs"]
 mod keys;
 #[path = "i18n_tr.rs"]
 mod tr;
+#[path = "i18n_tr_more.rs"]
+mod tr_more;
 
 pub use keys::Key;
 
@@ -66,6 +70,15 @@ mod tests {
         for &key in Key::ALL {
             assert!(!tr(ResolvedLang::En, key).trim().is_empty(), "{key:?} EN");
             assert!(!tr(ResolvedLang::Tr, key).trim().is_empty(), "{key:?} TR");
+        }
+    }
+
+    #[test]
+    fn placeholder_templates_keep_their_slot_in_both_languages() {
+        for key in [Key::SysDownloading, Key::AuthPendingFmt] {
+            for lang in [ResolvedLang::En, ResolvedLang::Tr] {
+                assert_eq!(tr(lang, key).matches("{}").count(), 1, "{key:?} {lang:?}");
+            }
         }
     }
 

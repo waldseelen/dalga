@@ -25,3 +25,12 @@ ytm-core.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# Owner-only DACL for credential files. Same crate/version already used by ytm-gui; no new package.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_Threading",
+] }

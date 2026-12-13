@@ -1,14 +1,26 @@
 use eframe::egui;
 
 use crate::app::YtmGuiApp;
-use crate::playback_ops::dispatch_play_actions;
+use crate::i18n::{Key, tr};
+use crate::playback_ops::{PlayAction, dispatch_play_actions};
 use crate::state::{AsyncState, GuiTab, SidebarSearchMode, WorkerCmd};
 use crate::tab_bar::show_tab_bar;
 use crate::views;
 
 pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let sync_len = app.sync_queue.len();
-    show_tab_bar(ui, &mut app.active_tab, sync_len);
+    if crate::tab_bar::workspace_of(app.active_tab) == crate::tab_bar::Workspace::HomeExplore {
+        let lang = app.lang();
+        match views::home_explore_nav::show(ui, lang, app.active_tab, &app.browse_target) {
+            Some(views::home_explore_nav::NavPick::Browse(id)) => {
+                dispatch_play_actions(vec![PlayAction::OpenBrowse(id.to_string())], app);
+            }
+            Some(views::home_explore_nav::NavPick::Tab(tab)) => app.active_tab = tab,
+            None => {}
+        }
+    } else {
+        show_tab_bar(ui, &mut app.active_tab, sync_len);
+    }
 
     // No credentials: YouTube-backed tabs show a connect card instead of error banners.
     if app.no_account && app.active_tab.requires_account() {
@@ -28,7 +40,8 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     match app.active_tab {
         GuiTab::Browse => {
             if matches!(app.browse_state, AsyncState::Idle) && app.session.data().is_some() {
-                app.browse_state = AsyncState::Loading(format!("Loading {}...", app.browse_target));
+                app.browse_state =
+                    AsyncState::Loading(tr(app.lang(), Key::BrowseLoading).to_string());
                 let _ = app.cmd_tx.send(WorkerCmd::LoadBrowse {
                     browse_id: app.browse_target.clone(),
                     params: None,
@@ -40,6 +53,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 ui,
                 views::browse::BrowseCtx {
                     lang,
+                    pal: app.theme_state.palette,
                     browse_target: &mut app.browse_target,
                     browse_state: &app.browse_state,
                     browse_from_cache: app.browse_from_cache,
@@ -277,6 +291,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     cookie_bridge_active: app.cookie_bridge_active,
                     pending_quality,
                     refresh_state: &app.session_refresh,
+                    pal: app.theme_state.palette,
                 },
                 &app.cmd_tx,
             );
@@ -298,8 +313,9 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 &mut app.gui_config,
                 &app.cmd_tx,
                 &mut open_mode_picker,
+                &mut app.ui_scale,
             ) {
-                app.dep_statuses = crate::dep_check::detect_all_dependencies();
+                let _ = app.cmd_tx.send(crate::state::WorkerCmd::DetectDeps);
                 app.system_check_open = true;
             }
             if open_mode_picker {

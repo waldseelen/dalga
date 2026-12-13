@@ -1,18 +1,23 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use serde_json::{Value, json};
 
 use crate::auth_store::{AudioQuality, remove_mpv_cookie_jar_at};
 use crate::media_source::MediaSource;
+use crate::playback_retry::SpawnGate;
 use crate::player::{PlaybackErrorKind, PlayerSnapshot, PlayerState};
 use crate::player_preload::PreloadCache;
 
 #[path = "player_process.rs"]
 mod process;
+#[path = "player_respawn.rs"]
+mod respawn;
+
+use respawn::{SpawnCtx, capture_resume_state, respawn_preserving_position, spawn_held_back};
 
 use process::RealMpvRuntime;
 
@@ -96,6 +101,7 @@ struct ActorCfg {
     pending: Option<(Option<PathBuf>, AudioQuality)>,
     prefetched_video_id: Option<String>,
     preload_cache: PreloadCache,
+    spawn_gate: SpawnGate,
 }
 
 impl ActorCfg {
@@ -110,89 +116,6 @@ impl ActorCfg {
             }
             runtime.shutdown();
         }
-    }
-}
-
-struct ResumeState {
-    active_vid: Option<String>,
-    saved_pos: f64,
-    was_paused: bool,
-    prev_title: String,
-    vol: f64,
-}
-
-fn capture_resume_state(snapshot: &Arc<Mutex<PlayerSnapshot>>) -> ResumeState {
-    let snap = snapshot.lock().expect("lock player snapshot");
-    let active_vid = snap.state.video_id().map(str::to_string);
-    let prev_title = match &snap.state {
-        PlayerState::Loading { title, .. } => title.clone(),
-        _ => active_vid.clone().unwrap_or_default(),
-    };
-    ResumeState {
-        active_vid,
-        saved_pos: snap.position_sec,
-        was_paused: matches!(snap.state, PlayerState::Paused { .. }),
-        prev_title,
-        vol: snap.volume,
-    }
-}
-
-struct SpawnCtx<'a> {
-    cookie_jar: Option<&'a Path>,
-    quality: AudioQuality,
-    video_mode: bool,
-    current_source: Option<&'a MediaSource>,
-}
-
-fn respawn_preserving_position<R: MpvRuntime>(
-    resume: ResumeState,
-    spawn_ctx: &SpawnCtx<'_>,
-    runtime: &mut R,
-    snapshot: &Arc<Mutex<PlayerSnapshot>>,
-    ctx: Option<&egui::Context>,
-) {
-    let Some(vid) = resume.active_vid else {
-        return;
-    };
-    if let Ok(mut snap) = snapshot.lock() {
-        snap.state = PlayerState::Loading {
-            video_id: vid.clone(),
-            title: resume.prev_title,
-        };
-        snap.last_error_kind = None;
-        snap.position_sec = resume.saved_pos;
-    }
-    match runtime.spawn(
-        resume.vol,
-        spawn_ctx.cookie_jar,
-        spawn_ctx.quality,
-        spawn_ctx.video_mode,
-    ) {
-        Ok(()) => {
-            let start_ok = if resume.saved_pos > 0.0 {
-                runtime.send(&json!({
-                    "command": ["set_property", "start", format!("{:.3}", resume.saved_pos)]
-                }))
-            } else {
-                true
-            };
-            let target = spawn_ctx
-                .current_source
-                .map_or_else(|| watch_url(&vid), load_target);
-            let ok = start_ok
-                && runtime
-                    .send(&json!({ "command": ["set_property", "pause", resume.was_paused] }))
-                && runtime.send(&json!({ "command": ["loadfile", target, "replace"] }));
-            if !ok {
-                runtime.shutdown();
-                set_spawn_error(
-                    snapshot,
-                    ctx,
-                    PlaybackErrorKind::Other("mpv IPC write failed".into()),
-                );
-            }
-        }
-        Err(kind) => set_spawn_error(snapshot, ctx, kind),
     }
 }
 
@@ -255,10 +178,28 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                     video_mode,
                     current_source: current_source.as_ref(),
                 };
-                respawn_preserving_position(resume, &spawn_ctx, runtime, &snapshot, ctx.as_ref());
+                respawn_preserving_position(
+                    resume,
+                    &spawn_ctx,
+                    runtime,
+                    &snapshot,
+                    ctx.as_ref(),
+                    &mut cfg.spawn_gate,
+                );
                 request_repaint(ctx.as_ref());
             }
             ActorCmd::Play { source } => {
+                // Skipping: a lookahead resolve for the old queue position is now wasted work.
+                cfg.preload_cache.cancel_in_flight();
+                // The vetted (normalised) source replaces the original, so mpv, Reload and
+                // respawn all use exactly the string that passed the SSRF guard.
+                let source = match crate::player_target::vet_radio_source(source) {
+                    Ok(vetted) => vetted,
+                    Err(message) => {
+                        set_spawn_error(&snapshot, ctx.as_ref(), PlaybackErrorKind::Other(message));
+                        continue;
+                    }
+                };
                 cfg.apply_pending(runtime, &snapshot);
                 let want_video = match &source {
                     MediaSource::Video { .. } => true,
@@ -275,13 +216,19 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 if !runtime.is_alive() {
                     runtime.shutdown();
                     cfg.prefetched_video_id = None;
+                    if let Err(wait) = cfg.spawn_gate.check(Instant::now()) {
+                        set_spawn_error(&snapshot, ctx.as_ref(), spawn_held_back(wait));
+                        continue;
+                    }
                     let vol = snapshot.lock().expect("lock").volume;
                     if let Err(kind) =
                         runtime.spawn(vol, cfg.cookie_jar.as_deref(), cfg.quality, video_mode)
                     {
+                        cfg.spawn_gate.failed(Instant::now());
                         set_spawn_error(&snapshot, ctx.as_ref(), kind);
                         continue;
                     }
+                    cfg.spawn_gate.succeeded();
                 }
                 cfg.prefetched_video_id = None;
                 let target = match &source {
@@ -355,7 +302,14 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                     video_mode,
                     current_source: current_source.as_ref(),
                 };
-                respawn_preserving_position(resume, &spawn_ctx, runtime, &snapshot, ctx.as_ref());
+                respawn_preserving_position(
+                    resume,
+                    &spawn_ctx,
+                    runtime,
+                    &snapshot,
+                    ctx.as_ref(),
+                    &mut cfg.spawn_gate,
+                );
                 request_repaint(ctx.as_ref());
             }
             ActorCmd::Stop => {
@@ -375,3 +329,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
 #[cfg(test)]
 #[path = "player_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "player_spawn_gate_tests.rs"]
+mod spawn_gate_tests;

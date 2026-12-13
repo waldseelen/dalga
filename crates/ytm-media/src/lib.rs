@@ -9,6 +9,8 @@ pub mod probe;
 pub mod progress;
 pub mod queue;
 pub mod runner;
+pub mod torrent;
+mod torrent_progress;
 
 use std::ffi::OsStr;
 use std::process::Stdio;
@@ -22,6 +24,11 @@ pub use probe::{ProbeEntry, ProbeInfo, parse_probe_json, probe};
 pub use progress::{Progress, parse_progress_line, percent};
 pub use queue::{DownloadJob, JobId, JobQueue, JobState, QueueFull};
 pub use runner::run_download;
+pub use torrent::{
+    TorrentInputError, TorrentSource, build_aria2_args, looks_like_torrent, parse_magnet,
+    parse_torrent_input, run_torrent,
+};
+pub use torrent_progress::parse_aria2_line;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;

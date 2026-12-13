@@ -44,3 +44,8 @@ Durable, non-obvious protocol traps and systems invariants verified against real
 ## Trap 11: Cargo 1.100 Default-On `unused_workspace_dependencies` & `unused_dependencies`
 - Cargo 1.100 enables `cargo::unused_workspace_dependencies` and `cargo::unused_dependencies` by default.
 - In contract-first multi-wave workspaces where root `Cargo.toml` pins Wave 1–3 dependencies ahead of implementation, link deferred crates via `use <crate> as _;` inside each crate's `src/lib.rs` until real modules import them (rather than adding lint suppressions).
+
+## Trap 12: Radio SSRF Guard Is Not Rebinding-Proof
+- The stream check resolves the host once on the worker and rejects it if any address is blocked, but mpv does its own lookup and follows redirects, so a hostile DNS server or redirect can still reach a blocked address after the check. Treat the guard as a filter for honest-but-careless playlists, not a sandbox; closing the window needs connecting through a pinned address (for example a local proxy that dials the vetted address).
+- Never validate with the hostname text alone: `1.2.3.4.nip.io`-style names and decimal/hex IP forms pass naive checks (the `url` crate normalises numeric hosts, names are resolved).
+

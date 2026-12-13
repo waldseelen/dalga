@@ -10,6 +10,7 @@ use tokio::sync::RwLock;
 
 use crate::auth::{current_unix_timestamp, refresh_sapisidhash_in_headers};
 use crate::error::CoreError;
+use crate::http_discovery::DiscoveryState;
 use crate::traits::HttpTransport;
 
 pub const YTM_BASE_API: &str = "https://music.youtube.com/youtubei/v1/";
@@ -77,6 +78,8 @@ pub struct ReqwestTransport {
     key_discovery_url: Option<String>,
     max_retries: usize,
     api_key: Arc<RwLock<Option<String>>>,
+    /// Single-flight API-key discovery plus a short negative cache for failures.
+    discovery: Arc<DiscoveryState>,
 }
 
 impl ReqwestTransport {
@@ -96,6 +99,7 @@ impl ReqwestTransport {
             key_discovery_url: Some(YTM_HOME_URL.to_string()),
             max_retries,
             api_key: Arc::new(RwLock::new(None)),
+            discovery: Arc::new(DiscoveryState::new(None)),
         })
     }
 
@@ -108,7 +112,14 @@ impl ReqwestTransport {
         let mut transport = Self::new(max_retries)?;
         transport.base_url = base_url;
         transport.key_discovery_url = key_discovery_url;
+        transport.discovery = Arc::new(DiscoveryState::new(Some(Duration::ZERO)));
         Ok(transport)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_discovery_retry_after(mut self, after: Duration) -> Self {
+        self.discovery = Arc::new(DiscoveryState::new(Some(after)));
+        self
     }
 
     async fn resolve_params(&self) -> String {
@@ -122,10 +133,24 @@ impl ReqwestTransport {
             return format!("{YTM_PARAMS_BASE}&key={key}");
         }
 
+        if self.discovery.recently_failed() {
+            return YTM_PARAMS_BASE.to_string();
+        }
+
+        let _gate = self.discovery.gate.lock().await;
+        // Another caller may have finished (or failed) discovery while this one waited.
+        if let Some(key) = self.api_key.read().await.as_deref() {
+            return format!("{YTM_PARAMS_BASE}&key={key}");
+        }
+        if self.discovery.recently_failed() {
+            return YTM_PARAMS_BASE.to_string();
+        }
+
         let fetched = match self
             .client
             .get(discovery_url)
             .header("User-Agent", WEB_UA)
+            .timeout(Duration::from_secs(10))
             .send()
             .await
         {
@@ -137,11 +162,13 @@ impl ReqwestTransport {
             _ => None,
         };
 
-        // Never cache `None`: transient offline errors must allow recovery on subsequent requests.
+        // A missing key is never cached as a value; only a short retry delay is, so offline
+        // waiters return immediately and discovery recovers once the delay has passed.
         if let Some(key) = fetched {
             *self.api_key.write().await = Some(key.clone());
             format!("{YTM_PARAMS_BASE}&key={key}")
         } else {
+            self.discovery.mark_failed();
             YTM_PARAMS_BASE.to_string()
         }
     }

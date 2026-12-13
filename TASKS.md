@@ -33,10 +33,10 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 
 - [ ] **5.5.4 / Display verify:** manual screenshots at `900×600` and `1280×720` on Linux display host confirming zero horizontal overflow
 - [ ] **Windows 11 host matrix (Spec Phase 7):**
-  - [ ] Extract `dalga-v0.6.0-windows-x86_64.zip` (`dalga.exe` + `dalga-cli.exe`), double-click `dalga.exe` opens visible window `< 2s` (`IsWindowVisible = True`)
-  - [ ] `dalga.log` created beside `dalga.exe` with flushed startup/HWND/first-frame/dep telemetry
-  - [ ] 60s idle ETW trace shows `0` `reg.exe`, `0` `conhost.exe`, `0` `cmd.exe` spawns
-  - [ ] Second `dalga.exe` launch restores & focuses existing window without duplicate process
+  - [ ] Extract `dalga-v0.6.0-windows-x86_64.zip` (`dalga.exe` + `dalga-cli.exe`), double-click `dalga.exe` opens visible window `< 2s` (`IsWindowVisible = True`) — partial: a source-built release exe was visible at ~0.2 s; the published zip was not extracted or launched
+  - [ ] `dalga.log` created beside `dalga.exe` with flushed startup/HWND/first-frame/dep telemetry — partial: observed on a source-built release exe, not on the zip artifact
+  - [ ] 60s idle ETW trace shows `0` `reg.exe`, `0` `conhost.exe`, `0` `cmd.exe` spawns — partial: a 75 s `Win32_Process` descendant poll found 0 children in Radio mode; no ETW trace was taken and YouTube-mode/playback paths are unobserved (a poll can miss short-lived processes)
+  - [ ] Second `dalga.exe` launch restores & focuses existing window without duplicate process — partial: the second process exited 0 and the first stayed alive with 0 children; restore and focus themselves were not verified on screen
   - [ ] System Check `Auto Install` / `Install All Missing` provisions `mpv.exe`, `yt-dlp.exe`, `ffmpeg.exe`; `Recheck` detects live Registry `Path`; audio plays cleanly and `mpv.exe` exits with `dalga.exe`
 - [x] **Publish `v0.6.0`:** `git push`, `git tag v0.6.0`, and GitHub Actions release dispatch (`CLAUDE.md` §1.8) — run `46645367662`, release published `2026-12-01`
 
@@ -49,6 +49,28 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 - [x] **Wave 3 (P1 — Notifications, Cookies & Deno):** `StatusCategory` auto-clearing on Playback/Auth/Dependencies/Radio/Network recovery + `"Clear All"` popup button; permanent `config/cookies.txt` with temp migration; Win32 `OpenOptionsExt::share_mode(0x7)` open-browser Chromium cookie staging (`win_cookie_stage.rs`) + `yt-dlp` stderr logging; `DepKind::Deno` (`deno.exe`) in parallelized `dep_check.rs` and one-click `Auto Install` in `dep_installer.rs`.
 - [x] **Wave 4 (P1 — YTM UX & Explorer Columns):** Unified direct-song search rows (`views/search.rs`) onto `views/browse_rows.rs::render_track_row`; left-sidebar playlist double-click immediate Shuffle playback (`sidebar_playlists.rs`, `playback_favorites.rs`, `app_events.rs`); Explorer-style `ColumnPreferences` (`views/inspect_columns.rs`, `gui_config.rs`) with show/hide, drag-resize, left/right reorder, header right-click menu, toolbar `"Columns"` picker, and TOML persistence.
 - [ ] **Windows 11 host verification (`v0.7.0`):** verify single-click launch (`now_visible=1`), tray `Show Dalga` & `Quit Dalga` while hidden, Mini Player drag & `Always on Top`, 15s playback stability + instant `Next` preload, open-Brave cookie import, `deno.exe` Auto Install, sidebar double-click shuffle, and Explorer column resize/hide persistence.
+
+- [ ] **Hardening follow-ups (found while verifying the host items):**
+  - [ ] Windows host: observe YouTube-mode startup, real mpv playback (console/conhost windows, orphan `mpv.exe`/`yt-dlp.exe` after exit), tray `Quit`, and Mini Player on a live session (the saved session on the test host was expired, so no authenticated path was exercised)
+  - [ ] Measure idle CPU while a track plays and while the window is hidden to tray (only Radio-mode idle was measured)
+  - [x] Bound `PreloadCache` `yt-dlp -g` with a timeout and cancel it on skip (`process_util::run_bounded`, 30 s, cancelled on skip / config change)
+  - [x] Wire `SpawnBackoff` into mpv respawn (`SpawnGate`: 500/1500/3000 ms, then a 30 s cool-down)
+  - [x] Replace the Windows clipboard import (`powershell Get-Clipboard` spawn) with the Win32 clipboard API (`win_clipboard.rs`)
+  - [x] `radio_ssrf.rs`: `0.0.0.0/8`, `192.0.0.0/24`, `240.0.0.0/4`, documentation ranges, NAT64 and 6to4 (embedded IPv4 judged by the IPv4 rules); playback also vets the URL (`player_target::vet_radio_source`)
+  - [x] `radio_ssrf.rs`: resolution-time check for stream URLs (any blocked answer rejects the host)
+  - [ ] `radio_ssrf.rs`: DNS-rebind window after the check (mpv resolves again, follows redirects, HLS segments are unvetted) needs a pinning proxy or mpv-side address pinning; station artwork/favicons only get the literal-host check
+  - [ ] Settings: expose `notifications_enabled`, `font_scale`, `high_contrast`, and persist the Download output folder (not verified end to end)
+  - [x] i18n: Download, System Check and Auth are localised in the TR/EN key tables (35 keys); Browse/Home view strings ("Explore", "History", "Play All", ...) and sidebar/inspector toolbar labels are still hardcoded English
+  - [ ] i18n: owner review of the new TR strings (catalog is ASCII-only, no diacritics; decide whether to adopt Turkish diacritics)
+  - [x] A11y: Esc closes System Check and Artist Harvest, Reduced Motion zeroes egui easing, nav collapses to icons at narrow widths (900x600 at UI scale 1.25 no longer wraps the nav)
+  - [x] A11y: UI scale is persisted in `config.toml` (90-125 % in Settings)
+  - [ ] A11y: at 900x600 and 125% the page keeps little height when the staging ribbon and the two-row player bar are both shown; no automated focus-order test (`YtmGuiApp` needs an eframe `CreationContext`, so egui cannot drive Tab traversal headlessly); manual checklist in `PROGRESS.md`
+  - [x] Visual: inspector toolbar clipping, duplicate "Home" labels, Lists panel width at 900x600, invisible Download nav icon, sidebar growing every frame
+  - [x] Visual: Browse has one primary and one contextual row; Settings shows "Not chosen yet (all sources available)" instead of a bare dash
+  - [x] Window: the X button after hide-to-tray + second-launch restore did nothing; quit now hides first and exits within a 5 s deadline (`shutdown_guard.rs`)
+  - [x] Torrent / magnet downloads via optional `aria2c` (live transfer unverified)
+  - [ ] Window: the tray menu label can stay on "Show" after a second launch restored the window (app flag not reconciled with the OS; reconciling races the tray click); mini player open / modal / download-probe close scenarios were reviewed in code, not driven
+  - [ ] Linux: all of this session's changes are UNVERIFIED on Linux (Windows host only; CI builds Linux)
 
 ---
 
@@ -122,3 +144,4 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 
 - **Radio Explore globe:** textured sphere (equirectangular dark/light map) + clustered markers over the existing radio data layer. Budget 8–12 h; must prove under 4 ms/frame while dragging before merge. No new data work.
 - **Embedded libmpv render:** after video-window risk measurement.
+- **Torrent downloads:** not implemented; needs a new dependency and a product decision (see `PROGRESS.md` > Needs owner for the scoped proposal).

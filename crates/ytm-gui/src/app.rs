@@ -57,6 +57,9 @@ pub struct YtmGuiApp {
     pub(crate) new_playlist_title: String,
     pub(crate) selected_playlist_id: Option<String>,
     pub(crate) pending_shuffle_playlist_id: Option<String>,
+    /// Radio item waiting for the worker's stream host check (token, item).
+    pub(crate) pending_radio: Option<(u64, crate::media_source::PlayableItem)>,
+    pub(crate) radio_vet_seq: u64,
     pub(crate) session: AsyncState<SessionStatus>,
     pub(crate) library: AsyncState<Vec<PlaylistSummary>>,
     pub(crate) playlist_cache: HashMap<String, Playlist>,
@@ -310,20 +313,15 @@ impl eframe::App for YtmGuiApp {
         let prev_selected = self.selected_playlist_id.clone();
         let focus_sidebar = self.focus_search_once
             && (self.active_tab != GuiTab::Inspector || self.selected_playlist_id.is_none());
-        // Collapsed rail is a 48 px icon strip; expanded keeps the resizable 220–360 px range.
-        let (side_w, side_min, side_max) = if self.gui_config.nav_collapsed {
-            (48.0, 48.0, 48.0)
-        } else {
-            (250.0, 220.0, 360.0)
-        };
+        let (side_w, side_min, side_max) =
+            crate::tokens::sidebar_widths(ctx.screen_rect().width(), self.gui_config.nav_collapsed);
         // Contextual left sidebar: shown only on YouTube/Playlist/Studio workspaces.
         let mut nav_collapsed = self.gui_config.nav_collapsed;
         let mut sidebar_shuffle_pl: Option<String> = None;
         if crate::studio_menu::workspace_uses_playlist_sidebar(self.active_tab) {
             egui::SidePanel::left("library_sidebar_v2")
-                .exact_width(side_w)
-                .min_width(side_min)
-                .max_width(side_max)
+                .default_width(side_w)
+                .width_range(side_min..=side_max)
                 .show(ctx, |ui| {
                     sidebar_shuffle_pl = sidebar::show(
                         ui,

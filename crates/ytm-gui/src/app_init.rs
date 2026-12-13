@@ -46,6 +46,8 @@ impl YtmGuiApp {
             new_playlist_title: String::new(),
             selected_playlist_id: None,
             pending_shuffle_playlist_id: None,
+            pending_radio: None,
+            radio_vet_seq: 0,
             session: AsyncState::Loading("Verifying InnerTube session...".to_string()),
             library: AsyncState::Loading("Loading library playlists...".to_string()),
             playlist_cache: HashMap::new(),

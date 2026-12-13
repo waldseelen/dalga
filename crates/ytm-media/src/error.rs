@@ -7,6 +7,8 @@ use thiserror::Error;
 pub enum MediaError {
     #[error("yt-dlp executable not found")]
     YtDlpMissing,
+    #[error("aria2c executable not found")]
+    Aria2Missing,
     #[error("ffmpeg executable not found")]
     FfmpegMissing,
     #[error("{code}: {message}")]

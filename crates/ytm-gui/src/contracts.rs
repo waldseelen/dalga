@@ -99,7 +99,8 @@ pub enum WindowCloseAction {
     HideToTray,
     /// Minimize to taskbar / dock (always works).
     Minimize,
-    /// Hide window but keep running in background (no tray icon).
+    /// Hide window but keep running in background; needs a working tray icon to bring it back
+    /// (without one the window is minimized instead).
     HideWindow,
 }
 

@@ -9,4 +9,4 @@ Terminal=false
 Categories=AudioVideo;Audio;Player;
 MimeType=audio/mpeg;audio/flac;audio/ogg;audio/mp4;audio/wav;audio/x-wav;audio/opus;video/mp4;video/x-matroska;video/webm;audio/x-mpegurl;
 StartupWMClass=dalga
-Keywords=music;youtube;player;audio;
+Keywords=music;youtube;youtube music;radio;internet radio;yt-dlp;mpv;player;audio;video;

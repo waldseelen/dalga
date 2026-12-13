@@ -6,16 +6,18 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::auth_store::AudioQuality;
 use crate::dep_check::{DepKind, managed_bin_dir, resolve_tool_binary};
-use crate::process_util::silent_std_command;
+use crate::process_util::{BoundedRunError, run_bounded, silent_std_command};
 
 const PRELOAD_CACHE_CAP: usize = 6;
 const PRELOAD_TTL: Duration = Duration::from_secs(20 * 60);
+/// A background `yt-dlp -g` that has not answered by now is killed (cold start takes ~2.4 s).
+const PRELOAD_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct CachedStream {
     url: String,
@@ -26,6 +28,8 @@ struct CachedStream {
 struct PreloadInner {
     entries: HashMap<String, CachedStream>,
     in_flight: HashSet<String>,
+    /// Shared by every running resolution; flipped to cancel them (skip / config change).
+    cancel: Arc<AtomicBool>,
 }
 
 /// Thread-safe, bounded lookahead cache for pre-resolved YouTube direct audio stream URLs.
@@ -51,6 +55,15 @@ impl PreloadCache {
     pub(crate) fn clear(&self) {
         if let Ok(mut guard) = self.inner.lock() {
             guard.entries.clear();
+        }
+        self.cancel_in_flight();
+    }
+
+    /// Kill every running `yt-dlp -g` (the user skipped or the audio config changed).
+    pub(crate) fn cancel_in_flight(&self) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.cancel.store(true, Ordering::Relaxed);
+            guard.cancel = Arc::new(AtomicBool::new(false));
         }
     }
 
@@ -100,12 +113,17 @@ impl PreloadCache {
             }
             guard.in_flight.insert(video_id.clone());
         }
+        let cancel = self.inner.lock().map_or_else(
+            |_| Arc::new(AtomicBool::new(false)),
+            |g| Arc::clone(&g.cancel),
+        );
 
         let cache = self.clone();
         let _ = std::thread::Builder::new()
             .name("dalga-preload".into())
             .spawn(move || {
-                let resolved = resolve_direct_audio_url(&video_id, cookie_jar.as_deref(), quality);
+                let resolved =
+                    resolve_direct_audio_url(&video_id, cookie_jar.as_deref(), quality, &cancel);
                 if let Some(url) = resolved {
                     tracing::debug!(video_id = %video_id, "Pre-resolved next track stream URL");
                     cache.insert_at(video_id.clone(), url, Instant::now(), PRELOAD_TTL);
@@ -143,13 +161,12 @@ fn resolve_direct_audio_url(
     video_id: &str,
     cookie_jar: Option<&std::path::Path>,
     quality: AudioQuality,
+    cancel: &AtomicBool,
 ) -> Option<String> {
     let ytdlp_bin = resolve_tool_binary(DepKind::YtDlp).unwrap_or_else(|| "yt-dlp".to_string());
     let args = build_preload_args(video_id, cookie_jar, quality);
     let mut cmd = silent_std_command(&ytdlp_bin);
-    cmd.args(&args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args(&args);
     if let Some(bin_dir) = managed_bin_dir()
         && bin_dir.is_dir()
     {
@@ -161,7 +178,18 @@ fn resolve_direct_audio_url(
             cmd.env("PATH", joined);
         }
     }
-    let output = cmd.output().ok()?;
+    let output = match run_bounded(cmd, PRELOAD_TIMEOUT, cancel) {
+        Ok(output) => output,
+        Err(BoundedRunError::TimedOut) => {
+            tracing::debug!(video_id = %video_id, "Background next-track preload timed out");
+            return None;
+        }
+        Err(BoundedRunError::Cancelled) => {
+            tracing::debug!(video_id = %video_id, "Background next-track preload cancelled");
+            return None;
+        }
+        Err(BoundedRunError::Spawn(_)) => return None,
+    };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         tracing::debug!(

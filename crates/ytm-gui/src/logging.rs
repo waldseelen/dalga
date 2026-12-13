@@ -5,7 +5,6 @@
 //! 2. `<exe_dir>` next to `dalga.exe`
 //! 3. `%LOCALAPPDATA%\dalga\logs` (or `~/.local/share/dalga/logs`) when `<exe_dir>` is read-only.
 
-use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -13,36 +12,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use tracing_subscriber::EnvFilter;
 
+use crate::log_ring::RingBuffer;
+
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
-const MAX_RING_LINES: usize = 300;
 const DEFAULT_FILTER: &str =
     "info,dalga=debug,ytm_gui=debug,ytm_core=info,ytm_store=info,eframe=info,winit=info";
-
-struct RingBuffer {
-    lines: VecDeque<String>,
-    pending: String,
-}
-
-impl RingBuffer {
-    fn new() -> Self {
-        Self {
-            lines: VecDeque::with_capacity(MAX_RING_LINES),
-            pending: String::new(),
-        }
-    }
-
-    fn push_str(&mut self, text: &str) {
-        self.pending.push_str(text);
-        while let Some(pos) = self.pending.find('\n') {
-            let line = self.pending[..pos].trim_end_matches('\r').to_string();
-            self.pending.drain(..=pos);
-            if self.lines.len() >= MAX_RING_LINES {
-                self.lines.pop_front();
-            }
-            self.lines.push_back(line);
-        }
-    }
-}
 
 /// A `Write` impl that flushes the underlying file after every write and mirrors lines into
 /// a bounded in-memory ring buffer so Settings -> Logs reads live logs with zero UI disk I/O.
@@ -63,15 +37,18 @@ impl SyncFlushFileWriter {
 
 impl Write for SyncFlushFileWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        // Secrets must never reach disk or the live ring: redact every event before it is written.
+        let text = String::from_utf8_lossy(buf);
+        let clean = ytm_core::redact_secrets(&text);
         let mut f = self
             .file
             .lock()
             .map_err(|_| io::Error::other("log mutex"))?;
-        let n = f.write(buf)?;
+        f.write_all(clean.as_bytes())?;
         f.flush()?;
         drop(f);
-        self.push_ring(&buf[..n]);
-        Ok(n)
+        self.push_ring(clean.as_bytes());
+        Ok(buf.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -198,7 +175,7 @@ fn install_subscriber(writer: SyncFlushFileWriter) {
     #[cfg(any(debug_assertions, not(target_os = "windows")))]
     let registry = registry.with(
         tracing_subscriber::fmt::layer()
-            .with_writer(io::stderr)
+            .with_writer(crate::log_redact::RedactingStderr)
             .with_filter(filter),
     );
 
@@ -256,16 +233,16 @@ pub fn export_maintenance_bundle(target_dir: &Path) -> io::Result<PathBuf> {
         body.push_str(&format!("active_log: {}\n", log_path.display()));
         if let Ok(text) = std::fs::read_to_string(&log_path) {
             body.push_str("\n--- dalga.log ---\n");
-            body.push_str(&text);
+            body.push_str(&ytm_core::redact_secrets(&text));
         }
         if let Ok(crash) = std::fs::read_to_string(&crash_path) {
             body.push_str("\n--- dalga-crash.log ---\n");
-            body.push_str(&crash);
+            body.push_str(&ytm_core::redact_secrets(&crash));
         }
     } else {
         body.push_str("\n--- memory ring ---\n");
         for line in recent_log_lines() {
-            body.push_str(&line);
+            body.push_str(&ytm_core::redact_secrets(&line));
             body.push('\n');
         }
     }
@@ -276,7 +253,7 @@ pub fn export_maintenance_bundle(target_dir: &Path) -> io::Result<PathBuf> {
 /// Append a fatal report to both `dalga.log` and `dalga-crash.log`, then show a message box.
 pub fn fatal(message: &str) {
     let ts = chrono::Utc::now().to_rfc3339();
-    let report = format!("[{ts}] {message}\n");
+    let report = format!("[{ts}] {}\n", ytm_core::redact_secrets(message));
     if let Some(paths) = LOG.get() {
         append_line(paths, &report);
         if let Ok(mut f) = OpenOptions::new()
@@ -341,6 +318,7 @@ fn show_error_box(_message: &str, _crash_path: &Path) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::log_ring::MAX_RING_LINES;
 
     #[test]
     fn sync_flush_writer_flushes_and_caps_ring_buffer() {
@@ -372,5 +350,32 @@ mod tests {
         let text = std::fs::read_to_string(&out).expect("read");
         assert!(text.contains("Dalga Maintenance Diagnostic Bundle"));
         assert!(text.contains(env!("CARGO_PKG_VERSION")));
+    }
+
+    #[test]
+    fn writer_redacts_cookie_values_before_disk_and_ring() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("t.log");
+        let file = Arc::new(Mutex::new(File::create(&path).expect("create")));
+        let ring = Arc::new(Mutex::new(RingBuffer::new()));
+        let mut w = SyncFlushFileWriter {
+            file,
+            ring: Arc::clone(&ring),
+        };
+        let line = "WARN yt-dlp stderr: Cookie: SAPISID=abc123secret; HSID=zzz999\n";
+        assert_eq!(w.write(line.as_bytes()).expect("write"), line.len());
+        let disk = std::fs::read_to_string(&path).expect("read");
+        assert!(
+            !disk.contains("abc123secret") && !disk.contains("zzz999"),
+            "{disk}"
+        );
+        let ring_text = ring
+            .lock()
+            .expect("ring")
+            .lines
+            .iter()
+            .cloned()
+            .collect::<String>();
+        assert!(!ring_text.contains("abc123secret"), "{ring_text}");
     }
 }

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use ytm_media::{Container, DownloadJob, Preset, ProbeInfo};
+use ytm_media::{Container, DownloadJob, Preset, ProbeEntry, ProbeInfo};
 
 use crate::state::AsyncState;
 
@@ -75,6 +75,8 @@ pub struct DownloadViewState {
     pub selected_entries: HashSet<String>,
     pub jobs: Vec<DownloadJob>,
     pub loaded_once: bool,
+    /// Why the last magnet / `.torrent` request was refused (shown under the URL field).
+    pub torrent_notice: Option<crate::worker_torrent::TorrentRejection>,
 }
 
 impl Default for DownloadViewState {
@@ -93,6 +95,7 @@ impl Default for DownloadViewState {
             selected_entries: HashSet::new(),
             jobs: Vec::new(),
             loaded_once: false,
+            torrent_notice: None,
         }
     }
 }
@@ -103,4 +106,43 @@ pub struct WatchViewState {
     pub url_input: String,
     pub quality: WatchQuality,
     pub resolving: bool,
+}
+
+/// Playlist entries the user ticked, in list order. An empty selection means "nothing": the
+/// previous "empty means everything" rule turned "Select none" + Enqueue into a full download.
+#[must_use]
+pub fn ticked_entries<'a>(
+    entries: &'a [ProbeEntry],
+    selected: &HashSet<String>,
+) -> Vec<&'a ProbeEntry> {
+    entries
+        .iter()
+        .filter(|entry| selected.contains(&entry.url))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(url: &str) -> ProbeEntry {
+        ProbeEntry {
+            id: url.to_string(),
+            url: url.to_string(),
+            title: url.to_string(),
+            duration_sec: None,
+        }
+    }
+
+    #[test]
+    fn ticked_entries_follow_selection_and_empty_means_none() {
+        let entries = vec![entry("a"), entry("b"), entry("c")];
+        assert!(ticked_entries(&entries, &HashSet::new()).is_empty());
+        let sel: HashSet<String> = ["c".to_string(), "a".to_string()].into();
+        let urls: Vec<&str> = ticked_entries(&entries, &sel)
+            .iter()
+            .map(|e| e.url.as_str())
+            .collect();
+        assert_eq!(urls, ["a", "c"]);
+    }
 }

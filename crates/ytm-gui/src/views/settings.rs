@@ -4,9 +4,10 @@ use eframe::egui;
 
 use crate::contracts::{AccentPalette, ThemeMode, UiLang};
 use crate::i18n::{Key, ResolvedLang, tr};
+use crate::icons::Icon;
 use crate::state::{AppMode, GuiAppConfig, MutationPolicy, WindowCloseAction, WorkerCmd};
 use crate::theme::Palette;
-use crate::views::layout_helpers::{centered_container, section_card};
+use crate::views::layout_helpers::{centered_container, page_header, section_card};
 use crate::views::settings_diagnostics::{SettingsSubTab, render_changelog_tab, render_logs_tab};
 
 /// Dedicated Settings panel editing `config.toml` governance, appearance, changelog, and logs.
@@ -17,6 +18,7 @@ pub fn show(
     cfg: &mut GuiAppConfig,
     cmd_tx: &Sender<WorkerCmd>,
     open_mode_picker: &mut bool,
+    ui_scale: &mut f32,
 ) -> bool {
     let mut open_system_check = false;
     let tab_id = egui::Id::new("dalga_settings_sub_tab");
@@ -25,10 +27,13 @@ pub fn show(
             .unwrap_or(SettingsSubTab::General)
     });
 
-    centered_container(ui, 960.0, |ui| {
-        ui.horizontal(|ui| {
-            ui.heading(tr(lang, Key::SettingsTitle));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    centered_container(ui, crate::tokens::CONTENT_MAX_FORM, |ui| {
+        page_header(
+            ui,
+            pal,
+            Some(Icon::Settings),
+            tr(lang, Key::SettingsTitle),
+            |ui| {
                 if active_sub == SettingsSubTab::General
                     && ui
                         .add(
@@ -44,15 +49,14 @@ pub fn show(
                     let _ = cmd_tx.send(WorkerCmd::UpdateGuiConfig(cfg.clone()));
                 }
                 if ui
-                    .button("System Check")
+                    .button(tr(lang, Key::DlSystemCheckBtn))
                     .on_hover_text("Check mpv, yt-dlp, ffmpeg, deno")
                     .clicked()
                 {
                     open_system_check = true;
                 }
-            });
-        });
-        ui.add_space(4.0);
+            },
+        );
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(
                 &mut active_sub,
@@ -87,7 +91,7 @@ pub fn show(
                     .id_salt("settings_panel_scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        render_general_cards(ui, lang, pal, cfg, open_mode_picker);
+                        render_general_cards(ui, lang, pal, cfg, open_mode_picker, ui_scale);
                     });
             }
         }
@@ -101,6 +105,7 @@ fn render_general_cards(
     pal: &Palette,
     cfg: &mut GuiAppConfig,
     open_mode_picker: &mut bool,
+    ui_scale: &mut f32,
 ) {
     section_card(ui, Some(tr(lang, Key::SettingsAppMode)), pal, |ui| {
         ui.horizontal(|ui| {
@@ -109,13 +114,24 @@ fn render_general_cards(
                 Some(AppMode::LocalMusic) => tr(lang, Key::ModeLocal),
                 Some(AppMode::YouTubeMusic) => tr(lang, Key::ModeYt),
                 Some(AppMode::WatchDownload) => tr(lang, Key::ModeWatch),
-                None => "—",
+                None => tr(lang, Key::SettingsAppModeUnset),
             };
             ui.label(current);
             if ui.button(tr(lang, Key::SettingsAppModeChange)).clicked() {
                 *open_mode_picker = true;
             }
         });
+    });
+    ui.add_space(10.0);
+
+    section_card(ui, Some(tr(lang, Key::SettingsRadioHeading)), pal, |ui| {
+        ui.checkbox(
+            &mut cfg.allow_lan_streams,
+            tr(lang, Key::SettingsAllowLanStreams),
+        );
+        ui.label(
+            egui::RichText::new(tr(lang, Key::SettingsAllowLanWarning)).color(pal.status_warn),
+        );
     });
     ui.add_space(10.0);
 
@@ -170,6 +186,17 @@ fn render_general_cards(
         ui.horizontal(|ui| {
             ui.label(tr(lang, Key::SettingsTickerSpeed));
             ui.add(egui::DragValue::new(&mut cfg.ticker_speed).range(16.0..=160.0));
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("{}:", tr(lang, Key::SettingsUiScale)));
+            for choice in crate::gui_config::UI_SCALE_CHOICES {
+                let label = format!("{}%", (choice * 100.0).round());
+                let selected = (*ui_scale - choice).abs() < 0.01;
+                if ui.selectable_label(selected, label).clicked() {
+                    *ui_scale = choice;
+                }
+            }
+            ui.weak(tr(lang, Key::SettingsUiScaleHint));
         });
         ui.checkbox(
             &mut cfg.reduced_motion,

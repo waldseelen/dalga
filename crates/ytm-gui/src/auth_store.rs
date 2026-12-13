@@ -215,8 +215,14 @@ fn sweep_browser_temps_in(dir: &Path) {
 
 pub fn save_gui_config(paths: &AppPaths, cfg: &GuiAppConfig) -> Result<()> {
     paths.ensure_dirs()?;
+    if crate::worker_config::save_blocked(&paths.config_file()) {
+        anyhow::bail!(
+            "config.toml is damaged or unreadable and was kept as is; fix or remove it, then restart Dalga"
+        );
+    }
     let body = toml::to_string_pretty(cfg).context("serializing config.toml")?;
-    std::fs::write(paths.config_file(), body).context("writing config.toml")
+    ytm_store::paths::write_atomic(&paths.config_file(), body.as_bytes())
+        .context("writing config.toml")
 }
 
 /// Format raw `"k1=v1; k2=v2"` Cookie header into Netscape cookie file rows for `.youtube.com`.

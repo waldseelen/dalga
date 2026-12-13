@@ -143,7 +143,9 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
 
 fn open_browse_target(browse_id: String, params: Option<String>, app: &mut YtmGuiApp) {
     app.browse_target = browse_id.clone();
-    app.browse_state = AsyncState::Loading(format!("Loading {browse_id}..."));
+    app.browse_state = AsyncState::Loading(
+        crate::i18n::tr(app.lang(), crate::i18n::Key::BrowseLoading).to_string(),
+    );
     app.active_tab = GuiTab::Browse;
     let _ = app.cmd_tx.send(WorkerCmd::LoadBrowse { browse_id, params });
 }
@@ -156,7 +158,7 @@ pub fn start_playing_item(item: &PlayableItem, app: &mut YtmGuiApp) {
     app.lyrics_state = AsyncState::Idle;
     app.lyrics_payload = AsyncState::Idle;
     app.lyrics_video_id = item.video_id().map(str::to_string);
-    app.player.play_item(item);
+    crate::radio_vet::begin_playback(item, app);
     if !matches!(item.source, MediaSource::Radio { .. }) {
         app.radio_ctx = None; // stale radio context never leaks to YouTube/local playback (H-D4)
     }

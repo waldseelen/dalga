@@ -72,6 +72,25 @@ pub fn force_show_and_focus_main_window(reason: &str) {
 #[cfg(not(windows))]
 pub fn force_show_and_focus_main_window(_reason: &str) {}
 
+/// Hide the primary window with a direct `SW_HIDE`.
+///
+/// `winit` caches its own visible flag; a window that was revealed behind its back (a second
+/// launch restoring the running instance, a tray click, the startup watchdog) leaves that cache
+/// stale, and `ViewportCommand::Visible(false)` then turns into a silent no-op: the close button
+/// "does nothing". The direct call is idempotent and always takes effect.
+#[cfg(windows)]
+pub fn hide_main_window() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+
+    let raw = MAIN_HWND.load(Ordering::SeqCst);
+    if raw != 0 {
+        unsafe { ShowWindow(raw as windows_sys::Win32::Foundation::HWND, SW_HIDE) };
+    }
+}
+
+#[cfg(not(windows))]
+pub fn hide_main_window() {}
+
 /// Enforce Win32 `HWND_TOPMOST` / `HWND_NOTOPMOST` directly on the Mini Player window.
 #[cfg(windows)]
 pub fn enforce_mini_player_topmost(always_on_top: bool) {

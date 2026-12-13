@@ -355,6 +355,7 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
         WorkerEvent::GuiConfigLoaded(cfg) => {
             app.mutation_policy = cfg.mutation_policy;
             app.audio_quality = cfg.audio_quality;
+            app.ui_scale = crate::gui_config::sanitize_ui_scale(cfg.ui_scale);
             app.search_controller.load_recent(&cfg.recent_searches);
             app.tray_ctrl
                 .set_enabled(cfg.tray_enabled, app.egui_ctx.clone());

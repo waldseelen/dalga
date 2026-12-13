@@ -7,10 +7,12 @@ use ytm_media::{AudioFormat, Container, DownloadSpec, Preset, available_heights,
 
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, tr};
-use crate::icons::{Icon, paint_icon};
+use crate::icons::Icon;
+use crate::media_dl_state::ticked_entries;
 use crate::state::{AsyncState, WorkerCmd};
 use crate::views::download_queue::{QueueRowAction, show_job_rows};
-use crate::views::layout_helpers::{centered_container, section_card};
+use crate::views::layout_helpers::{centered_container, page_header, section_card};
+use crate::worker_torrent::TorrentRejection;
 
 /// Render the Download workspace (Task 5.6.3) as a responsive centered 2-column `flat-dense` layout.
 pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
@@ -21,20 +23,19 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         let _ = app.cmd_tx.send(WorkerCmd::MediaLoadJobs);
     }
 
-    centered_container(ui, 1180.0, |ui| {
-        ui.horizontal(|ui| {
-            paint_icon(ui, Icon::Download, 16.0, pal.accent_primary);
-            ui.heading(tr(lang, Key::DlTitle));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    centered_container(ui, crate::tokens::CONTENT_MAX_WIDE, |ui| {
+        page_header(
+            ui,
+            &pal,
+            Some(Icon::Download),
+            tr(lang, Key::DlTitle),
+            |ui| {
                 if ui.button(tr(lang, Key::DlSystemCheckBtn)).clicked() {
-                    app.dep_statuses = crate::dep_check::detect_all_dependencies();
+                    let _ = app.cmd_tx.send(crate::state::WorkerCmd::DetectDeps);
                     app.system_check_open = true;
                 }
-            });
-        });
-        ui.add_space(4.0);
-        ui.separator();
-        ui.add_space(8.0);
+            },
+        );
 
         let avail_w = ui.available_width();
         let wide = avail_w >= 900.0;
@@ -95,10 +96,19 @@ fn render_input_and_probe_cards(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 || enter)
                 && !url_trimmed.is_empty()
             {
-                app.media_dl.probe_state = AsyncState::Loading("Probing media metadata...".into());
-                let _ = app.cmd_tx.send(WorkerCmd::MediaProbe { url: url_trimmed });
+                app.media_dl.torrent_notice = None;
+                if ytm_media::looks_like_torrent(&url_trimmed) {
+                    let _ = app.cmd_tx.send(WorkerCmd::MediaEnqueueTorrent {
+                        input: url_trimmed,
+                        out_dir: PathBuf::from(app.media_dl.out_dir.trim()),
+                    });
+                } else {
+                    app.media_dl.probe_state = AsyncState::Loading(tr(lang, Key::DlProbing).into());
+                    let _ = app.cmd_tx.send(WorkerCmd::MediaProbe { url: url_trimmed });
+                }
             }
         });
+        render_torrent_line(ui, app);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr(lang, Key::DlOutDirLabel)).color(pal.text_muted));
@@ -108,16 +118,37 @@ fn render_input_and_probe_cards(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     .hint_text("/path/to/Downloads")
                     .desired_width(dir_w),
             );
-            if ui.button("Browse").clicked() {
+            if ui.button(tr(lang, Key::DlBrowseBtn)).clicked() {
                 let _ = app.cmd_tx.send(WorkerCmd::MediaPickFolder);
             }
         });
     });
 
-    ui.add_space(10.0);
+    ui.add_space(crate::tokens::SPACE_LG);
     section_card(ui, None, &pal, |ui| {
         render_probe_section(ui, app);
     });
+}
+
+/// One status line under the URL field: why a magnet / `.torrent` request was refused, or a hint
+/// that such input uses the optional `aria2c` tool.
+fn render_torrent_line(ui: &mut egui::Ui, app: &YtmGuiApp) {
+    let lang = app.lang();
+    let pal = app.theme_state.palette;
+    if let Some(reason) = app.media_dl.torrent_notice {
+        let key = match reason {
+            TorrentRejection::Aria2Missing => Key::DlTorrentNeedsAria2,
+            TorrentRejection::Invalid => Key::DlTorrentInvalid,
+            TorrentRejection::FolderMissing => Key::DlTorrentBadFolder,
+        };
+        ui.label(RichText::new(tr(lang, key)).small().color(pal.status_warn));
+    } else if ytm_media::looks_like_torrent(&app.media_dl.url_input) {
+        ui.label(
+            RichText::new(tr(lang, Key::DlTorrentHint))
+                .small()
+                .color(pal.text_muted),
+        );
+    }
 }
 
 fn render_queue_card(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
@@ -146,7 +177,11 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let pal = app.theme_state.palette;
     let mut enqueue_batch: Vec<(String, DownloadSpec)> = Vec::new();
     match &app.media_dl.probe_state {
-        AsyncState::Idle | AsyncState::Failed(_) => {
+        AsyncState::Idle => {
+            ui.label(RichText::new(tr(lang, Key::DlIdleHint)).color(pal.text_muted));
+        }
+        AsyncState::Failed(err) => {
+            ui.label(RichText::new(err).color(pal.status_err));
             ui.label(RichText::new(tr(lang, Key::DlIdleHint)).color(pal.text_muted));
         }
         AsyncState::Loading(msg) => {
@@ -167,13 +202,21 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             // Clean Video / Audio mode switch + independent Resolution / Container / Audio Format selectors.
             let is_audio = matches!(app.media_dl.selected_preset, Preset::Audio { .. });
             ui.horizontal(|ui| {
-                if ui.selectable_label(!is_audio, "Video").clicked() && is_audio {
+                if ui
+                    .selectable_label(!is_audio, tr(lang, Key::DlKindVideo))
+                    .clicked()
+                    && is_audio
+                {
                     app.media_dl.selected_preset = Preset::Video {
                         max_height: None,
                         container: Container::Mp4,
                     };
                 }
-                if ui.selectable_label(is_audio, "Audio").clicked() && !is_audio {
+                if ui
+                    .selectable_label(is_audio, tr(lang, Key::DlKindAudio))
+                    .clicked()
+                    && !is_audio
+                {
                     app.media_dl.selected_preset = Preset::Audio {
                         format: AudioFormat::Flac,
                     };
@@ -217,8 +260,12 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                             });
                     }
                 }
+                let nothing_ticked = info.is_playlist
+                    && !info.entries.is_empty()
+                    && app.media_dl.selected_entries.is_empty();
                 if ui
-                    .add(
+                    .add_enabled(
+                        !nothing_ticked,
                         egui::Button::new(
                             RichText::new(tr(lang, Key::DlEnqueueBtn))
                                 .color(pal.accent_text)
@@ -231,22 +278,18 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     let out_dir = PathBuf::from(app.media_dl.out_dir.trim());
                     let preset = app.media_dl.selected_preset;
                     if info.is_playlist && !info.entries.is_empty() {
-                        for entry in &info.entries {
-                            if app.media_dl.selected_entries.is_empty()
-                                || app.media_dl.selected_entries.contains(&entry.url)
-                            {
-                                enqueue_batch.push((
-                                    entry.title.clone(),
-                                    DownloadSpec {
-                                        url: entry.url.clone(),
-                                        out_dir: out_dir.clone(),
-                                        preset,
-                                        embed_metadata: true,
-                                        archive: None,
-                                        no_playlist: true,
-                                    },
-                                ));
-                            }
+                        for entry in ticked_entries(&info.entries, &app.media_dl.selected_entries) {
+                            enqueue_batch.push((
+                                entry.title.clone(),
+                                DownloadSpec {
+                                    url: entry.url.clone(),
+                                    out_dir: out_dir.clone(),
+                                    preset,
+                                    embed_metadata: true,
+                                    archive: None,
+                                    no_playlist: true,
+                                },
+                            ));
                         }
                     } else {
                         enqueue_batch.push((

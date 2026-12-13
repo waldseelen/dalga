@@ -267,5 +267,51 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::SettingsMaintDirHint => "Varsayilan (dalga.exe yani) icin bos birak",
         Key::SettingsExportLogBtn => "Bakim Logunu Disa Aktar",
         Key::SettingsLogsEmpty => "Bu oturumda henuz calisma logu yakalanmadi.",
+        Key::DlProbing => "Medya bilgileri aliniyor...",
+        Key::DlBrowseBtn => "Gozat",
+        Key::DlKindVideo => "Video",
+        Key::DlKindAudio => "Ses",
+        Key::DlEta => "Kalan",
+        Key::DlStatusDone => "Tamamlandi",
+        Key::SysTitle => "Sistem Kontrolu - Calisma Zamani Bagimliliklari",
+        Key::SysIntro => {
+            "Dalga; mpv, yt-dlp ve ffmpeg'i PATH uzerinden ya da kendi yonetilen klasorunden bulur (sistem PATH'i degistirilmez)."
+        }
+        Key::SysManagedFolder => "Yonetilen araclar klasoru:",
+        Key::SysDownloading => "{} resmi GitHub surumunden indiriliyor ve dogrulaniyor...",
+        Key::SysChecking => "Araclar kontrol ediliyor...",
+        Key::SysRecheck => "Yeniden Kontrol Et",
+        Key::SysInstallAll => "Eksik Olanlarin Hepsini Kur",
+        Key::SysContinue => "Devam",
+        Key::SysCopied => "Kurulum komutu panoya kopyalandi.",
+        Key::SysFound => "BULUNDU",
+        Key::SysMissing => "EKSIK",
+        Key::SysOptional => "ISTEGE BAGLI",
+        Key::SysUpdate => "Guncelle",
+        Key::SysAutoInstall => "Otomatik Kur",
+        Key::SysVersion => "Surum:",
+        Key::SysPath => "Yol:",
+        Key::SysCopy => "Kopyala",
+        Key::SysUnknown => "bilinmiyor",
+        Key::AuthActiveSession => "Etkin Oturum:",
+        Key::AuthAutoImport => "Tarayicidan Otomatik Iceri Aktar:",
+        Key::AuthImporting => "Cerezler ice aktariliyor...",
+        Key::AuthBridgeActive => "Cerez Koprusu: Etkin (0600 -> web_music/tv)",
+        Key::AuthBridgeAnon => "Cerez Koprusu: Anonim (android yedegi)",
+        Key::AuthPendingFmt => "Bekleyen akis ayari ({}) - sonraki parcada uygulanir.",
+        Key::AuthApplyNow => "Simdi Uygula",
+        Key::AuthDevtools => {
+            "Alternatif (DevTools): music.youtube.com'da F12 -> Network -> Home'a tikla veya F5 -> 'youtubei/v1' filtrele -> Copy Request Headers:"
+        }
+        Key::AuthClipboardHover => {
+            "Sistem panosunu arayuz is parcaciginin disinda wl-paste/xclip (Linux) veya Windows pano API ile okur; pencere donmaz."
+        }
+        Key::AuthNeedPath => {
+            "'Dosyadan Iceri Aktar...' dugmesine basmadan once yukaridaki kutuya bir dosya yolu gir."
+        }
+        Key::AuthTip => {
+            "Ipucu: Wayland'de pano donmalarini onlemek icin yukariya bir dosya yolu (orn. /tmp/headers.txt) yapistirip 'Dosyadan Iceri Aktar...' dugmesine basabilirsin."
+        }
+        _ => super::tr_more::lookup(key),
     }
 }

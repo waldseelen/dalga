@@ -24,6 +24,8 @@ pub enum WorkerCmd {
     Bootstrap,
     RefreshLibrary,
     ImportAuth(String),
+    /// Import credentials from a file path; the worker reads it (never the UI thread).
+    ImportAuthFile(String),
     ImportBrowserAuth(BrowserKind),
     RefreshSessionGuided {
         browser: BrowserKind,
@@ -132,6 +134,12 @@ pub enum WorkerCmd {
     IndexAllPlaylists {
         missing_only: bool,
     },
+    /// Resolve a radio stream host and reject it when any address is off limits (item `token`).
+    VetRadioStream {
+        token: u64,
+        url: String,
+        allow_lan: bool,
+    },
     RadioOpenTab {
         country_code: String,
     },
@@ -165,6 +173,8 @@ pub enum WorkerCmd {
     },
     LocalLoadFavorites,
     InstallDependency(crate::dep_check::DepKind),
+    /// Probe `mpv`/`yt-dlp`/`ffmpeg`/`deno` off the UI thread; answered by `DepStatuses`.
+    DetectDeps,
     ExportMaintenanceLog {
         target_dir: PathBuf,
     },
@@ -183,6 +193,11 @@ pub enum WorkerCmd {
         id: ytm_media::JobId,
     },
     MediaPickFolder,
+    /// Queue a magnet link or `.torrent` file for the optional `aria2c` tool.
+    MediaEnqueueTorrent {
+        input: String,
+        out_dir: PathBuf,
+    },
     WatchOpen {
         url: String,
         add_to_queue: bool,
@@ -302,6 +317,11 @@ pub enum WorkerEvent {
         req_id: u64,
         result: Result<Vec<RadioStation>, String>,
     },
+    /// Outcome of [`WorkerCmd::VetRadioStream`].
+    RadioStreamVetted {
+        token: u64,
+        result: Result<(), String>,
+    },
     RadioFavoritesLoaded(Vec<RadioStation>),
     RadioRecentLoaded(Vec<RadioStation>),
     LocalLibraryLoaded {
@@ -311,6 +331,8 @@ pub enum WorkerEvent {
     LocalFolderPicked(PathBuf),
     LocalScanFinished(String),
     LocalFavoritesLoaded(Vec<String>),
+    /// Fresh runtime dependency probe result (see `WorkerCmd::DetectDeps`).
+    DepStatuses(Vec<crate::dep_check::DepStatus>),
     DependencyInstalled {
         kind: crate::dep_check::DepKind,
         result: Result<String, String>,
@@ -318,6 +340,7 @@ pub enum WorkerEvent {
     MediaProbed(Result<ytm_media::ProbeInfo, String>),
     MediaJobsUpdated(Vec<ytm_media::DownloadJob>),
     MediaFolderPicked(PathBuf),
+    MediaTorrentRejected(crate::worker_torrent::TorrentRejection),
     WatchResolved {
         item: crate::media_source::PlayableItem,
         add_to_queue: bool,

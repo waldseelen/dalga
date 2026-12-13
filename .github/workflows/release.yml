@@ -75,6 +75,7 @@ jobs:
           cp target/release/dalga-cli "dist/${PKG}/dalga-cli"
           cp config/*.toml "dist/${PKG}/config/"
           cp README.md LICENSE-MIT LICENSE-APACHE "dist/${PKG}/"
+          cp assets/fonts/Inter-LICENSE.txt "dist/${PKG}/Inter-LICENSE.txt"
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
 
       - name: Package release archive (Windows)
@@ -89,6 +90,7 @@ jobs:
           Copy-Item target/release/dalga-cli.exe "$root/dalga-cli.exe"
           Copy-Item config/*.toml "$root/config/"
           Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE $root/
+          Copy-Item assets/fonts/Inter-LICENSE.txt "$root/Inter-LICENSE.txt"
           # Flat archive root: dalga.exe, dalga-cli.exe, README, licenses, config/
           Compress-Archive -Path "$root/*" -DestinationPath "dist/$pkg.zip" -Force
 

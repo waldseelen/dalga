@@ -3,6 +3,55 @@
 All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 `.github/workflows/release.yml` extracts the matching `## [vX.Y.Z]` section directly into GitHub Release notes.
 
+## [Unreleased]
+
+### Added
+
+- **Torrent and magnet downloads through the optional `aria2c` tool (`ytm-media/torrent.rs`, `worker_torrent.rs`):** paste a `magnet:` link or the full path of a `.torrent` file into the Download view; progress and cancel use the normal queue, seeding is off (`--seed-time=0`), input is strictly validated, and System Check lists `aria2c` as an optional tool (never auto-installed). The Download view says plainly when `aria2c` is missing. Live transfer is unverified.
+- **Settings:** interface size (90 / 100 / 110 / 125 %) is saved in `config.toml`; the "App mode" row no longer shows a bare dash; opt-in "Allow local-network radio streams" (off by default) for RFC 1918 / `*.local` stations.
+- **`DALGA_DATA_ROOT`** environment variable selects a throwaway/portable profile directory.
+
+### Fixed
+
+- **The close button always has a visible result; quit never leaves a frozen window (`window_lifecycle.rs`, `win_reveal.rs`, `shutdown_guard.rs`):** after the window was hidden to the tray and revealed again by launching Dalga a second time, pressing X did nothing (winit's cached visibility made `Visible(false)` a no-op). Hide now also calls `SW_HIDE` directly. Quit hides the window immediately and a 5 s deadline terminates children and exits if teardown hangs; measured WM_CLOSE to exit with mpv playing `1032 ms` before, `19 ms` after.
+- **Browse has one primary row and one contextual row** (was three stacked rows) and its labels are in the TR/EN tables.
+- **Radio streams are re-checked after DNS resolution** (a host with any blocked answer is rejected before mpv sees it); the remaining rebinding window is documented in `SPEC.md` / `MEMORY.md`.
+- **Clipboard import no longer spawns PowerShell** on Windows (`win_clipboard.rs`, 203-410 ms to about 0 ms); the preload `yt-dlp -g` is bounded to 30 s and cancelled on skip; repeated Play requests against a missing mpv no longer respawn it each time (`SpawnGate` 500/1500/3000 ms then a 30 s cool-down).
+- **Windows: main window no longer flickers and idle CPU is ~0 (`window_lifecycle.rs`):** `process_tray_and_close` re-applied the close preference (hide / minimize) on every frame because the close reducer also returns `None` when no close was requested; with the default hide-to-tray this sent `Visible(false)` plus `request_repaint()` each frame, so the window kept vanishing, the HWND watchdog kept force-revealing it, and idle CPU sat near 0.38 core. A pure `close_effect()` now maps reducer output to window effects and is a no-op without a close request (tests for every close preference). Measured idle CPU `0.377 -> 0.000` cores, working set `185.5 -> 129.5 MB` on the Windows 11 host.
+- **Download: "Select none" + Enqueue no longer downloads the whole playlist (`media_dl_state.rs`, `views/download.rs`):** selection is strict and Enqueue is disabled when nothing is ticked; a failed probe now shows its error inline.
+- **`config.toml` is never silently reset or overwritten (`worker_config.rs`):** an unparsable file is moved to the first free `config.toml.bad[.N]` (existing backups are never overwritten); a failed move or a read error blocks saving for the session so the damaged file survives; every settings save failure now reaches the Status Ribbon; `config.toml` is written atomically.
+- **System Check cannot loop or lose a recheck (`dep_probe.rs`):** results are sent before the probe slot is released, a request during a probe queues exactly one rerun, and a failed probe shows every tool as not found instead of an empty list that re-requested forever.
+- **Cookie-import hint and file import:** the error hint comes from the first stderr that names a known cause; Import from File reads the file on the worker (1 MiB cap), not the UI thread.
+- **Hide modes without a tray:** *Hide to tray* and *Hide window* minimize (with a Status Ribbon note) when no working tray exists instead of hiding or quitting.
+- **Release archives include `Inter-LICENSE.txt`** (OFL requires the licence with each copy); the redundant `homepage` manifest key (`cargo::redundant_homepage` warning) is gone.
+- **Light-theme warning colour meets WCAG AA:** `status_warn` was `4.19:1` on the hover surface; a contrast-table test now covers text tiers, status colours and accent-as-UI in both themes.
+- **Download nav icon was invisible (`assets/icons/download.svg`):** it used `currentColor`, which rasterises black and vanished on dark surfaces; a test now requires every embedded icon to rasterise to white ink so theme tinting works.
+- **Sidebar no longer widens every frame (`sidebar.rs`):** the filter and create rows under-counted their siblings, so egui grew the panel until a clamp stopped it. Width now comes from `tokens::sidebar_widths` (198 pt at 900, 250 at 1280). The inspector toolbar wraps in two groups instead of clipping its export combo, and the Browse header no longer repeats "Home".
+- **Esc closes System Check and Artist Harvest;** Reduced Motion also zeroes egui's own hover/collapse easing.
+- **Primary navigation collapses to icon-only items on narrow windows** (tooltip and accessible name kept) instead of wrapping into two rows.
+
+### Security
+
+- **Secrets redacted everywhere they could be written (`ytm-core/redact.rs`, `logging.rs`, `log_redact.rs`):** `redact_secrets` is structural, not a name list: every Netscape cookie row loses its value column; any `__Secure-*` / `__Host-*` / SID-family cookie pair is masked (also `SID = v`, `SAPISID%3Dv`); every `Cookie` / `Set-Cookie` / `Authorization` / `X-Goog-Visitor-Id` header occurrence is redacted from its own position (prose such as `failed to load cookie: file not found` is kept); several `SAPISID*HASH` tokens, inline `Bearer` / `ya29.` tokens, googlevideo `sig` / `lsig` / `signature` / `pot` / `ip` URL parameters and repeated JSON `cookie` keys are covered. It runs in linear time (1 MB-line guard test) on the log file, live log ring, crash reports, maintenance export **and the stderr tracing layer** (Linux builds and Windows debug builds), which previously bypassed it. `AuthCredentials` has a manual `Debug` that never prints the cookie or visitor id.
+- **Windows owner-only ACL for `auth.json` / `cookies.txt` (`ytm-store/win_acl.rs`):** the credential temp file is created private (`0600` / protected DACL for the current user SID + SYSTEM) *before* any secret byte is written, keeps that descriptor across the rename, is removed on every write/sync/rename failure, and stale `.*.tmp.<pid>.<seq>` leftovers are swept at startup. The ACE names the user SID instead of Owner Rights, so an elevated run no longer locks the same user out later; `\\?\` verbatim paths work; DACL failures reach the Status Ribbon. Read back and asserted in tests; reuses `windows-sys 0.59` already in the lock.
+- **Radio streams are validated before `mpv loadfile`:** only plain `http(s)` URLs are accepted (blocks `file:`, UNC, `edl://`, `av://`, `ytdl://` from hostile directory/playlist data), and the SSRF guard (`validate_public_http_url`: loopback, link-local/cloud metadata, private ranges) runs on every stream URL at playback; mpv receives the same normalised string that was validated. Private-network radio streams are therefore blocked on purpose.
+- **Actionable cookie-import errors (`cookie_errors.rs`):** Chromium app-bound encryption, locked cookie DB, missing `secretstorage` and "no session" map to messages naming a supported path (Firefox or `cookies.txt` via Import from File); pasted cookie text is cleared from the input box after file import.
+- **Radio SSRF guard covers more ranges (`radio_ssrf.rs`):** `0.0.0.0/8`, `240.0.0.0/4`, `192.0.0.0/24`, documentation ranges, and NAT64 / 6to4 addresses (judged by the embedded IPv4). DNS rebinding is not covered yet.
+
+### Performance
+
+- **Dependency probes run on the worker (`WorkerCmd::DetectDeps`):** System Check / Download / first-run no longer block the UI thread (a cold `yt-dlp --version` takes ~2.4 s on the test host); single-flight probe slot.
+- **Single-flight InnerTube API-key discovery (`ytm-core/http.rs`):** concurrent first requests fetched the full `music.youtube.com` HTML each; now once, with a 10 s cap.
+- **Non-blocking startup (`worker_bootstrap.rs`):** `verify_session` and the library fetch run concurrently on a spawned task and release the worker command loop so Home no longer queues behind them.
+- **Radio:** one shared Radio Browser client; playlist import dedupes in one pass, stops reading at the station cap, stores at most 100 warnings, and the toast reports what was really added (favorites hold at most 500; the old toast claimed up to 5000).
+- **Failed API-key discovery is shared (`ytm-core/http_discovery.rs`):** offline waiters no longer each redo a 10 s fetch; failures are remembered for 30 s.
+- **Startup session check is cancellable (`worker_bootstrap.rs`):** new credentials or shutdown abort the old task (no stale `SessionLoaded(Err(expired))`), and an unauthenticated session cancels the in-flight library request.
+
+### Changed
+
+- **UI typeface is now Inter (SIL OFL 1.1, `assets/fonts/`)** with egui defaults kept as glyph fallbacks; type scale retuned (body/button 13, small 11.5, heading 18); workspace nav stays on one row at 900x600. Release exe +422 KB.
+- **Download, System Check and Auth are localised (TR/EN, 35 new keys)**, use palette colours instead of per-view RGB literals, and share a page header (`layout_helpers::page_header`). New `tokens.rs` holds spacing, radii, icon sizes and content widths. README screenshots are regenerated from the seeded offline harness (`screenshot-harness` feature; new `tab_*` scenes, `DALGA_PREVIEW_SCALE`, `DALGA_PREVIEW_LANG`).
+
 ## [v0.7.0] — 2026-12-01
 
 **Windows 11 Stabilization, Playback Preload, Tray/Mini-Player Fixes, UI Consistency & Explorer-Style Columns.**

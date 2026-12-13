@@ -77,7 +77,7 @@ impl Palette {
             accent_selection,
             accent_text,
             status_ok: Color32::from_rgb(4, 120, 87),
-            status_warn: Color32::from_rgb(180, 83, 9),
+            status_warn: Color32::from_rgb(154, 66, 8),
             status_err: Color32::from_rgb(190, 18, 60),
         }
     }
@@ -270,6 +270,8 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
     visuals.faint_bg_color = pal.bg_faint;
     visuals.extreme_bg_color = pal.bg_extreme;
     visuals.override_text_color = Some(pal.text_primary);
+    visuals.error_fg_color = pal.status_err;
+    visuals.warn_fg_color = pal.status_warn;
     visuals.selection.bg_fill = pal.accent_selection;
     visuals.selection.stroke = Stroke::new(1.0_f32, pal.accent_primary);
 
@@ -295,7 +297,8 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
     visuals.widgets.noninteractive.bg_fill = pal.bg_panel;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border_subtle);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, text_primary);
-    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
+    visuals.widgets.noninteractive.corner_radius =
+        CornerRadius::same(crate::tokens::RADIUS_CONTROL);
 
     // `flat-dense`: 1px seam border on inputs & buttons; neutral rail for sliders/scrollbars.
     let border_strong = if pal.dark_mode {
@@ -307,31 +310,31 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
     visuals.widgets.inactive.weak_bg_fill = pal.bg_elevated;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border_subtle);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, text_primary);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(crate::tokens::RADIUS_CONTROL);
     visuals.slider_trailing_fill = true;
 
     visuals.widgets.hovered.bg_fill = pal.bg_hover;
     visuals.widgets.hovered.weak_bg_fill = pal.bg_hover;
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, border_strong);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, text_primary);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(crate::tokens::RADIUS_CONTROL);
 
     // Keep `widgets.active.fg_stroke` neutral `text_primary` because egui's `strong_text_color()`
     // reads this stroke directly; accent stays strictly on selection/focus/progress state signals.
     visuals.widgets.active.bg_fill = pal.accent_selection;
     visuals.widgets.active.bg_stroke = Stroke::new(2.0_f32, accent_primary);
     visuals.widgets.active.fg_stroke = Stroke::new(1.5_f32, text_primary);
-    visuals.widgets.active.corner_radius = CornerRadius::same(6);
+    visuals.widgets.active.corner_radius = CornerRadius::same(crate::tokens::RADIUS_CONTROL);
 
     visuals.widgets.open.bg_fill = pal.bg_elevated;
     visuals.widgets.open.weak_bg_fill = pal.bg_elevated;
     visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, accent_primary);
     visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, text_primary);
-    visuals.widgets.open.corner_radius = CornerRadius::same(6);
+    visuals.widgets.open.corner_radius = CornerRadius::same(crate::tokens::RADIUS_CONTROL);
 
     visuals.selection.stroke = Stroke::new(1.5_f32, accent_primary);
     visuals.window_stroke = Stroke::new(1.0_f32, border_subtle);
-    visuals.window_corner_radius = CornerRadius::same(8);
+    visuals.window_corner_radius = CornerRadius::same(crate::tokens::RADIUS_CARD);
 
     // Apply Apple/Linear spacing & non-compounding font scaling from clean defaults.
     let mut style = egui::Style {
@@ -340,23 +343,23 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
     };
     let scale = font_scale.clamp(0.8, 2.0);
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
-    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    style.spacing.item_spacing = egui::vec2(crate::tokens::SPACE_MD, crate::tokens::SPACE_SM);
     style.spacing.interact_size = egui::vec2(32.0, 24.0);
     style.text_styles.insert(
         egui::TextStyle::Body,
-        egui::FontId::proportional((14.0 * scale).clamp(10.0, 32.0)),
+        egui::FontId::proportional((13.0 * scale).clamp(10.0, 32.0)),
     );
     style.text_styles.insert(
         egui::TextStyle::Button,
-        egui::FontId::proportional((13.5 * scale).clamp(10.0, 30.0)),
+        egui::FontId::proportional((13.0 * scale).clamp(10.0, 30.0)),
     );
     style.text_styles.insert(
         egui::TextStyle::Small,
-        egui::FontId::proportional((12.0 * scale).clamp(9.0, 26.0)),
+        egui::FontId::proportional((11.5 * scale).clamp(9.0, 26.0)),
     );
     style.text_styles.insert(
         egui::TextStyle::Heading,
-        egui::FontId::proportional((19.0 * scale).clamp(13.0, 42.0)),
+        egui::FontId::proportional((18.0 * scale).clamp(13.0, 42.0)),
     );
     style.text_styles.insert(
         egui::TextStyle::Monospace,

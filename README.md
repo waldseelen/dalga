@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/waldseelen/YTMUSICFY/releases"><img alt="Version 0.6.0" src="https://img.shields.io/badge/version-0.6.0-4CAF80?style=flat-square"></a>
+  <a href="https://github.com/waldseelen/dalga/releases"><img alt="Version 0.7.0" src="https://img.shields.io/badge/version-0.7.0-4CAF80?style=flat-square"></a>
   <a href="LICENSE-MIT"><img alt="License MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square"></a>
   <img alt="Platforms Linux & Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-222834?style=flat-square">
   <img alt="Rust 1.85+" src="https://img.shields.io/badge/rust-1.85%2B-orange?style=flat-square">
@@ -114,6 +114,7 @@ Dalga never bundles third-party binaries. On first launch (and anytime from **Se
 | **`mpv`** *(required for playback)* | Headless audio engine & borderless video window (YouTube Music, Radio, Local Audio/Video) | Linux: `sudo pacman -S mpv` / `sudo apt install mpv` · Windows: `scoop install mpv` or the official [`mpv` installation guide](https://mpv.io/installation/) (standalone CLI `mpv.exe`, **not** `mpv.net`) |
 | **`yt-dlp`** *(required for YouTube)* | YouTube Music stream resolution & browser cookie import | Linux: `sudo pacman -S yt-dlp` · Windows: [`yt-dlp` releases](https://github.com/yt-dlp/yt-dlp/releases) or `winget install yt-dlp.yt-dlp` |
 | **`ffmpeg`** *(required for media & downloads)* | Extended media container & codec support | Linux: `sudo pacman -S ffmpeg` · Windows: [`ffmpeg` downloads](https://ffmpeg.org/download.html) or `winget install Gyan.FFmpeg` |
+| **`aria2c`** *(optional, torrents only)* | Downloads magnet links and `.torrent` files pasted into the Download view (no seeding; the tool is detected in System Check and never installed automatically) | Linux: `sudo pacman -S aria2` · Windows: `winget install aria2.aria2` or `scoop install aria2` |
 
 > **Windows SHA-256 Verification Note:** Auto Install verifies each downloaded archive/binary before placing it in `data\bin`. When downloading manually, verify the published SHA-256 via PowerShell (`Get-FileHash <archive> -Algorithm SHA256`). Library inspection, offline browsing, local search, dedupe, sorting, set algebra, exports, and verified sync work standalone without external binaries.
 
@@ -178,6 +179,8 @@ Get-Content headers.txt -Raw | .\dalga-cli.exe auth import
 .\dalga-cli.exe auth status
 ```
 
+> **Cookie import notes:** browser import runs `yt-dlp --cookies-from-browser`. Recent Chromium builds (Chrome, Edge, Brave) use app-bound cookie encryption that yt-dlp cannot read, and a running browser can lock its cookie database. When that happens Dalga says so and points you to the supported paths: sign in with Firefox, or export a `cookies.txt` and use **Import from File**. Credentials are stored with owner-only permissions (`0600` on Linux, a protected owner+SYSTEM ACL on Windows) and cookie values are redacted from logs and diagnostic bundles.
+
 ---
 
 ## Configuration & Storage Paths
@@ -238,3 +241,5 @@ For architectural contracts and domain terms, see [`ARCHITECTURE.md`](ARCHITECTU
 ## License
 
 Dual-licensed under `MIT OR Apache-2.0`. See [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE).
+
+**Bundled font:** the UI typeface is [Inter](https://github.com/rsms/inter) (Regular), embedded in the binary and licensed under the SIL Open Font License 1.1. The licence text ships next to the font file at [`assets/fonts/Inter-LICENSE.txt`](assets/fonts/Inter-LICENSE.txt).

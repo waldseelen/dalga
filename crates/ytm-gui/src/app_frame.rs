@@ -31,6 +31,15 @@ pub(crate) fn sync_theme_and_input(
     ) {
         ctx.request_repaint();
     }
+    // egui's own hover/collapse/scroll easing follows the same Reduced Motion switch.
+    let anim = if app.gui_config.reduced_motion {
+        0.0
+    } else {
+        1.0 / 12.0
+    };
+    if (ctx.style().animation_time - anim).abs() > f32::EPSILON {
+        ctx.style_mut(|s| s.animation_time = anim);
+    }
     let base_ppp = *app
         .base_pixels_per_point
         .get_or_insert_with(|| ctx.pixels_per_point());
@@ -46,6 +55,8 @@ pub(crate) fn sync_theme_and_input(
         &mut app.pending_modal,
         &mut app.nav_history,
     );
+    persist_ui_scale(app);
+    ytm_core::set_allow_lan_streams(app.gui_config.allow_lan_streams);
     if input_out.toggle_palette {
         app.palette_open = !app.palette_open;
     }
@@ -373,5 +384,15 @@ pub(crate) fn finish_frame(
     if actively_working {
         let interval_ms = if window_active { 500 } else { 1500 };
         ctx.request_repaint_after(std::time::Duration::from_millis(interval_ms));
+    }
+}
+
+/// Write a changed interface scale (keyboard zoom or Settings) to `config.toml` through the worker.
+fn persist_ui_scale(app: &mut YtmGuiApp) {
+    if (app.ui_scale - app.gui_config.ui_scale).abs() > 0.001 {
+        app.gui_config.ui_scale = app.ui_scale;
+        let _ = app
+            .cmd_tx
+            .send(WorkerCmd::UpdateGuiConfig(app.gui_config.clone()));
     }
 }

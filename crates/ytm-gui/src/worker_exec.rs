@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::Path;
 use std::sync::mpsc::Sender;
 
@@ -96,26 +95,6 @@ pub(crate) fn load_persisted_staged_entries(store: &SqliteStore) -> Result<Vec<S
         }
     }
     Ok(entries)
-}
-
-pub(crate) fn load_config(paths: &AppPaths) -> GuiAppConfig {
-    let path = paths.config_file();
-    let mut cfg = if path.exists() {
-        fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| toml::from_str::<GuiAppConfig>(&s).ok())
-            .unwrap_or_default()
-    } else {
-        GuiAppConfig::default()
-    };
-    if cfg.enrichment.lastfm_api_key.is_none()
-        && let Ok(val) =
-            std::env::var("DALGA_LASTFM_API_KEY").or_else(|_| std::env::var("YTM_LASTFM_API_KEY"))
-        && !val.trim().is_empty()
-    {
-        cfg.enrichment.lastfm_api_key = Some(val.trim().to_string());
-    }
-    cfg
 }
 
 pub(crate) fn load_saved_client(

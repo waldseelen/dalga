@@ -15,6 +15,7 @@ pub mod genre_split;
 pub mod genres_snapshots;
 pub mod health;
 pub mod home_cards;
+pub mod home_explore_nav;
 pub mod inspect;
 pub mod inspect_actions;
 pub mod inspect_columns;
@@ -65,9 +66,6 @@ pub fn async_banner(ui: &mut egui::Ui, loading: Option<&str>, error: Option<&str
         });
     }
     if let Some(err) = error {
-        ui.colored_label(
-            egui::Color32::from_rgb(235, 95, 95),
-            format!("Error: {err}"),
-        );
+        ui.colored_label(ui.visuals().error_fg_color, format!("Error: {err}"));
     }
 }

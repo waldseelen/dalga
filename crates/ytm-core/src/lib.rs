@@ -8,11 +8,14 @@ mod client_playlist;
 pub mod error;
 pub mod fetch_models;
 pub mod http;
+mod http_discovery;
 pub mod models;
 pub mod parser;
 pub mod radio_client;
 pub mod radio_models;
 pub mod radio_ssrf;
+pub mod redact;
+mod redact_tables;
 pub mod traits;
 
 pub use artist_harvest::{
@@ -45,5 +48,9 @@ pub use radio_client::{
     ReqwestRadioTransport,
 };
 pub use radio_models::{RadioCountry, RadioStation, RadioTag};
-pub use radio_ssrf::validate_public_http_url;
+pub use radio_ssrf::{
+    StreamPolicy, check_resolved_host, current_stream_policy, set_allow_lan_streams,
+    validate_public_http_url, validate_stream_url, validate_stream_url_with,
+};
+pub use redact::redact_secrets;
 pub use traits::{HttpTransport, InnerTubeClientTrait};

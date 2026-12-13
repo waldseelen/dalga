@@ -229,4 +229,45 @@ mod tests {
             }
         }
     }
+
+    /// Worst-case ratio table recorded in PROGRESS.md (`cargo test contrast_table -- --nocapture`).
+    #[test]
+    fn contrast_table_status_and_accent_meet_aa() {
+        use crate::contracts::AccentPalette;
+        use crate::theme::Palette;
+        for dark in [true, false] {
+            for accent in AccentPalette::ALL {
+                let pal = if dark {
+                    Palette::ultra_dark(accent)
+                } else {
+                    Palette::light(accent)
+                };
+                let surfaces = [pal.bg_canvas, pal.bg_panel, pal.bg_elevated, pal.bg_hover];
+                let worst = |fg: Color32| {
+                    surfaces
+                        .iter()
+                        .map(|bg| contrast_ratio(fg, *bg))
+                        .fold(f64::INFINITY, f64::min)
+                };
+                let (ok, warn, err) = (
+                    worst(pal.status_ok),
+                    worst(pal.status_warn),
+                    worst(pal.status_err),
+                );
+                let (primary, muted) = (worst(pal.text_primary), worst(pal.text_muted));
+                let accent_ui = worst(pal.accent_primary);
+                println!(
+                    "CONTRAST dark={dark} accent={accent:?} primary={primary:.2} muted={muted:.2} ok={ok:.2} warn={warn:.2} err={err:.2} accent_ui={accent_ui:.2}"
+                );
+                assert!(primary >= 4.5 && muted >= 4.5, "text tiers on all surfaces");
+                for (name, ratio) in [("ok", ok), ("warn", warn), ("err", err)] {
+                    assert!(ratio >= 4.5, "status_{name} {ratio:.2} < 4.5 (dark={dark})");
+                }
+                assert!(
+                    accent_ui >= 3.0,
+                    "accent as UI component {accent_ui:.2} < 3.0 (dark={dark}, {accent:?})"
+                );
+            }
+        }
+    }
 }
