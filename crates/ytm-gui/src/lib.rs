@@ -143,6 +143,8 @@ pub fn run() -> Result<()> {
     let options = eframe::NativeOptions {
         vsync: should_enable_vsync(std::env::var_os("WAYLAND_DISPLAY").as_deref()),
         viewport,
+        // Without a position the OS cascades the window to an arbitrary spot on each launch.
+        centered: true,
         ..Default::default()
     };
 

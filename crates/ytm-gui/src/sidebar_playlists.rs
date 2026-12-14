@@ -177,6 +177,7 @@ pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) -> Option<String> {
 
                 if resp.clicked() {
                     *ctx.focused_idx = Some(vis_idx);
+                    *ctx.active_tab = crate::studio_menu::tab_after_playlist_pick(*ctx.active_tab);
                     select_playlist(
                         pl.id.clone(),
                         ctx.selected_playlist_id,

@@ -186,7 +186,8 @@ fn render_header(
     if plain {
         // Home / Explore / History style pages: the shared page header carries the title and Refresh.
         let mut refresh = false;
-        page_header(ui, pal, Some(Icon::Globe), &page.title, |ui| {
+        let title = crate::views::home_explore_nav::page_title(lang, &page.browse_id, &page.title);
+        page_header(ui, pal, Some(Icon::Globe), title, |ui| {
             refresh = icon_text_button(ui, Icon::Refresh, refresh_label, 13.0, true).clicked();
         });
         if refresh {

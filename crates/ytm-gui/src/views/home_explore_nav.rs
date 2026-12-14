@@ -26,6 +26,19 @@ pub const BROWSE_DESTINATIONS: [(&str, Key); 4] = [
     (BROWSE_LIKED_ALBUMS, Key::BrowseLibraryAlbums),
 ];
 
+/// Heading for a browse page. YouTube sends no header title for the built-in pages, and the
+/// parser then falls back to the raw `FEmusic_*` id, which must never reach the screen.
+#[must_use]
+pub fn page_title<'a>(lang: ResolvedLang, browse_id: &str, parsed_title: &'a str) -> &'a str {
+    if !parsed_title.starts_with("FEmusic_") {
+        return parsed_title;
+    }
+    BROWSE_DESTINATIONS
+        .iter()
+        .find(|(id, _)| *id == browse_id || *id == parsed_title)
+        .map_or_else(|| tr(lang, Key::BrowseKindOther), |(_, key)| tr(lang, *key))
+}
+
 /// Which entry is highlighted: a browse destination only while the Browse tab shows it.
 #[must_use]
 pub fn is_selected_destination(active_tab: GuiTab, browse_target: &str, id: &str) -> bool {
@@ -67,6 +80,24 @@ pub fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_browse_ids_never_become_a_page_heading() {
+        let en = ResolvedLang::En;
+        assert_eq!(
+            page_title(en, BROWSE_HISTORY, BROWSE_HISTORY),
+            tr(en, Key::BrowseHistory)
+        );
+        assert_eq!(
+            page_title(en, BROWSE_LIKED_ALBUMS, BROWSE_LIKED_ALBUMS),
+            tr(en, Key::BrowseLibraryAlbums)
+        );
+        assert_eq!(
+            page_title(en, "FEmusic_moods_and_genres", "FEmusic_moods_and_genres"),
+            tr(en, Key::BrowseKindOther)
+        );
+        assert_eq!(page_title(en, "MPREb_x", "Some Album"), "Some Album");
+    }
 
     #[test]
     fn only_the_page_shown_by_the_browse_tab_is_selected() {

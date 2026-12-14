@@ -20,6 +20,18 @@ pub const fn workspace_uses_playlist_sidebar(tab: GuiTab) -> bool {
     )
 }
 
+/// Tab to show after a playlist is picked in the sidebar. Home & Explore pages (Browse, Search,
+/// Queue) never display the selected playlist, so a pick there opens it; playlist tools keep
+/// their own tab and simply retarget.
+#[must_use]
+pub const fn tab_after_playlist_pick(tab: GuiTab) -> GuiTab {
+    if matches!(workspace_of(tab), Workspace::HomeExplore) {
+        GuiTab::Inspector
+    } else {
+        tab
+    }
+}
+
 /// Top horizontal primary navigation bar replacing the always-on left navigation rail.
 pub fn show_top_workspace_nav(
     ctx: &egui::Context,
@@ -158,5 +170,20 @@ mod tests {
         assert!(workspace_uses_playlist_sidebar(GuiTab::Browse));
         assert!(workspace_uses_playlist_sidebar(GuiTab::Inspector));
         assert!(workspace_uses_playlist_sidebar(GuiTab::Dedupe));
+    }
+
+    #[test]
+    fn picking_a_playlist_opens_it_from_pages_that_cannot_show_it() {
+        for tab in [GuiTab::Browse, GuiTab::Search, GuiTab::QueueLyrics] {
+            assert_eq!(tab_after_playlist_pick(tab), GuiTab::Inspector);
+        }
+        for tab in [
+            GuiTab::Inspector,
+            GuiTab::Dedupe,
+            GuiTab::Sort,
+            GuiTab::Sync,
+        ] {
+            assert_eq!(tab_after_playlist_pick(tab), tab);
+        }
     }
 }
