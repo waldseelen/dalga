@@ -73,6 +73,8 @@ impl Key {
         Self::AuthVerifySave,
         Self::AuthClear,
         Self::AuthImportFile,
+        Self::AuthExtConnect,
+        Self::AuthExtHint,
         Self::AuthAudioQuality,
         Self::AuthBannerExpired,
         Self::SidebarLibrary,

@@ -77,6 +77,10 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::AuthVerifySave => "Verify & Save Credentials",
         Key::AuthClear => "Clear",
         Key::AuthImportFile => "Import from File...",
+        Key::AuthExtConnect => "Connect with Browser Extension",
+        Key::AuthExtHint => {
+            "Opens YouTube Music; the Dalga extension (extension folder, loaded unpacked) sends your session back to this app only"
+        }
         Key::AuthAudioQuality => "Audio Stream Quality:",
         Key::AuthBannerExpired => {
             "Session expired or unauthenticated. Browsing local cache; click Refresh Session to sign in."

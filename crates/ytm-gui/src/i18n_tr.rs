@@ -77,6 +77,10 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::AuthVerifySave => "Dogrula ve Kaydet",
         Key::AuthClear => "Temizle",
         Key::AuthImportFile => "Dosyadan Iceri Aktar...",
+        Key::AuthExtConnect => "Tarayici Eklentisiyle Baglan",
+        Key::AuthExtHint => {
+            "YouTube Music'i acar; Dalga eklentisi (extension klasoru, paketlenmemis yuklenir) oturumu yalnizca bu uygulamaya gonderir"
+        }
         Key::AuthAudioQuality => "Ses Akis Kalitesi:",
         Key::AuthBannerExpired => {
             "Oturum suresi dolmus veya giris yapilmamis. Yerel onbellek gosteriliyor; yenilemek icin Oturumu Yenile'ye tiklayin."

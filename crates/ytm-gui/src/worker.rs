@@ -359,6 +359,7 @@ async fn handle_cmd(
         } => {
             crate::worker_lyrics::spawn_account_free_lookup(state, video_id, query, force, tx, ctx);
         }
+        WorkerCmd::ConnectWithExtension => crate::ext_bridge::spawn_connect(None, tx, ctx),
         WorkerCmd::SetLyricsPin { video_id, pin } => {
             crate::worker_lyrics::save_pin(state, &video_id, pin, tx);
         }

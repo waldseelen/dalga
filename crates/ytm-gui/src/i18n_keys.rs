@@ -72,6 +72,8 @@ pub enum Key {
     AuthVerifySave,
     AuthClear,
     AuthImportFile,
+    AuthExtConnect,
+    AuthExtHint,
     AuthAudioQuality,
     AuthBannerExpired,
     SidebarLibrary,

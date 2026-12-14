@@ -6395,6 +6395,7 @@ dependencies = [
  "ksni",
  "notify",
  "notify-rust",
+ "rand 0.8.8",
  "raw-window-handle",
  "reqwest",
  "rfd",

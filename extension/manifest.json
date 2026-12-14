@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Dalga Connect",
+  "version": "0.1.0",
+  "description": "Sends your YouTube Music session to the Dalga app on this computer, only when Dalga asks for it.",
+  "permissions": ["cookies"],
+  "host_permissions": ["https://music.youtube.com/*", "https://*.youtube.com/*", "http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://music.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

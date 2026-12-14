@@ -23,6 +23,7 @@ directories.workspace = true
 eframe.workspace = true
 egui_extras.workspace = true
 hex.workspace = true
+rand.workspace = true
 image.workspace = true
 notify.workspace = true
 notify-rust = { version = "4", optional = true }

@@ -183,6 +183,13 @@ Get-Content headers.txt -Raw | .\dalga-cli.exe auth import
 
 ---
 
+### Connect with the browser extension (Chrome, Edge, Brave)
+
+Load the `extension/` folder once as an unpacked extension in your default browser (steps in
+[`extension/README.md`](extension/README.md)). After that, **Auth → Connect with Browser Extension**
+opens YouTube Music, the extension asks for confirmation and hands the session to Dalga over
+`127.0.0.1`. The local port is open only while Dalga waits and accepts one answer.
+
 ## Configuration & Storage Paths
 
 Standard OS paths are anchored at the single-level application directory `dalga` (a legacy `ytm.sqlite` / `ytm-architect` database is migrated automatically on first launch):

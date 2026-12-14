@@ -4,6 +4,13 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-14 — Extension Connect, Sidebar/Lyrics Fixes (local commits on `master`, unpushed)
+
+- **Fixed:** a sidebar playlist click on Home / Search / Queue now opens the playlist (it only changed the selection before, so nothing appeared); built-in browse pages no longer show the raw `FEmusic_*` id as their heading; the main window opens centred; lyrics are requested again when a track starts (`start_playing_item` cleared the payload after the requests had gone out, leaving the panel empty); the Queue / Lyrics divider is draggable; timed lines are larger with the sung line emphasised.
+- **Added:** `extension/` (unpacked MV3 extension) and `ext_bridge.rs`, a one-shot loopback listener that receives the session from it. `rand` is now a direct dependency of `ytm-gui` for the one-time key (already in the workspace and lockfile; no new crate).
+- **Gates:** fmt exit 0, clippy exit 0, 481 passed, 0 failed.
+- **Not verified:** the extension has never run in a real browser (listener and request validation are tested with synthetic requests, the extension logic with mocked browser APIs); window centring and the new lyrics layout were not looked at on screen because the owner's Dalga was running (single instance).
+
 ## 2026-12-14 — Performance Audit Findings and Fixes (merged to `master`)
 
 Measured on the Windows 11 host (12 logical cores), release build, throwaway `DALGA_DATA_ROOT`, 30 s samples of process CPU time.

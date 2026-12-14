@@ -122,6 +122,14 @@ pub fn show(ui: &mut egui::Ui, panel: ImportPanel<'_>, cmd_tx: &Sender<WorkerCmd
                 let _ = cmd_tx.send(WorkerCmd::ImportAuth(raw_input.clone()));
             }
             if ui
+                .button(tr(lang, Key::AuthExtConnect))
+                .on_hover_text(tr(lang, Key::AuthExtHint))
+                .clicked()
+            {
+                *import_error = None;
+                let _ = cmd_tx.send(WorkerCmd::ConnectWithExtension);
+            }
+            if ui
                 .button(tr(lang, Key::AuthImportFile))
                 .on_hover_text(tr(lang, Key::AuthFileHover))
                 .clicked()

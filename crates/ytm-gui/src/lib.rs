@@ -17,6 +17,7 @@ pub mod dep_check;
 pub mod dep_installer;
 mod dep_probe;
 pub mod draft_cache;
+mod ext_bridge;
 pub mod flags;
 mod fonts;
 pub mod greetings;

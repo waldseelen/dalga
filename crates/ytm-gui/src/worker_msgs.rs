@@ -33,6 +33,8 @@ pub enum WorkerCmd {
         video_id: Option<String>,
     },
     ImportClipboardAuth,
+    /// Open YouTube Music and wait for the Dalga browser extension to hand over the session.
+    ConnectWithExtension,
     /// Open the native file picker for a cookies.txt / headers file, then import it.
     PickAuthFile,
     LoadPlaylist(String),
@@ -354,6 +356,8 @@ pub enum WorkerEvent {
     LocalFolderPicked(PathBuf),
     /// A credentials file was chosen in the native picker; the UI re-issues it as `ImportAuthFile`.
     AuthFilePicked(PathBuf),
+    /// The browser extension delivered credentials; the UI re-issues them as `ImportAuth`.
+    ExtensionAuthReceived(String),
     /// A credential import failed; carries the full, secret-free reason for the Auth panel.
     AuthImportFailed(String),
     LocalScanFinished(String),
