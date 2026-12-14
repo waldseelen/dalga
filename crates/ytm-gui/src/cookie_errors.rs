@@ -16,6 +16,11 @@ impl FailureCollector {
         self.last = stderr;
     }
 
+    /// `true` when some candidate's stderr matched a known cause (not just generic noise).
+    pub(crate) fn has_known_cause(&self) -> bool {
+        self.first_known.is_some()
+    }
+
     pub(crate) fn best(&self) -> &str {
         self.first_known.as_deref().unwrap_or(&self.last)
     }
@@ -43,6 +48,151 @@ fn known_hint(lower: &str) -> Option<&'static str> {
         )
     } else {
         None
+    }
+}
+
+/// Machine-readable class of a failed browser cookie import.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BrowserImportCode {
+    AppBoundEncryption,
+    DatabaseLocked,
+    NotSignedIn,
+    ProfileNotFound,
+    ToolMissing,
+    ExtractionFailed,
+}
+
+impl BrowserImportCode {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::AppBoundEncryption => "app_bound_encryption",
+            Self::DatabaseLocked => "database_locked",
+            Self::NotSignedIn => "not_signed_in",
+            Self::ProfileNotFound => "profile_not_found",
+            Self::ToolMissing => "tool_missing",
+            Self::ExtractionFailed => "extraction_failed",
+        }
+    }
+}
+
+/// Structured browser-import failure: code + safe (secret-free) message + optional cause chain.
+#[derive(Debug)]
+pub(crate) struct BrowserImportError {
+    pub(crate) code: BrowserImportCode,
+    message: String,
+    cause: Option<Box<dyn std::error::Error + Send + Sync>>,
+}
+
+impl BrowserImportError {
+    pub(crate) fn new(code: BrowserImportCode, message: String) -> Self {
+        Self {
+            code,
+            message,
+            cause: None,
+        }
+    }
+
+    pub(crate) fn with_cause(
+        mut self,
+        cause: impl std::error::Error + Send + Sync + 'static,
+    ) -> Self {
+        self.cause = Some(Box::new(cause));
+        self
+    }
+}
+
+impl std::fmt::Display for BrowserImportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for BrowserImportError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.cause
+            .as_deref()
+            .map(|e| e as &(dyn std::error::Error + 'static))
+    }
+}
+
+const MANUAL: &str =
+    "Use the manual import instead: paste the request headers, or choose an exported cookies.txt";
+
+/// The profile's YouTube auth cookies use app-bound (`v20`) encryption: only the browser can read them.
+pub(crate) fn app_bound_error(browser_label: &str, profile: &str) -> BrowserImportError {
+    BrowserImportError::new(
+        BrowserImportCode::AppBoundEncryption,
+        format!(
+            "{browser_label} ({profile}): its YouTube login is protected by app-bound encryption \
+             (v20 cookies), which only the browser itself can decrypt, so Dalga cannot import it \
+             automatically. {MANUAL}. Firefox import is not affected."
+        ),
+    )
+}
+
+/// The profile holds no `SAPISID` / `__Secure-3PAPISID` cookie.
+pub(crate) fn not_signed_in_error(browser_label: &str, profile: &str) -> BrowserImportError {
+    BrowserImportError::new(
+        BrowserImportCode::NotSignedIn,
+        format!(
+            "{browser_label} ({profile}): no signed-in YouTube cookies were found. Sign in at \
+             music.youtube.com in that browser and retry, or {}.",
+            MANUAL.to_ascii_lowercase()
+        ),
+    )
+}
+
+/// Even a share-mode copy of the cookie database failed.
+pub(crate) fn locked_error(
+    browser_label: &str,
+    profile: &str,
+    kind: std::io::ErrorKind,
+) -> BrowserImportError {
+    BrowserImportError::new(
+        BrowserImportCode::DatabaseLocked,
+        format!(
+            "{browser_label} ({profile}): the cookie database could not be copied ({kind}). Fully \
+             quit the browser, including background processes, and retry. {MANUAL}."
+        ),
+    )
+}
+
+/// No profile with a cookie database exists at the default location.
+pub(crate) fn profile_not_found_error(
+    browser_label: &str,
+    searched: &std::path::Path,
+) -> BrowserImportError {
+    BrowserImportError::new(
+        BrowserImportCode::ProfileNotFound,
+        format!(
+            "{browser_label}: no profile with a cookie database was found in '{}'. {MANUAL} if the \
+             browser keeps its data elsewhere.",
+            searched.display()
+        ),
+    )
+}
+
+/// Map a stager outcome that is already known to be unusable into a user-facing error.
+pub(crate) fn stage_failure(
+    browser_label: &str,
+    err: &ytm_store::browser_stage::StageError,
+) -> Option<BrowserImportError> {
+    use ytm_store::browser_stage::StageError;
+    match err {
+        StageError::Unsupported => None,
+        StageError::NoProfile { searched } => {
+            Some(profile_not_found_error(browser_label, searched))
+        }
+        StageError::CopyFailed { profile, kind } => {
+            Some(locked_error(browser_label, profile, *kind))
+        }
+        StageError::Workspace(e) => Some(BrowserImportError::new(
+            BrowserImportCode::ExtractionFailed,
+            format!(
+                "{browser_label}: could not create a private staging directory: {}",
+                e.kind()
+            ),
+        )),
     }
 }
 

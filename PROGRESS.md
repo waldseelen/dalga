@@ -4,6 +4,49 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-14 — Performance Audit Findings and Fixes (merged to `master`)
+
+Measured on the Windows 11 host (12 logical cores), release build, throwaway `DALGA_DATA_ROOT`, 30 s samples of process CPU time.
+
+- **Fixed — Status Ribbon ticker repainted at ~30 fps in background and minimized windows.** A message wider than the ribbon (for example the persistent config-quarantine notice) kept `request_repaint_after(33 ms)` running regardless of focus. Before: 21.29% of one core (6,469 ms CPU over 30.4 s; an earlier run measured 11.18%). After: 0.00% unfocused, 0.93% minimized. The ticker still scrolls in a focused window.
+- **Fixed — anonymous playback forced `player_client=android`.** `yt-dlp -g` with that override fails with "No video formats found" (exit 1, 3.4 s); with default clients the same video resolves (exit 0, 4.1 s). The override is now passed only together with a cookie jar. The signed-in client list (`web_music,tv,android`) is unchanged and was not re-measured (no session available).
+- **Measured, no change needed:** idle 0.57% of one core, 24–27 threads, 117–122 MB working set; playing (mpv child) 0.59%, 29–30 threads; hidden to tray 0.00%; window visible 41–127 ms after process start on warm runs (one cold first run: 4.4 s); `frame_budget --check` BUDGET OK (idle frame 0.004 ms, 700-row list 0.18–0.22 ms).
+- **Measured, not fixable in the repo:** first play of an uncached track costs one `yt-dlp` resolve, 4.1–6.4 s, of which ~2.2 s is `yt-dlp.exe` process start (`yt-dlp --version` alone: 2.1–2.4 s; `ffmpeg`/`deno` start in ~60 ms). The next-track preload cache already hides this for queued tracks. Radio Browser: first request ~1.4 s (TLS handshake), warm ~0.56 s; mirror `at1` refused connections and failover took 0.05 s.
+- **Not measured:** SQLite query timings, CPU while a signed-in YouTube track plays, Linux.
+- **Gates (this host):** `cargo fmt --all -- --check` exit 0; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit 0; `cargo test --workspace --locked -- --skip single_instance` 422 passed, 0 failed.
+
+## 2026-12-14 — Credential Import Hardening (merged to `master`)
+
+- **Paste / CLI / file input:** `auth import` and the GUI paste box accept "Copy as cURL" (bash, cmd, PowerShell), DevTools request headers (with `:authority` pseudo-headers), a raw `Cookie:` line, a bare cookie string, Netscape `cookies.txt` (`#HttpOnly_` lines, CRLF, BOM) and UTF-16 input piped from PowerShell. Missing auth cookies are named in the error; values never appear.
+- **Browser import:** the profile's cookie DB (plus `-wal` / `-journal`) is copied into the private runtime dir and read from the copy; the Firefox WAL is merged first. Chromium profiles whose YouTube cookies are all app-bound (`v20`) are rejected before `yt-dlp` runs, with a message that points to the manual path. A failed import never replaces a saved session.
+- **Settings & Auth view:** browser import and manual import are separate cards; the manual card carries numbered steps, a clipboard import, a file picker, and selectable/copyable error text.
+- **Gates (this host):** `cargo fmt --all -- --check` exit 0; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit 0; `cargo test --workspace --locked -- --skip single_instance` 420 passed, 0 failed.
+- **Not verified:** no import was run against a real browser profile or a real session (tests use synthetic fixtures only); the new view was not screenshot-checked. A running Chromium that opens its cookie DB exclusively still cannot be copied; that case reports a locked-database error.
+## 2026-12-14 — Lyrics v2: LRCLIB Wired, Timed Panel (merged to `master`)
+
+- **Worker (`worker_lyrics.rs`):** account-free LRCLIB lookup per track (one shared HTTP client; skipped when line-synced lyrics are already cached), per-track timing offset saved in `lyrics_meta`, and a "keep the better payload" rule for the single-row lyrics cache (a later plain payload never replaces synced lyrics). The translation backend stays unwired; the unofficial endpoint was removed.
+- **Panel (`views/lyrics_panel.rs`):** each provider is asked once per track and the panel upgrades in place when a better payload arrives; active line highlight, click a line to seek, auto-scroll that pauses on manual wheel scrolling with a "Resume auto-scroll" button, `-500 / -100 / +100 / +500 / Reset` timing toolbar, source badge, EN/TR strings. Works without a YouTube session (LRCLIB only).
+- **Gates (this host):** `cargo fmt --all -- --check` exit 0; `cargo clippy --workspace --all-targets --locked -- -D warnings` exit 0; `cargo test --workspace --locked -- --skip single_instance` 430 passed, 0 failed.
+- **Verified by eye:** preview-harness capture of the light theme drawer with seeded synced lyrics (highlight, toolbar, badge render). A live `lrclib.net/api/get` response was checked against the parser's field names.
+- **Not verified:** no track was played end to end in the GUI, so the live highlight, seek and auto-scroll were exercised only through unit tests; YouTube Music lyrics were not fetched (no session).
+- **Combined branch `overnight/dalga-next`** (import + performance + lyrics): timed-lyrics repaints are skipped while playback is paused or the window is minimized / in the background. Gates: fmt exit 0, clippy exit 0, 469 passed, 0 failed.
+- **Privacy note:** with the lyrics panel open, title, artist, album and duration of the current YouTube track are sent to `lrclib.net`.
+- **Follow-up:** `DALGA_DATA_ROOT` does not stop `migrate_legacy_db` from copying a legacy `ytm.sqlite` out of the real profile into the override root.
+- **Second pass (same day):** user lyrics files (`<data dir>/lyrics/<video_id>.lrc|.ttml`, read on the blocking pool, 1 MiB cap, always preferred), per-source candidates with a source cycler and persisted per-track pin, word-level sweep on lines that carry word timing, and a two-line Mini Player strip. Reload asks LRCLIB again even when synced lyrics are cached. Gates: fmt exit 0, clippy exit 0, 476 passed, 0 failed.
+- **Still open in Phase 6:** YouTube captions provider in the worker (needs a live player response to verify), `segmentMap` retiming in the app, translation toggle (owner decision on the service), a setting to turn the Mini Player strip off, drag-scroll detection (wheel only today). None of the lyrics UI was exercised with live playback. The `screenshot-harness` feature has pre-existing clippy findings in `views/splash.rs` (not part of the gates).
+- **Needs owner:** merging this branch migrates user databases to schema `v8` (adds `lyrics_meta`); an older build cannot open a migrated database.
+
+## 2026-12-13 — Lyrics v2 (branch `overnight/lyrics-v2`, unpushed, stopped early)
+
+- **Done (core, tested):** `LyricsPayload::Rich` + schema `v8` `lyrics_meta` (idempotent step; v5/v6/v7 DBs migrate, legacy `Plain`/`Synced` rows still load); `lyrics_cache` now bounded (1500 rows, 24 MiB, 256 KiB/payload, 90 d TTL); LRC / Enhanced LRC / TTML / `json3` parsers (hand-written, bounded); quiet-window `LyricsSelection` + pin cycler; offset and active-line maths; `segmentMap` retime + interlude injection; LRCLIB exact/fuzzy client; bounded provider race; local-file dispatch; script detection; opt-in translation core.
+- **Not started:** worker wiring (`WorkerCmd`/`WorkerEvent`, file reads, YT Music/captions fetch, stale-token handling), the drawer UI (click-to-seek, auto-scroll reducer, word sweep, badge/cycler, offset and translate controls), mini-player strip, i18n keys, frame_budget lyrics scenario, screenshots, `SPEC.md`/`ARCHITECTURE.md` still say `lyrics_meta` v5 / schema v7. Nothing in the GUI uses the new code yet except a minimal `Rich` arm in `queue_lyrics.rs`.
+- **Gates (last commit):** `cargo fmt --all -- --check` PASS; `cargo clippy --workspace --all-targets --locked -- -D warnings` PASS; `cargo test --workspace --locked --no-fail-fast`: everything passes except `single_instance::tests::acquire_guard_succeeds_in_unit_test`, which fails because a `dalga.exe` (not started by this work) holds the single-instance mutex on the host; `radio_state::local_filter...` failed once under build load and passed alone. `frame_budget --check` was run only on the first commit (BUDGET OK, 700-row 0.505 ms, idle 0.006 ms under build load); no GUI code changed since beyond one match arm. All new `.rs` files <= 400 lines.
+- **UNVERIFIED:** caption `player` endpoint and `timedtext` fetch, `segmentMap` location in real `next` responses (fixture is a guess), LRCLIB parsing was checked against its live JSON shape only (one public query, no data saved), Linux.
+- **Needs owner:** translation backend (code targets the keyless unofficial Google `translate_a/single` gtx endpoint; ToS/privacy call, text leaves the machine only on click); CJK/Arabic glyph coverage (bundled fonts lack them, egui does no RTL shaping); screenshot harness opens the real data dir because `directories` ignores `APPDATA` overrides, so a harness-only root override is needed before screenshots.
+- **Next step:** add `worker_lyrics.rs` (`LyricsCmd`/`LyricsEvent` nested enums, handler in the `other =>` chain before the `state.client` gate), then `LyricsUiState` replacing `lyrics_payload`/`lyrics_video_id` in `app.rs`, then the drawer.
+
+---
+
 ## 2026-12-13 — Overnight Hardening Session (branch `overnight/2026-12-13`, Windows 11 host, unpushed)
 
 - **Scope:** Windows stability reproduction + fixes, startup speed, cookie/auth security, download/radio fixes, Inter font + a11y contrast. No push, tags, or version bump.

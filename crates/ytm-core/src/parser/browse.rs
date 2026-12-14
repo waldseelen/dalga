@@ -281,6 +281,7 @@ pub fn parse_watch_next(response: &Value) -> Result<WatchNextResult, CoreError> 
     Ok(WatchNextResult {
         tracks,
         lyrics_browse_id,
+        segment_map: crate::lyrics::parse_segment_map(response),
     })
 }
 

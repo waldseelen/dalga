@@ -1,14 +1,12 @@
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
-use ytm_core::{LyricsPayload, PlaylistPrivacy, Track};
+use ytm_core::{PlaylistPrivacy, Track};
 
 use crate::app::YtmGuiApp;
 use crate::icons::{Icon, icon_button, icon_text_button};
 use crate::navigation::ToastState;
 use crate::playback_ops::{PlayAction, start_playing_item};
-use crate::state::{AsyncState, WorkerCmd};
 use crate::sync_queue::StagedOp;
-use crate::views::async_banner;
 use crate::views::context_menu::{ContextMenuEnv, ContextTarget, attach_context_menu};
 use crate::views::inspect_helpers::format_duration;
 
@@ -22,7 +20,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<PlayAction> {
         });
         cols[1].group(|ui| {
             ui.set_clip_rect(ui.max_rect());
-            show_lyrics_section(ui, app);
+            crate::views::lyrics_panel::show_lyrics_section(ui, app);
         });
     });
     actions
@@ -113,93 +111,6 @@ pub(crate) fn show_queue_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<
         start_playing_item(&track, app);
     }
     actions
-}
-
-/// Render the Lyrics panel (reused by both `GuiTab::QueueLyrics` and the right drawer).
-pub(crate) fn show_lyrics_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
-    ui.horizontal_wrapped(|ui| {
-        ui.heading("Lyrics");
-        if let Some(lbid) = app.lyrics_browse_id.as_ref()
-            && let Some(cur) = app.play_queue.current_track()
-            && icon_text_button(ui, Icon::Refresh, "Load / Reload", 14.0, true).clicked()
-        {
-            app.lyrics_payload = AsyncState::Loading("Loading lyrics...".to_string());
-            let _ = app.cmd_tx.send(WorkerCmd::LoadLyricsPayload {
-                video_id: cur.video_id().unwrap_or_default().to_string(),
-                browse_id: lbid.clone(),
-            });
-        }
-    });
-    if let Some(lbid) = app.lyrics_browse_id.clone()
-        && let Some(cur) = app.play_queue.current_track()
-        && app.lyrics_video_id.as_deref() != cur.video_id()
-        && !app.lyrics_payload.is_loading()
-    {
-        app.lyrics_video_id = cur.video_id().map(str::to_string);
-        app.lyrics_payload = AsyncState::Loading("Loading lyrics...".to_string());
-        let _ = app.cmd_tx.send(WorkerCmd::LoadLyricsPayload {
-            video_id: cur.video_id().unwrap_or_default().to_string(),
-            browse_id: lbid,
-        });
-    }
-    if let Some(cur) = app.play_queue.current_track() {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(format!(
-                    "{} — {}",
-                    cur.title,
-                    cur.primary_artist_name().unwrap_or("-")
-                ))
-                .small(),
-            )
-            .truncate(),
-        );
-    }
-    ui.separator();
-
-    let pos_ms = (app.player.snapshot().position_sec.max(0.0) * 1000.0) as u64;
-    match &app.lyrics_payload {
-        AsyncState::Idle => {
-            if app.play_queue.current_track().is_none() {
-                ui.label("Play a track to fetch lyrics.");
-            } else if app.lyrics_browse_id.is_none() {
-                ui.label("No lyrics tab reported for current track.");
-            }
-        }
-        AsyncState::Loading(msg) => {
-            async_banner(ui, Some(msg.as_str()), None);
-        }
-        AsyncState::Failed(err) => {
-            async_banner(ui, None, Some(err.as_str()));
-        }
-        AsyncState::Ready(None) => {
-            ui.label("Lyrics unavailable for this track.");
-        }
-        AsyncState::Ready(Some(LyricsPayload::Plain(text))) => {
-            egui::ScrollArea::vertical()
-                .id_salt("lyrics_scroll")
-                .show(ui, |ui| {
-                    ui.add(egui::Label::new(text.as_str()).wrap());
-                });
-        }
-        AsyncState::Ready(Some(LyricsPayload::Synced(lines))) => {
-            egui::ScrollArea::vertical()
-                .id_salt("lyrics_synced_scroll")
-                .show(ui, |ui| {
-                    for line in lines {
-                        let active = pos_ms >= line.start_ms && pos_ms <= line.end_ms;
-                        let rt = if active {
-                            egui::RichText::new(&line.text)
-                                .strong()
-                                .color(egui::Color32::from_rgb(90, 210, 130))
-                        } else {
-                            egui::RichText::new(&line.text).color(egui::Color32::from_gray(175))
-                        };
-                        ui.add(egui::Label::new(rt).wrap());
-                    }
-                });
-        }
-    }
 }
 
 fn render_queue_table(

@@ -1,3 +1,4 @@
+pub mod auth_input;
 pub mod cli;
 pub mod config;
 pub mod download;
@@ -8,6 +9,7 @@ pub mod runner;
 pub mod tui;
 pub mod tui_render;
 
+pub use auth_input::read_auth_input;
 pub use cli::{
     AuthCommands, Cli, CliExportFormat, CliKeepStrategy, CliMediaFormat, CliSetOp, Commands,
     DedupeArgs, DlArgs, HealthArgs, SetArgs, SnapshotCommands, SortArgs, SplitGenreArgs,

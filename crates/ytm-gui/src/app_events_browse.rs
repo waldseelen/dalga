@@ -60,9 +60,8 @@ pub(crate) fn watch_next_loaded(
             app.status_bus
                 .push_info(true, format!("Radio seeded with {cnt} track(s)."), now);
         }
-        // Lyrics are fetched lazily by `views::queue_lyrics` when visible (no wasted POSTs).
-        app.lyrics_video_id = None;
-        app.lyrics_payload = AsyncState::Idle;
+        // Lyrics are fetched lazily by `views::lyrics_panel` when visible (no wasted POSTs); a
+        // payload that already arrived from another provider stays on screen.
     } else if seed_radio && let Err(err) = result {
         let now = app.now_ms();
         app.status_bus
@@ -94,6 +93,7 @@ pub(crate) fn session_loaded(app: &mut YtmGuiApp, res: Result<SessionStatus, Str
         app.offline_mode = false;
         app.no_account = false;
         app.session_refresh.finish_ok();
+        app.auth_import_error = None;
         app.status_bus
             .clear_category(crate::contracts::StatusCategory::Auth);
     }

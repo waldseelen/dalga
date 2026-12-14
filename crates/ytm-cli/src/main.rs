@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
@@ -42,16 +42,7 @@ async fn main() -> Result<()> {
         action: AuthCommands::Import { ref file },
     } = cli.command
     {
-        let raw = if let Some(path) = file {
-            fs::read_to_string(path)
-                .with_context(|| format!("reading auth file {}", path.display()))?
-        } else {
-            let mut buf = String::new();
-            io::stdin()
-                .read_to_string(&mut buf)
-                .context("reading auth credentials from stdin")?;
-            buf
-        };
+        let raw = ytm_cli::read_auth_input(file.as_deref(), &mut io::stdin())?;
         let status = import_and_verify_auth(&raw, &verifier, &paths, &config).await?;
         println!(
             "Authenticated as {} (handle={}, authuser={}, page_id={}) -> saved {}",
@@ -67,7 +58,7 @@ async fn main() -> Result<()> {
     let auth_path = paths.auth_file();
     if !auth_path.exists() {
         bail!(
-            "No saved credentials at {}. Run `dalga-cli auth import --file <browser.json>` first.",
+            "No saved credentials at {}. Run `dalga-cli auth import --file <headers.txt|cookies.txt|browser.json>` (or pipe the copied request headers into `dalga-cli auth import`) first.",
             auth_path.display()
         );
     }

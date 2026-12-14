@@ -18,7 +18,7 @@ YTMUSICFY/
 ├── tests/fixtures/              # Sanitized InnerTube JSON payloads for deterministic tests
 └── crates/
     ├── ytm-core/                # InnerTube HTTP/2 client, SAPISIDHASH auth, recursive parsers, FetchManifest
-    ├── ytm-store/               # ProjectDirs paths, SQLite persistence (schema v7), snapshots, export/import
+    ├── ytm-store/               # ProjectDirs paths, SQLite persistence (schema v8), snapshots, export/import
     ├── ytm-ops/                 # Pure deterministic planning (dedupe, LIS sort, set ops, health, smart route)
     ├── ytm-enrich/              # Rate-limited MusicBrainz / Last.fm / Deezer / ListenBrainz genre & year splitter
     ├── ytm-media/               # Pure-Rust yt-dlp + ffmpeg probe, arg builder, progress parser & bounded job queue
@@ -40,7 +40,7 @@ ytm-cli (`dalga-cli` + Ratatui TUI)                        ──┼──> ytm-
 ```
 
 - **`ytm-core`**: zero sibling crate dependencies; owns `InnerTubeClientTrait`, `HttpTransport`, recursive JSON tree search, `PlaylistAccess`, `FetchManifest`, chunked playlist mutations (`<= 50` actions/POST).
-- **`ytm-store`**: depends only on `ytm-core` models; owns `ProjectDirs::from("", "", "dalga")`, SQLite migrations (`schema v7`: `local_favorites` v6, `download_jobs` v7), `0600` secret file writes, atomic pre-mutation snapshots, `staged_ops`, `playlist_cache`, `playback_session`.
+- **`ytm-store`**: depends only on `ytm-core` models; owns `ProjectDirs::from("", "", "dalga")`, SQLite migrations (`schema v8`: `local_favorites` v6, `download_jobs` v7, `lyrics_meta` v8), `0600` secret file writes, atomic pre-mutation snapshots, `staged_ops`, `playlist_cache`, `playback_session`.
 - **`ytm-ops`**: depends only on `ytm-core` models; pure deterministic algorithms with zero network/FS IO.
 - **`ytm-enrich`**: checks `ytm-store` SQLite cache before rate-limited external metadata queries.
 - **`ytm-media`**: zero sibling crate dependencies; typed `yt-dlp` probe/arg builder, progress parser, bounded `JobQueue`, and `CREATE_NO_WINDOW` async runner.

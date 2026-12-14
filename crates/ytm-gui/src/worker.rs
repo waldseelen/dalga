@@ -216,6 +216,7 @@ async fn handle_cmd(
             .await;
         }
         WorkerCmd::ImportAuthFile(path) => import_auth_file_cmd(state, path, tx).await,
+        WorkerCmd::PickAuthFile => crate::worker_auth_finish::spawn_auth_file_picker(tx, ctx),
         WorkerCmd::ImportClipboardAuth => {
             let _ = tx.send(WorkerEvent::StatusToast {
                 ok: true,
@@ -351,6 +352,20 @@ async fn handle_cmd(
         WorkerCmd::ExecuteMutation(mutation) => {
             worker_jobs::spawn_execute_mutation(state, mutation, tx, ctx);
         }
+        WorkerCmd::LoadLyricsAccountFree {
+            video_id,
+            query,
+            force,
+        } => {
+            crate::worker_lyrics::spawn_account_free_lookup(state, video_id, query, force, tx, ctx);
+        }
+        WorkerCmd::SetLyricsPin { video_id, pin } => {
+            crate::worker_lyrics::save_pin(state, &video_id, pin, tx);
+        }
+        WorkerCmd::SetLyricsOffset {
+            video_id,
+            offset_ms,
+        } => crate::worker_lyrics::save_offset(state, &video_id, offset_ms, tx),
         other => {
             if let Some(rem) = crate::worker_radio::handle_radio_cmd(state, other, tx, ctx)
                 && let Some(rem) = crate::worker_local::handle_local_cmd(state, rem, tx, ctx)

@@ -69,7 +69,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
         AsyncState::Idle => {
             render_continue_card(ui, play_queue, &mut env);
             if session_failed {
-                render_import_session_prompt(ui, auth_browser, open_auth, cmd_tx);
+                render_import_session_prompt(ui, lang, auth_browser, open_auth, cmd_tx);
             } else {
                 page_header(
                     ui,
@@ -101,7 +101,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
         AsyncState::Failed(err) => {
             async_banner(ui, None, Some(err.as_str()));
             if session_failed {
-                render_import_session_prompt(ui, auth_browser, open_auth, cmd_tx);
+                render_import_session_prompt(ui, lang, auth_browser, open_auth, cmd_tx);
             } else if ui.button(tr(lang, Key::BrowseRetry)).clicked()
                 && !browse_target.trim().is_empty()
             {

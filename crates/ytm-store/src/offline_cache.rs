@@ -5,7 +5,7 @@ use ytm_core::{BrowsePage, LyricsPayload, PlaylistSummary};
 use crate::db::SqliteStore;
 use crate::error::StoreError;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 7;
+pub const LATEST_SCHEMA_VERSION: i64 = 8;
 
 const OFFLINE_CACHE_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS library_cache (
@@ -75,7 +75,7 @@ impl SqliteStore {
         })
     }
 
-    /// Persist track lyrics payload in SQLite for offline playback inspection.
+    /// Persist track lyrics payload in SQLite for offline playback inspection (bounded, see `lyrics_meta`).
     pub fn save_cached_lyrics(
         &self,
         video_id: &str,
@@ -84,19 +84,7 @@ impl SqliteStore {
     ) -> Result<(), StoreError> {
         let json =
             serde_json::to_string(payload).map_err(|e| StoreError::Serialization(e.to_string()))?;
-        let now = Utc::now().timestamp();
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO lyrics_cache (video_id, browse_id, payload_json, updated_at)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(video_id) DO UPDATE SET
-                   browse_id = excluded.browse_id,
-                   payload_json = excluded.payload_json,
-                   updated_at = excluded.updated_at",
-                params![video_id, browse_id, json, now],
-            )?;
-            Ok(())
-        })
+        self.save_cached_lyrics_at(video_id, browse_id, &json, Utc::now().timestamp())
     }
 
     /// Load cached lyrics payload for `video_id`, if present.

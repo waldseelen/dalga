@@ -142,6 +142,6 @@ mod tests {
             .query_row("PRAGMA user_version;", [], |r| r.get(0))
             .unwrap();
         assert_eq!(ver, crate::offline_cache::LATEST_SCHEMA_VERSION);
-        assert_eq!(ver, 7);
+        assert_eq!(ver, 8);
     }
 }

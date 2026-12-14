@@ -111,7 +111,15 @@ pub fn show_status_ribbon(
         color,
     );
 
-    if text_w > view_w && !reduced_motion && current.is_some() {
+    let window_active = ui
+        .ctx()
+        .input(|i| i.viewport().minimized != Some(true) && i.viewport().focused != Some(false));
+    if ticker_animates(
+        text_w > view_w,
+        reduced_motion,
+        current.is_some(),
+        window_active,
+    ) {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(33));
     }
@@ -191,6 +199,17 @@ pub fn show_status_ribbon(
     }
 }
 
+/// The ticker repaints at ~30 fps only while its text overflows in a focused, visible window; a
+/// minimized or background window keeps the text still (measured cost: ~20% of one core otherwise).
+const fn ticker_animates(
+    overflows: bool,
+    reduced_motion: bool,
+    has_message: bool,
+    window_active: bool,
+) -> bool {
+    overflows && !reduced_motion && has_message && window_active
+}
+
 const fn priority_icon(msg: &StatusMessage) -> Icon {
     if msg.is_error || matches!(msg.priority, StatusPriority::ErrorWarning) {
         Icon::Warn
@@ -216,6 +235,15 @@ const fn priority_color(msg: &StatusMessage, pal: &Palette) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ticker_only_animates_for_overflowing_text_in_an_active_window() {
+        assert!(ticker_animates(true, false, true, true));
+        assert!(!ticker_animates(true, false, true, false));
+        assert!(!ticker_animates(false, false, true, true));
+        assert!(!ticker_animates(true, true, true, true));
+        assert!(!ticker_animates(true, false, false, true));
+    }
 
     #[test]
     fn scroll_offset_math_respects_reduced_motion_and_wraps() {

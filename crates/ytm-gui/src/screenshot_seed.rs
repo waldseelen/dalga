@@ -307,9 +307,21 @@ pub(crate) fn apply_preview_scene(app: &mut YtmGuiApp) {
             app.active_tab = GuiTab::Inspector;
             app.right_drawer = crate::right_drawer::RightDrawerTab::Lyrics;
             app.lyrics_video_id = Some("d_vid_1".into());
-            app.lyrics_payload = AsyncState::Ready(Some(ytm_core::LyricsPayload::Plain(
-                "Lights drift across the bay\nStatic fades before the dawn\nEvery signal finds its wave".into(),
-            )));
+            app.lyrics_ui = crate::views::lyrics_panel::LyricsUi::preloaded("d_vid_1");
+            app.lyrics_payload =
+                AsyncState::Ready(Some(ytm_core::LyricsPayload::Rich(ytm_core::RichLyrics {
+                    lines: [
+                        "Lights drift across the bay",
+                        "Static fades before the dawn",
+                        "Every signal finds its wave",
+                    ]
+                    .iter()
+                    .zip([0_u64, 4_000, 8_000])
+                    .map(|(text, start)| ytm_core::RichLine::new(start, start + 3_500, *text))
+                    .collect(),
+                    is_instrumental: false,
+                    source_provider: Some(ytm_core::LyricsProvider::Lrclib),
+                })));
         }
         "mini" => {
             app.gui_config.theme_mode = ThemeMode::Dark;

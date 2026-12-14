@@ -97,6 +97,9 @@ pub struct BrowsePage {
 pub struct WatchNextResult {
     pub tracks: Vec<Track>,
     pub lyrics_browse_id: Option<String>,
+    /// ATV <-> OMV timing deltas when the response carries a `segmentMap`.
+    #[serde(default)]
+    pub segment_map: Option<crate::lyrics::SegmentMap>,
 }
 
 /// Filtered search category supported by InnerTube `POST search`.
@@ -148,4 +151,6 @@ pub struct TimedLyricLine {
 pub enum LyricsPayload {
     Plain(String),
     Synced(Vec<TimedLyricLine>),
+    /// Provider-tagged lyrics with optional word timing (`schema v8`); old rows never contain it.
+    Rich(crate::lyrics::RichLyrics),
 }

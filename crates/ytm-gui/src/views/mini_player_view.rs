@@ -290,6 +290,7 @@ fn render_mini_contents(
             }
         });
     });
+    crate::views::lyrics_strip::show(ui, app);
 
     // Transport + Like + Shuffle + Repeat
     let has_current = current.is_some();

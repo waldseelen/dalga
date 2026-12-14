@@ -354,6 +354,7 @@ impl InnerTubeClientTrait for StatefulMockClient {
         Ok(WatchNextResult {
             tracks: Vec::new(),
             lyrics_browse_id: None,
+            segment_map: None,
         })
     }
 

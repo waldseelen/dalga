@@ -1,14 +1,13 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use ytm_core::{
-    InnerTubeClient, InnerTubeClientTrait, ReqwestTransport, SessionStatus,
-    netscape_cookies_to_header, parse_auth_input,
+    InnerTubeClient, InnerTubeClientTrait, ReqwestTransport, SessionStatus, parse_auth_input,
 };
 use ytm_store::AppPaths;
 
 use crate::auth_store::{
-    ensure_runtime_cookie_dir, mpv_cookie_jar_path, remove_mpv_cookie_jar_at,
-    save_credentials_secure, sweep_stale_cookie_files, write_mpv_cookie_jar,
+    mpv_cookie_jar_path, remove_mpv_cookie_jar_at, save_credentials_secure,
+    sweep_stale_cookie_files, write_mpv_cookie_jar,
 };
 use crate::state::GuiAppConfig;
 
@@ -18,18 +17,26 @@ pub enum BrowserKind {
     #[default]
     Brave,
     Chrome,
+    Edge,
     Chromium,
     Firefox,
 }
 
 impl BrowserKind {
-    pub const ALL: [Self; 4] = [Self::Brave, Self::Chrome, Self::Chromium, Self::Firefox];
+    pub const ALL: [Self; 5] = [
+        Self::Brave,
+        Self::Chrome,
+        Self::Edge,
+        Self::Chromium,
+        Self::Firefox,
+    ];
 
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
             Self::Brave => "Brave",
             Self::Chrome => "Chrome",
+            Self::Edge => "Edge",
             Self::Chromium => "Chromium",
             Self::Firefox => "Firefox",
         }
@@ -40,6 +47,7 @@ impl BrowserKind {
         match self {
             Self::Brave => "brave",
             Self::Chrome => "chrome",
+            Self::Edge => "edge",
             Self::Chromium => "chromium",
             Self::Firefox => "firefox",
         }
@@ -82,7 +90,11 @@ pub async fn import_auth_inner(
     Ok((client, status))
 }
 
-fn allow_gnome_keyring(desktop: Option<&str>, session: Option<&str>, opt_in: Option<&str>) -> bool {
+pub(crate) fn allow_gnome_keyring(
+    desktop: Option<&str>,
+    session: Option<&str>,
+    opt_in: Option<&str>,
+) -> bool {
     if opt_in.is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true")) {
         return true;
     }
@@ -94,116 +106,7 @@ fn allow_gnome_keyring(desktop: Option<&str>, session: Option<&str>, opt_in: Opt
     })
 }
 
-pub async fn import_browser_auth_inner(
-    paths: &AppPaths,
-    cfg: &GuiAppConfig,
-    browser: BrowserKind,
-) -> Result<(InnerTubeClient<ReqwestTransport>, SessionStatus)> {
-    paths.ensure_dirs()?;
-    let runtime_dir = ensure_runtime_cookie_dir()?;
-    let gnome_ok = allow_gnome_keyring(
-        std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
-        std::env::var("DESKTOP_SESSION").ok().as_deref(),
-        std::env::var("DALGA_USE_SECRET_SERVICE")
-            .or_else(|_| std::env::var("YTM_USE_SECRET_SERVICE"))
-            .ok()
-            .as_deref(),
-    );
-
-    let mut failures = crate::cookie_errors::FailureCollector::default();
-    for spec in browser.ytdlp_candidates() {
-        if spec.ends_with("+gnomekeyring") && !gnome_ok {
-            continue;
-        }
-        let temp_dir = tempfile::Builder::new()
-            .prefix("ytm-cookie-")
-            .tempdir_in(&runtime_dir)
-            .context("creating private runtime directory for browser cookie extraction")?;
-        // Pass a non-existent path inside the 0700 temp dir so yt-dlp does not attempt
-        // to parse a 0-byte file as a Netscape jar before writing extracted cookies.
-        let tmp_path = temp_dir.path().join("cookies.txt");
-
-        let ytdlp_bin = crate::dep_check::resolve_tool_binary(crate::dep_check::DepKind::YtDlp)
-            .unwrap_or_else(|| "yt-dlp".to_string());
-        tracing::info!(bin = %ytdlp_bin, browser = %spec, "Extracting browser cookies via yt-dlp");
-        let output = crate::process_util::silent_tokio_command(&ytdlp_bin)
-            .args([
-                "--ignore-config",
-                "--no-warnings",
-                "--cookies-from-browser",
-                &spec,
-                "--cookies",
-                &tmp_path.to_string_lossy(),
-                "--skip-download",
-                "--quiet",
-                "about:blank",
-            ])
-            .output()
-            .await
-            .context("running yt-dlp (install yt-dlp or paste headers manually)")?;
-
-        let cookie_txt = std::fs::read_to_string(&tmp_path);
-        drop(temp_dir);
-
-        if let Ok(raw_netscape) = cookie_txt
-            && let Ok(cookie_header) = netscape_cookies_to_header(&raw_netscape)
-        {
-            return import_auth_inner(paths, cfg, &cookie_header).await;
-        }
-
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        if !stderr.is_empty() {
-            tracing::warn!(browser = %spec, stderr = %stderr, "yt-dlp cookie extraction failed");
-            failures.record(stderr);
-        }
-        // On Windows, if Brave/Chrome/Edge holds a lock on Cookies DB, copy via FILE_SHARE_* and retry.
-        if cfg!(windows)
-            && let Some(staged) =
-                crate::win_cookie_stage::stage_chromium_profile(browser.ytdlp_arg())
-        {
-            let staged_spec = format!("{}:{}", browser.ytdlp_arg(), staged.path().display());
-            let retry_dir = tempfile::Builder::new()
-                .prefix("ytm-cookie-staged-")
-                .tempdir_in(&runtime_dir)
-                .ok();
-            if let Some(rdir) = retry_dir {
-                let rpath = rdir.path().join("cookies.txt");
-                if let Ok(out2) = crate::process_util::silent_tokio_command(&ytdlp_bin)
-                    .args([
-                        "--ignore-config",
-                        "--no-warnings",
-                        "--cookies-from-browser",
-                        &staged_spec,
-                        "--cookies",
-                        &rpath.to_string_lossy(),
-                        "--skip-download",
-                        "--quiet",
-                        "about:blank",
-                    ])
-                    .output()
-                    .await
-                {
-                    if let Ok(raw_netscape) = std::fs::read_to_string(&rpath)
-                        && let Ok(cookie_header) = netscape_cookies_to_header(&raw_netscape)
-                    {
-                        tracing::info!(browser = %browser.ytdlp_arg(), "Extracted cookies via Win32 shared staging");
-                        return import_auth_inner(paths, cfg, &cookie_header).await;
-                    }
-                    let err2 = String::from_utf8_lossy(&out2.stderr).trim().to_string();
-                    if !err2.is_empty() {
-                        tracing::warn!(browser = %staged_spec, stderr = %err2, "Staged yt-dlp cookie extraction failed");
-                        failures.record(err2);
-                    }
-                }
-            }
-        }
-    }
-
-    anyhow::bail!(crate::cookie_errors::explain_cookie_failure(
-        browser.label(),
-        failures.best()
-    ));
-}
+pub use crate::browser_import::import_browser_auth_inner;
 
 /// Reads clipboard text asynchronously off the UI thread (`wl-paste`/`xclip` on Linux, the Win32 clipboard API on Windows)
 /// to prevent Wayland `egui` clipboard freezes when pasting large DevTools headers.

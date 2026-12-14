@@ -146,16 +146,17 @@ pub(crate) fn build_mpv_args(
     if let Some(ytdlp) = crate::dep_check::resolve_tool_binary(crate::dep_check::DepKind::YtDlp) {
         args.push(format!("--script-opts=ytdl_hook-ytdl_path={ytdlp}"));
     }
-    match cookie_jar {
-        Some(jar) => {
-            args.push("--ytdl-raw-options-append=extractor-args=youtube:player_client=web_music,tv,android".into());
-            args.push(format!(
-                "--ytdl-raw-options-append=cookies={}",
-                jar.display()
-            ));
-        }
-        None => args
-            .push("--ytdl-raw-options-append=extractor-args=youtube:player_client=android".into()),
+    // Anonymous playback keeps yt-dlp's default clients: forcing `player_client=android` returns
+    // "No video formats found" (measured, see PROGRESS), so the override exists only with a session.
+    if let Some(jar) = cookie_jar {
+        args.push(
+            "--ytdl-raw-options-append=extractor-args=youtube:player_client=web_music,tv,android"
+                .into(),
+        );
+        args.push(format!(
+            "--ytdl-raw-options-append=cookies={}",
+            jar.display()
+        ));
     }
     args
 }
@@ -257,6 +258,31 @@ fn spawn_mpv(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn anonymous_playback_does_not_force_a_player_client() {
+        let log = PathBuf::from("/tmp/mpv.log");
+        let anon = build_mpv_args(
+            "/tmp/mpv.sock",
+            &log,
+            80.0,
+            None,
+            AudioQuality::AutoPremium,
+            false,
+        );
+        assert!(!anon.iter().any(|a| a.contains("player_client")));
+        let jar = PathBuf::from("/tmp/cookies.txt");
+        let signed_in = build_mpv_args(
+            "/tmp/mpv.sock",
+            &log,
+            80.0,
+            Some(&jar),
+            AudioQuality::AutoPremium,
+            false,
+        );
+        assert!(signed_in.iter().any(|a| a.contains("player_client")));
+        assert!(signed_in.iter().any(|a| a.contains("cookies=")));
+    }
 
     #[test]
     fn build_mpv_args_switches_flags_per_audio_and_video_mode() {

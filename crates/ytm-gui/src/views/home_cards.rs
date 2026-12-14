@@ -256,6 +256,7 @@ pub(crate) fn paint_art_box_rounded(
 
 pub(crate) fn render_import_session_prompt(
     ui: &mut egui::Ui,
+    lang: crate::i18n::ResolvedLang,
     auth_browser: crate::state::BrowserKind,
     open_auth: &mut bool,
     cmd_tx: &std::sync::mpsc::Sender<crate::state::WorkerCmd>,
@@ -265,6 +266,13 @@ pub(crate) fn render_import_session_prompt(
     ui.horizontal(|ui| {
         if ui.button("Import Session").clicked() {
             let _ = cmd_tx.send(crate::state::WorkerCmd::ImportBrowserAuth(auth_browser));
+        }
+        if ui
+            .button(crate::i18n::tr(lang, crate::i18n::Key::AuthImportFile))
+            .on_hover_text(crate::i18n::tr(lang, crate::i18n::Key::AuthFileHover))
+            .clicked()
+        {
+            let _ = cmd_tx.send(crate::state::WorkerCmd::PickAuthFile);
         }
         if ui.small_button("Auth Settings").clicked() {
             *open_auth = true;

@@ -31,10 +31,11 @@ pub(crate) async fn finish_auth_import(
                 crate::worker_config::save_config(&state.paths, &state.config, tx);
             }
             crate::worker::emit_audio_config(state, tx);
+            let signed_in = status.account_name.clone();
             let _ = tx.send(WorkerEvent::SessionLoaded(Ok(status)));
             let _ = tx.send(WorkerEvent::StatusToast {
                 ok: true,
-                message: ok_msg,
+                message: signed_in_message(&ok_msg, signed_in.as_deref()),
             });
             let libs = client
                 .get_library_playlists()
@@ -46,12 +47,39 @@ pub(crate) async fn finish_auth_import(
             let _ = tx.send(WorkerEvent::LibraryLoaded(libs));
         }
         Err(e) => {
-            let _ = tx.send(WorkerEvent::StatusToast {
-                ok: false,
-                message: format!("{err_prefix}: {e}"),
-            });
+            // Credentials are verified before they are written, so the saved session is untouched here.
+            if let Some(b) = e.downcast_ref::<crate::cookie_errors::BrowserImportError>() {
+                tracing::warn!(code = b.code.as_str(), "browser import failed");
+            }
+            let message = ytm_core::redact_secrets(&format!("{err_prefix}: {e}"));
+            let _ = tx.send(WorkerEvent::AuthImportFailed(message.clone()));
+            let _ = tx.send(WorkerEvent::StatusToast { ok: false, message });
         }
     }
+}
+
+fn signed_in_message(ok_msg: &str, account: Option<&str>) -> String {
+    match account.map(str::trim).filter(|a| !a.is_empty()) {
+        Some(name) => format!("{ok_msg} Signed in as {name}."),
+        None => ok_msg.to_string(),
+    }
+}
+
+/// Open the native file picker off the UI thread; the chosen path comes back as `AuthFilePicked`.
+pub(crate) fn spawn_auth_file_picker(tx: &Sender<WorkerEvent>, ctx: &eframe::egui::Context) {
+    let tx = tx.clone();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let picked = rfd::AsyncFileDialog::new()
+            .add_filter("Cookies / headers", &["txt", "json"])
+            .add_filter("All files", &["*"])
+            .pick_file()
+            .await;
+        if let Some(handle) = picked {
+            let _ = tx.send(WorkerEvent::AuthFilePicked(handle.path().to_path_buf()));
+            ctx.request_repaint();
+        }
+    });
 }
 
 /// Read a headers/cookies file off the UI thread (size-capped) and import it.
@@ -65,7 +93,9 @@ pub(crate) async fn import_auth_file_cmd(
         Ok(meta) if meta.len() > MAX_AUTH_FILE_BYTES => {
             Err(std::io::Error::other("file is larger than 1 MiB"))
         }
-        Ok(_) => tokio::fs::read_to_string(&path).await,
+        Ok(_) => tokio::fs::read(&path)
+            .await
+            .map(|bytes| ytm_core::decode_text_bytes(&bytes)),
         Err(e) => Err(e),
     };
     let res = match raw {
@@ -78,7 +108,7 @@ pub(crate) async fn import_auth_file_cmd(
         state,
         res,
         None,
-        "Credentials verified and saved.".to_string(),
+        "Credentials file verified and saved.".to_string(),
         "Auth import failed",
         tx,
     )
@@ -118,6 +148,66 @@ mod tests {
                 _ => None,
             })
             .expect("a toast")
+    }
+
+    fn jar(with_auth: bool) -> String {
+        let mut s = "# Netscape HTTP Cookie File\r\n".to_string();
+        if with_auth {
+            s += "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t4102444800\t__Secure-3PAPISID\tfake3p\r\n";
+        }
+        s + ".youtube.com\tTRUE\t/\tTRUE\t4102444800\tSID\tfake_sid\r\n"
+    }
+
+    async fn events_for(path: String) -> Vec<WorkerEvent> {
+        let dir = tempfile::tempdir().expect("tmp");
+        let mut state = state_in(&dir);
+        let (tx, rx) = std::sync::mpsc::channel();
+        import_auth_file_cmd(&mut state, path, &tx).await;
+        drop(tx);
+        rx.into_iter().collect()
+    }
+
+    #[tokio::test]
+    async fn cookies_txt_without_auth_cookies_reports_the_reason_and_the_cookie_names_only() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let file = dir.path().join("cookies.txt");
+        // UTF-16 LE with BOM, as produced by a PowerShell redirect.
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend(jar(false).encode_utf16().flat_map(u16::to_le_bytes));
+        std::fs::write(&file, bytes).expect("write");
+        let events = events_for(file.display().to_string()).await;
+        let failed = events
+            .iter()
+            .find_map(|e| match e {
+                WorkerEvent::AuthImportFailed(m) => Some(m.clone()),
+                _ => None,
+            })
+            .expect("AuthImportFailed event");
+        assert!(
+            failed.contains("SAPISID") && failed.contains("SID"),
+            "{failed}"
+        );
+        assert!(!failed.contains("fake_sid"), "{failed}");
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, WorkerEvent::StatusToast { ok: false, .. }))
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, WorkerEvent::SessionLoaded(_)))
+        );
+    }
+
+    #[test]
+    fn success_message_names_the_signed_in_account() {
+        assert_eq!(
+            signed_in_message("Saved.", Some(" Ada ")),
+            "Saved. Signed in as Ada."
+        );
+        assert_eq!(signed_in_message("Saved.", None), "Saved.");
+        assert_eq!(signed_in_message("Saved.", Some("  ")), "Saved.");
     }
 
     #[tokio::test]

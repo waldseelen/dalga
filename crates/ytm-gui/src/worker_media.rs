@@ -66,11 +66,13 @@ pub(crate) fn handle_interactive_cmd(
                     if let Ok(Some(cached)) = state.store.load_cached_lyrics(&video_id) {
                         let _ = tx.send(WorkerEvent::LyricsPayloadLoaded {
                             video_id,
+                            provider: crate::worker_lyrics::provider_of(&cached),
                             result: Ok(Some(cached)),
                         });
                     } else {
                         let _ = tx.send(WorkerEvent::LyricsPayloadLoaded {
                             video_id,
+                            provider: ytm_core::LyricsProvider::YouTubeMusic,
                             result: Err(msg),
                         });
                     }
@@ -212,6 +214,7 @@ pub(crate) fn handle_interactive_cmd(
                 if let Ok(Some(cached)) = store.load_cached_lyrics(&video_id) {
                     let _ = tx.send(WorkerEvent::LyricsPayloadLoaded {
                         video_id: video_id.clone(),
+                        provider: crate::worker_lyrics::provider_of(&cached),
                         result: Ok(Some(cached)),
                     });
                     ctx.request_repaint();
@@ -221,11 +224,17 @@ pub(crate) fn handle_interactive_cmd(
                     .await
                     .map_err(|e| e.to_string());
                 if let Ok(Some(payload)) = &res {
-                    let _ = store.save_cached_lyrics(&video_id, Some(&browse_id), payload);
+                    crate::worker_lyrics::save_if_better(
+                        &store,
+                        &video_id,
+                        Some(&browse_id),
+                        payload,
+                    );
                 }
                 if res.is_ok() || store.load_cached_lyrics(&video_id).ok().flatten().is_none() {
                     let _ = tx.send(WorkerEvent::LyricsPayloadLoaded {
                         video_id,
+                        provider: ytm_core::LyricsProvider::YouTubeMusic,
                         result: res,
                     });
                 }

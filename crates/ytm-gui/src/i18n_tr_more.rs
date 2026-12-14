@@ -48,6 +48,46 @@ pub(super) const fn lookup(key: Key) -> &'static str {
             "Yalnizca gecerli bilgi ozeti iceren magnet: baglantilari ve var olan .torrent dosyalari (tam yol) desteklenir."
         }
         Key::DlTorrentBadFolder => "Indirme klasoru yok. Var olan bir klasor secin.",
+        Key::AuthBrowserTitle => "Tarayicidan iceri aktar",
+        Key::AuthBrowserNote => {
+            "Yerel bir profildeki oturum acik YouTube cerezlerini okur. En iyi Firefox calisir; Chrome, Edge ve Brave reddedebilir (uygulamaya bagli sifreleme). Olmazsa asagidaki elle aktarmayi kullan."
+        }
+        Key::AuthManualTitle => "Elle aktar (her tarayicida calisir)",
+        Key::AuthHowStep1 => {
+            "1. music.youtube.com'da oturum ac, F12'ye bas, Network sekmesini ac ve F5'e bas."
+        }
+        Key::AuthHowStep2 => {
+            "2. Bir 'youtubei/v1' istegine tikla, sag tik -> Copy -> Copy as cURL (veya Copy request headers)."
+        }
+        Key::AuthHowStep3 => "3. Asagiya yapistir (Ctrl+V) ve Dogrula ve Kaydet'e bas.",
+        Key::AuthHowFile => {
+            "Ya da oturum acikken bir tarayici eklentisiyle cookies.txt disa aktar, sonra Dosyadan Iceri Aktar...'a basip sec."
+        }
+        Key::AuthPasteHint => {
+            "Istek basliklarini, bir cURL komutunu, Cookie metnini veya dosya yolunu buraya yapistir"
+        }
+        Key::AuthFileHover => {
+            "cookies.txt, basliklar veya browser.json icin dosya secici acar. Kutuya yazilan dosya yolu dogrudan kullanilir."
+        }
+        Key::AuthErrorHeading => "Aktarma basarisiz (kopyalamak icin metni sec):",
+        Key::AuthCopyError => "Hatayi kopyala",
+        Key::AuthDismissError => "Kapat",
+        Key::LyricsTitle => "Sozler",
+        Key::LyricsReload => "Yenile",
+        Key::LyricsPlayToFetch => "Sozleri gormek icin bir parca cal.",
+        Key::LyricsLoading => "Sozler yukleniyor...",
+        Key::LyricsUnavailable => "Bu parca icin soz bulunamadi.",
+        Key::LyricsInstrumental => "Enstrumantal",
+        Key::LyricsResumeScroll => "Otomatik kaydirmayi surdur",
+        Key::LyricsTiming => "Zamanlama",
+        Key::LyricsTimingReset => "Sifirla",
+        Key::LyricsTimingHint => "Bu parca icin sozleri one (-) veya geriye (+) kaydir.",
+        Key::LyricsSeekHint => "Bu satira atlamak icin tikla",
+        Key::LyricsSourceYtm => "YouTube Music",
+        Key::LyricsSourceLrclib => "LRCLIB",
+        Key::LyricsSourceCaptions => "YouTube altyazilari",
+        Key::LyricsSourceLocal => "Yerel dosya",
+        Key::LyricsSourceCycleHint => "Bu parca icin soz kaynagini degistir",
         _ => "",
     }
 }

@@ -109,4 +109,22 @@ impl<T: HttpTransport> InnerTubeClient<T> {
         check_innertube_error(&resp)?;
         Ok(parse_lyrics_payload(&resp))
     }
+
+    /// Manual (never auto-generated) caption tracks for `video_id`, preferred languages first.
+    /// Requires the signed-in client; the track URLs are fetched without credentials.
+    pub async fn get_caption_tracks(
+        &self,
+        video_id: &str,
+        preferred_langs: &[&str],
+    ) -> Result<Vec<crate::lyrics::CaptionTrack>, CoreError> {
+        let resp = self
+            .post_authed_with_policy(
+                "player",
+                json!({ "videoId": video_id }),
+                RetryPolicy::IdempotentRead,
+            )
+            .await?;
+        check_innertube_error(&resp)?;
+        Ok(crate::lyrics::manual_caption_tracks(&resp, preferred_langs))
+    }
 }

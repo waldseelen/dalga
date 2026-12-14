@@ -79,37 +79,37 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 > Zero-CAPTCHA / zero-Turnstile native Rust pipeline. Inspired by `/tmp/better-lyrics` (`selection.ts`, `providerPin.ts`, `segmentMap.ts`, `translation.ts`, `lyricsDock/`), adapted strictly to Dalga's Rust + SQLite + `egui` architecture.
 
 ### Task 32 — Lyrics Contracts, Parsers & Compatibility
-- [ ] **32.1 Rich domain contracts & SQLite `schema v8`**
-  - [ ] Extend `LyricsPayload` (`ytm-core`) backward-compatibly (`Rich(RichLyrics)` with word/syllable `TimedWord` parts, `is_instrumental`, `source_provider`, `#[serde(default)]` fields) so existing `lyrics_cache` JSON continues to deserialize
-  - [ ] Add `lyrics_meta` table in `ytm-store` (`video_id PRIMARY KEY, offset_ms, pinned_provider, translation_lang, translated_json, updated_at`) via idempotent `v7 -> v8` migration
-  - [ ] verify: round-trip + legacy `v3`/`v4` `lyrics_cache` fixture deserialization & SQLite migration test in `ytm-store/tests`
-- [ ] **32.2 Pure Rust LRC / Enhanced LRC / TTML & YouTube Captions (`fmt=json3`) parsers**
-  - [ ] Implement fixture-tested LRC (`[mm:ss.xx]`), Enhanced LRC (`<mm:ss.xx>` word timings), TTML (`<p begin end><span>`), and YouTube manual `fmt=json3` caption parsers in `ytm-core` (skipping `[auto-generated]` ASR captions)
-  - [ ] verify: table-driven parser tests in `ytm-core/tests` covering all-caps normalization, music-note trimming, and malformed lines
+- [x] **32.1 Rich domain contracts & SQLite `schema v8`**
+  - [x] Extend `LyricsPayload` (`ytm-core`) backward-compatibly (`Rich(RichLyrics)` with word/syllable `TimedWord` parts, `is_instrumental`, `source_provider`, `#[serde(default)]` fields) so existing `lyrics_cache` JSON continues to deserialize
+  - [x] Add `lyrics_meta` table in `ytm-store` (`video_id PRIMARY KEY, offset_ms, pinned_provider, translation_lang, translated_json, updated_at`) via idempotent `v7 -> v8` migration
+  - [x] verify: round-trip + legacy `v3`/`v4` `lyrics_cache` fixture deserialization & SQLite migration test in `ytm-store/tests`
+- [x] **32.2 Pure Rust LRC / Enhanced LRC / TTML & YouTube Captions (`fmt=json3`) parsers**
+  - [x] Implement fixture-tested LRC (`[mm:ss.xx]`), Enhanced LRC (`<mm:ss.xx>` word timings), TTML (`<p begin end><span>`), and YouTube manual `fmt=json3` caption parsers in `ytm-core` (skipping `[auto-generated]` ASR captions)
+  - [x] verify: table-driven parser tests in `ytm-core/tests` covering all-caps normalization, music-note trimming, and malformed lines
 
 ### Task 33 — Multi-Provider Race, Quiet-Window Selection & Pinning
 - [ ] **33.1 Zero-Turnstile provider clients**
-  - [ ] Implement LRCLIB REST client (`lrclib.net/api/get` exact duration+artist+title -> `/api/search` fuzzy fallback using `segment`/duration bounds) and local `.lrc`/`.ttml` override loader alongside native YouTube Music & YouTube Captions
-  - [ ] verify: mock HTTP transport tests for exact hit, fuzzy fallback, instrumental flag, and timeout isolation
-- [ ] **33.2 `LyricsSelection` quiet-window arbiter & per-track pinning**
-  - [ ] Port `selection.ts` quiet-window coordinator (`Pending | Rejected | Displayable`, upgrade-only on higher-ranked provider arrival, quiet coalescing window) + `providerPin.ts` per-`video_id` pinning & 1-click source cycler
-  - [ ] verify: deterministic state-machine unit tests (faster low-rank provider waits `quietMs`; slow top-rank provider upgrades seamlessly; pinned provider prioritized)
+  - [ ] Implement LRCLIB REST client (`lrclib.net/api/get` exact duration+artist+title -> `/api/search` fuzzy fallback using `segment`/duration bounds) and local `.lrc`/`.ttml` override loader alongside native YouTube Music & YouTube Captions — partial: core client, race, local dispatch and caption parsing/track selection are done and tested; LRCLIB, YouTube Music and local `<data dir>/lyrics/<video_id>.lrc|.ttml` files are wired in the worker (one client per service); YouTube captions are not
+  - [x] verify: mock HTTP transport tests for exact hit, fuzzy fallback, instrumental flag, and timeout isolation
+- [x] **33.2 `LyricsSelection` quiet-window arbiter & per-track pinning**
+  - [x] Port `selection.ts` quiet-window coordinator (`Pending | Rejected | Displayable`, upgrade-only on higher-ranked provider arrival, quiet coalescing window) + `providerPin.ts` per-`video_id` pinning & 1-click source cycler
+  - [x] verify: deterministic state-machine unit tests (faster low-rank provider waits `quietMs`; slow top-rank provider upgrades seamlessly; pinned provider prioritized)
 
 ### Task 34 — Timeline Sync, `segmentMap`, Offset & Translation
 - [ ] **34.1 `segmentMap` ATV ↔ OMV retiming & instrumental intermissions**
-  - [ ] Extract `segmentMap` timing deltas (when present) to shift ATV lyrics onto OMV playback (`retime_to_segment_map`) and inject instrumental break rows for gaps > `5000 ms` with remaining countdown
-  - [ ] verify: unit tests in `ytm-core` asserting copy-on-shift immutability and gap-coalescing boundaries
+  - [ ] Extract `segmentMap` timing deltas (when present) to shift ATV lyrics onto OMV playback (`retime_to_segment_map`) and inject instrumental break rows for gaps > `5000 ms` with remaining countdown — partial: pure retime, interlude injection and `parse_watch_next` extraction done (fixture shape is a guess, unverified live); not yet applied in the app or rendered
+  - [x] verify: unit tests in `ytm-core` asserting copy-on-shift immutability and gap-coalescing boundaries
 - [ ] **34.2 Per-track `+/- ms` timing offset & on-demand Translation/Romanization**
-  - [ ] Add persisted per-track offset (`-500ms` / `-100ms` / `+100ms` / `+500ms` / `Reset`) applied at render time without re-fetching
-  - [ ] Add opt-in, button-triggered Translation & non-Latin Romanization (off by default, zero network calls until clicked, cached in `lyrics_meta`)
-  - [ ] verify: unit tests for non-Latin script detection, offset math, and disabled-by-default zero-network guarantee
+  - [ ] Add persisted per-track offset (`-500ms` / `-100ms` / `+100ms` / `+500ms` / `Reset`) applied at render time without re-fetching — done: toolbar, worker command and `lyrics_meta` persistence
+  - [ ] Add opt-in, button-triggered Translation & non-Latin Romanization (off by default, zero network calls until clicked, cached in `lyrics_meta`) — partial: translation core, script detection and cache table done; no button/worker; backend endpoint is an owner decision
+  - [ ] verify: unit tests for non-Latin script detection, offset math, and disabled-by-default zero-network guarantee — partial: script, offset and aligned-translation tests exist; the zero-network check is API-level only until the worker exists
 
 ### Task 35 — Lyrics UI v2 & Mini Player Lyrics Strip
 - [ ] **35.1 Interactive drawer (`queue_lyrics.rs`)**
-  - [ ] Click-to-Seek on any timed line, smart auto-scroll that pauses on manual wheel/drag and surfaces a `"Resume Scroll"` button, word-level highlight sweep, source badge + cycler, offset toolbar, and translate/romanize toggle
+  - [ ] Click-to-Seek on any timed line, smart auto-scroll that pauses on manual wheel/drag and surfaces a `"Resume Scroll"` button, word-level highlight sweep, source badge + cycler, offset toolbar, and translate/romanize toggle — partial: click-to-seek, auto-scroll pause/resume (wheel), word-level sweep, source badge + cycler with per-track pin and offset toolbar done; translate toggle not started (owner decision on the service)
   - [ ] verify: manual check + unit tests for auto-scroll pause/resume state reducer
 - [ ] **35.2 Mini Player synced strip**
-  - [ ] Optional 1–2 line current/next synced lyric preview inside `mini_player_view.rs`
+  - [x] Optional 1–2 line current/next synced lyric preview inside `mini_player_view.rs` (shown whenever timed lyrics exist; no off switch yet)
   - [ ] verify: G1 gates green; `wc -l <= 400` across all modified files
 
 ---

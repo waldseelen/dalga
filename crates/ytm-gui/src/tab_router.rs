@@ -284,8 +284,11 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 ui,
                 lang,
                 &app.session,
-                &mut app.auth_raw_input,
-                &mut app.auth_browser,
+                views::auth::ImportFields {
+                    raw_input: &mut app.auth_raw_input,
+                    browser: &mut app.auth_browser,
+                    import_error: &mut app.auth_import_error,
+                },
                 views::auth::AuthAudioConfig {
                     quality: &mut app.audio_quality,
                     cookie_bridge_active: app.cookie_bridge_active,

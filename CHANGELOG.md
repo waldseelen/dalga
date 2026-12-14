@@ -7,6 +7,7 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ### Added
 
+- **Lyrics v2 core (not yet wired into the UI):** `LyricsPayload::Rich` with word timing and provider tag, schema `v8` `lyrics_meta` (per-track offset, pinned source, cached translation) with a bounded `lyrics_cache` (rows, bytes, per-payload size, TTL), bounded LRC / Enhanced LRC / TTML / `json3` parsers, quiet-window source arbiter with pinning, `segmentMap` retiming and interlude rows, LRCLIB client, provider race and an opt-in translation pipeline.
 - **Torrent and magnet downloads through the optional `aria2c` tool (`ytm-media/torrent.rs`, `worker_torrent.rs`):** paste a `magnet:` link or the full path of a `.torrent` file into the Download view; progress and cancel use the normal queue, seeding is off (`--seed-time=0`), input is strictly validated, and System Check lists `aria2c` as an optional tool (never auto-installed). The Download view says plainly when `aria2c` is missing. Live transfer is unverified.
 - **Settings:** interface size (90 / 100 / 110 / 125 %) is saved in `config.toml`; the "App mode" row no longer shows a bare dash; opt-in "Allow local-network radio streams" (off by default) for RFC 1918 / `*.local` stations.
 - **`DALGA_DATA_ROOT`** environment variable selects a throwaway/portable profile directory.

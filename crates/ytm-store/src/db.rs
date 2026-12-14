@@ -61,6 +61,7 @@ impl SqliteStore {
             crate::local_library::migrate_local_library_schema(conn)?;
             crate::local_favorites::migrate_local_favorites_schema(conn)?;
             crate::download_jobs::migrate_download_jobs_schema(conn)?;
+            crate::lyrics_meta::migrate_lyrics_meta_schema(conn)?;
             Ok(())
         })
     }

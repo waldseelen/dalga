@@ -1,4 +1,3 @@
-use std::fs;
 use std::io::Write;
 use std::path::Path;
 
@@ -148,9 +147,8 @@ where
     match cmd {
         Commands::Auth { action } => match action {
             AuthCommands::Import { file } => {
-                let raw = if let Some(path) = file {
-                    fs::read_to_string(path)
-                        .with_context(|| format!("reading auth file {}", path.display()))?
+                let raw = if file.is_some() {
+                    crate::auth_input::read_auth_input(file.as_deref(), &mut std::io::empty())?
                 } else if let Some(inline) = &ctx.raw_auth_input {
                     inline.clone()
                 } else {

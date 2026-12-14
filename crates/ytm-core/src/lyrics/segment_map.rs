@@ -1,0 +1,153 @@
+//! `segmentMap` ATV <-> OMV retiming and instrumental interludes. All functions are pure and
+//! copy-on-shift: the input slice is never mutated, a fresh `Vec` is returned.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::model::{LineKind, RichLine, TimedWord};
+use crate::parser::find_first_by_key;
+
+/// Gaps longer than this get an interlude row (`> 5000 ms`, strictly).
+pub const INTERLUDE_MIN_GAP_MS: u64 = 5_000;
+/// Rough sung duration of a line without word timing: base plus per-character time.
+const SUNG_BASE_MS: u64 = 600;
+const SUNG_PER_CHAR_MS: u64 = 85;
+const SUNG_MAX_MS: u64 = 9_000;
+
+/// One aligned stretch between the playing video (`primary`) and its counterpart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Segment {
+    pub primary_start_ms: u64,
+    pub counterpart_start_ms: u64,
+    pub duration_ms: u64,
+}
+
+/// Timing deltas between the audio-only (ATV) and music-video (OMV) versions of a track.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SegmentMap {
+    pub segments: Vec<Segment>,
+}
+
+fn ms(v: Option<&Value>) -> Option<u64> {
+    let v = v?;
+    v.as_u64().or_else(|| v.as_str()?.trim().parse().ok())
+}
+
+/// Extract `segmentMap.segment[]` from a watch-next (`next`) response, if present.
+#[must_use]
+pub fn parse_segment_map(response: &Value) -> Option<SegmentMap> {
+    let raw = find_first_by_key(response, "segmentMap")?;
+    let segs = raw.get("segment").and_then(Value::as_array)?;
+    let mut segments: Vec<Segment> = segs
+        .iter()
+        .filter_map(|s| {
+            Some(Segment {
+                primary_start_ms: ms(s.get("primaryVideoStartTimeMilliseconds"))?,
+                counterpart_start_ms: ms(s.get("counterpartVideoStartTimeMilliseconds"))?,
+                duration_ms: ms(s.get("durationMilliseconds")).unwrap_or(0),
+            })
+        })
+        .take(256)
+        .collect();
+    segments.sort_by_key(|s| s.counterpart_start_ms);
+    (!segments.is_empty()).then_some(SegmentMap { segments })
+}
+
+impl SegmentMap {
+    /// Map a time on the counterpart (lyrics) timeline onto the primary (playing) timeline.
+    /// Inside a segment the delta is exact; before the first / between segments the nearest
+    /// preceding segment's delta carries over (the first segment's delta for earlier times).
+    #[must_use]
+    pub fn to_primary(&self, counterpart_ms: u64) -> u64 {
+        let seg = self
+            .segments
+            .iter()
+            .rev()
+            .find(|s| s.counterpart_start_ms <= counterpart_ms)
+            .or(self.segments.first());
+        match seg {
+            None => counterpart_ms,
+            Some(s) => {
+                let delta = s.primary_start_ms as i128 - s.counterpart_start_ms as i128;
+                u64::try_from((counterpart_ms as i128 + delta).max(0)).unwrap_or(0)
+            }
+        }
+    }
+}
+
+/// Shift lyrics written for the counterpart version onto the playing version's timeline.
+#[must_use]
+pub fn retime_to_segment_map(lines: &[RichLine], map: &SegmentMap) -> Vec<RichLine> {
+    lines
+        .iter()
+        .map(|l| RichLine {
+            start_ms: map.to_primary(l.start_ms),
+            end_ms: map.to_primary(l.end_ms),
+            text: l.text.clone(),
+            words: l
+                .words
+                .iter()
+                .map(|w| TimedWord {
+                    start_ms: map.to_primary(w.start_ms),
+                    end_ms: map.to_primary(w.end_ms),
+                    text: w.text.clone(),
+                })
+                .collect(),
+            kind: l.kind,
+        })
+        .collect()
+}
+
+/// When the last word of `line` is over: word timing if present, otherwise an estimate from the
+/// text length, never later than the line's own end.
+#[must_use]
+pub fn sung_end(line: &RichLine) -> u64 {
+    if let Some(w) = line.words.last() {
+        return w.end_ms.max(line.start_ms);
+    }
+    let est = (SUNG_BASE_MS + SUNG_PER_CHAR_MS * line.text.chars().count() as u64).min(SUNG_MAX_MS);
+    line.end_ms.min(line.start_ms + est).max(line.start_ms)
+}
+
+/// Insert an `Interlude` row for every silence longer than [`INTERLUDE_MIN_GAP_MS`]: before the
+/// first line (intro), between lines and, when `track_end_ms` is known, after the last. Explicit
+/// empty (interlude) lines already in the input mark where the vocals stopped and are coalesced
+/// into the injected row; short explicit breaks are dropped. Returns a new vector.
+#[must_use]
+pub fn insert_interludes(lines: &[RichLine], track_end_ms: Option<u64>) -> Vec<RichLine> {
+    let mut out: Vec<RichLine> = Vec::with_capacity(lines.len() + 4);
+    // `vocals_end` = where the previous lyric stopped, or the first explicit break after it.
+    let mut vocals_end: u64 = 0;
+    let mut any_lyric = false;
+    let mut explicit_break_at: Option<u64> = None;
+    for line in lines {
+        if line.kind == LineKind::Interlude || line.text.trim().is_empty() {
+            explicit_break_at.get_or_insert(line.start_ms);
+            continue;
+        }
+        let boundary = explicit_break_at
+            .take()
+            .map_or(vocals_end, |b| b.max(vocals_end));
+        push_gap(&mut out, boundary, line.start_ms);
+        out.push(line.clone());
+        vocals_end = sung_end(line);
+        any_lyric = true;
+    }
+    if let (Some(end), true) = (track_end_ms, any_lyric) {
+        let boundary = explicit_break_at.unwrap_or(vocals_end).max(vocals_end);
+        push_gap(&mut out, boundary, end);
+    }
+    out
+}
+
+fn push_gap(out: &mut Vec<RichLine>, from: u64, to: u64) {
+    if to > from && to - from > INTERLUDE_MIN_GAP_MS {
+        out.push(RichLine {
+            start_ms: from,
+            end_ms: to,
+            text: String::new(),
+            words: Vec::new(),
+            kind: LineKind::Interlude,
+        });
+    }
+}

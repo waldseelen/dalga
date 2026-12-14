@@ -4,7 +4,8 @@ use crate::app::YtmGuiApp;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, icon_button, icon_text_button};
 use crate::playback_ops::dispatch_play_actions;
-use crate::views::queue_lyrics::{show_lyrics_section, show_queue_section};
+use crate::views::lyrics_panel::show_lyrics_section;
+use crate::views::queue_lyrics::show_queue_section;
 
 /// Explicit state machine for the persistent right Playback Drawer (`Closed | Queue | Lyrics`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

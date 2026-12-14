@@ -28,6 +28,7 @@ pub mod lastfm;
 pub mod lightbox;
 pub mod local_state;
 // Only the stderr sink uses it (Linux and Windows debug builds); the file sink redacts itself.
+mod browser_import;
 #[cfg(any(test, debug_assertions, not(target_os = "windows")))]
 mod log_redact;
 mod log_ring;
@@ -83,7 +84,6 @@ mod tray_linux;
 mod tray_windows;
 pub mod views;
 pub mod win_clipboard;
-pub mod win_cookie_stage;
 pub mod win_reveal;
 pub mod window_lifecycle;
 pub mod worker;
@@ -94,6 +94,7 @@ mod worker_config;
 pub mod worker_exec;
 pub mod worker_index;
 pub mod worker_local;
+mod worker_lyrics;
 pub mod worker_media;
 pub mod worker_media_dl;
 pub mod worker_msgs;

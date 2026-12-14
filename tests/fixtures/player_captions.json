@@ -1,0 +1,6 @@
+{"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[
+ {"baseUrl":"https://www.youtube.com/api/timedtext?v=d_vid_1&lang=en&kind=asr&fmt=srv3","name":{"simpleText":"English (auto-generated)"},"vssId":"a.en","languageCode":"en","kind":"asr"},
+ {"baseUrl":"https://www.youtube.com/api/timedtext?v=d_vid_1&lang=tr&fmt=srv3","name":{"simpleText":"Turkish"},"vssId":".tr","languageCode":"tr"},
+ {"baseUrl":"https://www.youtube.com/api/timedtext?v=d_vid_1&lang=en","name":{"runs":[{"text":"English"}]},"vssId":".en","languageCode":"en"},
+ {"baseUrl":"https://evil.example.com/api/timedtext?v=x","name":{"simpleText":"Evil"},"vssId":".de","languageCode":"de"}
+]}}}

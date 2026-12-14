@@ -84,7 +84,7 @@
   - `staged_ops(entry_id PRIMARY KEY, sort_order, op_json, selected, updated_at)` (`PersistedStagedOp` preserving queue order and selection across restarts)
   - `playback_session(id PRIMARY KEY, queue_json, current_index, volume, shuffle, repeat_mode, position_sec, updated_at)` (`PersistedPlaybackSession` for `PlayQueue` recovery)
   - `library_cache(id PRIMARY KEY, summaries_json, updated_at)`, `lyrics_cache(video_id PRIMARY KEY, browse_id, payload_json, updated_at)`, and `browse_cache(browse_id PRIMARY KEY, payload_json, updated_at)` (`schema v4` offline-first startup hydration)
-  - `lyrics_meta(video_id PRIMARY KEY, offset_ms, pinned_provider, translation_lang, translated_json, updated_at)` (`schema v5` Phase 6 per-track offset, provider pin, and cached translations; backward-compatible `LyricsPayload::Rich` alongside `Plain`/`Synced`)
+  - `lyrics_meta(video_id PRIMARY KEY, offset_ms, pinned_provider, translation_lang, translated_json, updated_at)` (`schema v8` Phase 6 per-track offset, provider pin, and cached translations; backward-compatible `LyricsPayload::Rich` alongside `Plain`/`Synced`)
 - Pre-mutation invariant: every mutating action must atomically persist a snapshot (JSON + SQLite `snapshots` record) before invoking remote mutations (`browse/edit_playlist`, `playlist/create`, `playlist/delete`); snapshot failure aborts the mutation.
 - Export/import formats: `.json`, `.csv`, `.m3u8`.
 

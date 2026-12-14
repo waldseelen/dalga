@@ -337,13 +337,16 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                     .push_info(false, format!("Browse load more failed: {e}"), now);
             }
         },
-        WorkerEvent::LyricsPayloadLoaded { video_id, result } => {
-            let cur_vid = app.play_queue.current_track().and_then(|t| t.video_id());
-            if cur_vid == Some(video_id.as_str()) {
-                app.lyrics_video_id = Some(video_id);
-                app.lyrics_payload = result.map_or_else(AsyncState::Failed, AsyncState::Ready);
-            }
-        }
+        WorkerEvent::LyricsPayloadLoaded {
+            video_id,
+            provider,
+            result,
+        } => crate::views::lyrics_panel::payload_loaded(app, &video_id, provider, result),
+        WorkerEvent::LyricsMetaLoaded {
+            video_id,
+            offset_ms,
+            pin,
+        } => crate::views::lyrics_panel::meta_loaded(app, &video_id, offset_ms, pin),
         WorkerEvent::PlaybackSessionLoaded(raw_json) => {
             if let Ok(snap) =
                 serde_json::from_str::<crate::play_queue::PlayQueueSnapshot>(&raw_json)

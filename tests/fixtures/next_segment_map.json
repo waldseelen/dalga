@@ -1,0 +1,11 @@
+{"contents":{"singleColumnMusicWatchNextResultsRenderer":{"tabbedRenderer":{"watchNextTabbedResultsRenderer":{"tabs":[
+ {"tabRenderer":{"title":"Up next","content":{"musicQueueRenderer":{"content":{"playlistPanelRenderer":{"contents":[
+   {"playlistPanelVideoWrapperRenderer":{
+     "primaryRenderer":{"playlistPanelVideoRenderer":{"videoId":"omv_vid_1","title":{"runs":[{"text":"Midnight Harbor (Official Video)"}]}}},
+     "counterpart":[{"counterpartRenderer":{"playlistPanelVideoRenderer":{"videoId":"atv_vid_1","title":{"runs":[{"text":"Midnight Harbor"}]}}},
+       "segmentMap":{"segment":[
+         {"primaryVideoStartTimeMilliseconds":"0","counterpartVideoStartTimeMilliseconds":"0","durationMilliseconds":"1000"},
+         {"primaryVideoStartTimeMilliseconds":"13000","counterpartVideoStartTimeMilliseconds":"1000","durationMilliseconds":"200000"}]}}]}}
+ ]}}}}}},
+ {"tabRenderer":{"title":"Lyrics","endpoint":{"browseEndpoint":{"browseId":"MPLYt_sanitized"}}}}
+]}}}}}

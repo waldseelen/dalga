@@ -1,3 +1,5 @@
+pub mod browser_stage;
+pub mod cookie_stage;
 pub mod db;
 pub mod download_jobs;
 pub mod error;
@@ -5,6 +7,7 @@ pub mod export;
 pub mod local_favorites;
 pub mod local_library;
 pub mod local_scanner;
+pub mod lyrics_meta;
 pub mod models;
 pub mod offline_cache;
 pub mod paths;
@@ -29,6 +32,7 @@ pub use local_scanner::{
     expand_drop_paths, export_local_playlist_m3u8, import_local_playlist_m3u8,
     is_supported_audio_path, is_supported_video_path, scan_audio_file,
 };
+pub use lyrics_meta::{LyricsMeta, clamp_offset_ms};
 pub use models::{
     CachedArtistGenre, CachedPlaylistRecord, CachedTrack, CachedTrackEnrichment, ExportFormat,
     PersistedPlaybackSession, PersistedStagedOp, Snapshot, SnapshotMetadata,

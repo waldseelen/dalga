@@ -1,0 +1,4 @@
+{"wireMagic":"pb3","events":[
+ {"tStartMs":10000,"dDurationMs":4000,"segs":[{"utf8":"lights","acAsrConf":0},{"utf8":" drift","tOffsetMs":400,"acAsrConf":210}]},
+ {"tStartMs":14000,"dDurationMs":2000,"segs":[{"utf8":"static","acAsrConf":230}]}
+]}

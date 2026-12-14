@@ -33,6 +33,8 @@ pub enum WorkerCmd {
         video_id: Option<String>,
     },
     ImportClipboardAuth,
+    /// Open the native file picker for a cookies.txt / headers file, then import it.
+    PickAuthFile,
     LoadPlaylist(String),
     SearchTracks(String),
     FetchSearchSuggestions {
@@ -122,6 +124,21 @@ pub enum WorkerCmd {
     LoadLyricsPayload {
         video_id: String,
         browse_id: String,
+    },
+    /// Account-free lookup: user file, cache, then LRCLIB (`force` asks LRCLIB even when synced
+    /// lyrics are cached).
+    LoadLyricsAccountFree {
+        video_id: String,
+        query: ytm_core::lyrics::lrclib::TrackQuery,
+        force: bool,
+    },
+    SetLyricsPin {
+        video_id: String,
+        pin: Option<ytm_core::LyricsProvider>,
+    },
+    SetLyricsOffset {
+        video_id: String,
+        offset_ms: i64,
     },
     SetAudioQuality(AudioQuality),
     RecordPlayHistory {
@@ -289,7 +306,13 @@ pub enum WorkerEvent {
     LyricsLoaded(Result<Option<String>, String>),
     LyricsPayloadLoaded {
         video_id: String,
+        provider: ytm_core::LyricsProvider,
         result: Result<Option<LyricsPayload>, String>,
+    },
+    LyricsMetaLoaded {
+        video_id: String,
+        offset_ms: i64,
+        pin: Option<ytm_core::LyricsProvider>,
     },
     AudioConfigUpdated {
         cookie_jar: Option<PathBuf>,
@@ -329,6 +352,10 @@ pub enum WorkerEvent {
         playlists: Vec<LocalPlaylist>,
     },
     LocalFolderPicked(PathBuf),
+    /// A credentials file was chosen in the native picker; the UI re-issues it as `ImportAuthFile`.
+    AuthFilePicked(PathBuf),
+    /// A credential import failed; carries the full, secret-free reason for the Auth panel.
+    AuthImportFailed(String),
     LocalScanFinished(String),
     LocalFavoritesLoaded(Vec<String>),
     /// Fresh runtime dependency probe result (see `WorkerCmd::DetectDeps`).

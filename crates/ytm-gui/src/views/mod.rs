@@ -1,5 +1,6 @@
 pub mod artist_harvest;
 pub mod auth;
+pub mod auth_import;
 pub mod browse;
 pub mod browse_rows;
 pub mod components;
@@ -26,6 +27,10 @@ pub mod inspect_toolbar;
 pub mod layout_helpers;
 pub mod local_library;
 pub mod local_library_tables;
+mod lyrics_feed;
+pub mod lyrics_panel;
+mod lyrics_panel_model;
+pub(crate) mod lyrics_strip;
 pub mod mini_player_search;
 pub mod mini_player_view;
 pub mod mode_picker;

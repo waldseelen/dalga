@@ -45,6 +45,46 @@ pub(super) const fn lookup(key: Key) -> &'static str {
             "Only magnet: links with a valid info hash and existing .torrent files (full path) are supported."
         }
         Key::DlTorrentBadFolder => "The download folder does not exist. Pick an existing folder.",
+        Key::AuthBrowserTitle => "Import from a browser",
+        Key::AuthBrowserNote => {
+            "Reads the signed-in YouTube cookies of a local profile. Firefox works best; Chrome, Edge and Brave may refuse (app-bound encryption). If it fails, use the manual import below."
+        }
+        Key::AuthManualTitle => "Manual import (works with any browser)",
+        Key::AuthHowStep1 => {
+            "1. Sign in at music.youtube.com, press F12, open the Network tab and press F5."
+        }
+        Key::AuthHowStep2 => {
+            "2. Click a 'youtubei/v1' request, then right-click -> Copy -> Copy as cURL (or Copy request headers)."
+        }
+        Key::AuthHowStep3 => "3. Paste it below (Ctrl+V) and press Verify & Save Credentials.",
+        Key::AuthHowFile => {
+            "Or export cookies.txt with a browser extension while signed in, then press Import from File... and pick it."
+        }
+        Key::AuthPasteHint => {
+            "Paste request headers, a cURL command, a Cookie string, or a file path here"
+        }
+        Key::AuthFileHover => {
+            "Opens a file picker for cookies.txt, headers or browser.json. A file path typed in the box is used directly."
+        }
+        Key::AuthErrorHeading => "Import failed (select the text to copy it):",
+        Key::AuthCopyError => "Copy error",
+        Key::AuthDismissError => "Dismiss",
+        Key::LyricsTitle => "Lyrics",
+        Key::LyricsReload => "Reload",
+        Key::LyricsPlayToFetch => "Play a track to see its lyrics.",
+        Key::LyricsLoading => "Loading lyrics...",
+        Key::LyricsUnavailable => "No lyrics found for this track.",
+        Key::LyricsInstrumental => "Instrumental",
+        Key::LyricsResumeScroll => "Resume auto-scroll",
+        Key::LyricsTiming => "Timing",
+        Key::LyricsTimingReset => "Reset",
+        Key::LyricsTimingHint => "Shift the lyrics earlier (-) or later (+) for this track.",
+        Key::LyricsSeekHint => "Click to jump to this line",
+        Key::LyricsSourceYtm => "YouTube Music",
+        Key::LyricsSourceLrclib => "LRCLIB",
+        Key::LyricsSourceCaptions => "YouTube captions",
+        Key::LyricsSourceLocal => "Local file",
+        Key::LyricsSourceCycleHint => "Switch lyrics source for this track",
         _ => "",
     }
 }

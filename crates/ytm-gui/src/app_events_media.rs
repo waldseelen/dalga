@@ -47,6 +47,13 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
             app.local_lib.playlists = playlists;
             app.local_lib.scanning = false;
         }
+        WorkerEvent::AuthFilePicked(path) => {
+            app.auth_import_error = None;
+            let _ = app.cmd_tx.send(WorkerCmd::ImportAuthFile(
+                path.to_string_lossy().into_owned(),
+            ));
+        }
+        WorkerEvent::AuthImportFailed(message) => app.auth_import_error = Some(message),
         WorkerEvent::LocalFolderPicked(path) => {
             let folder = path.to_string_lossy().into_owned();
             if !folder.is_empty() && !app.gui_config.watched_folders.contains(&folder) {
