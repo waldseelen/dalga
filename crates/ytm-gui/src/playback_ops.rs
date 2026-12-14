@@ -157,6 +157,9 @@ pub fn start_playing_item(item: &PlayableItem, app: &mut YtmGuiApp) {
     app.lyrics_browse_id = None;
     app.lyrics_state = AsyncState::Idle;
     app.lyrics_payload = AsyncState::Idle;
+    // Forget what was asked for the previous play so the panel requests lyrics again; without
+    // this the cleared payload stayed empty whenever the requests had already gone out.
+    app.lyrics_ui = crate::views::lyrics_panel::LyricsUi::default();
     app.lyrics_video_id = item.video_id().map(str::to_string);
     crate::radio_vet::begin_playback(item, app);
     if !matches!(item.source, MediaSource::Radio { .. }) {

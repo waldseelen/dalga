@@ -10,18 +10,23 @@ use crate::sync_queue::StagedOp;
 use crate::views::context_menu::{ContextMenuEnv, ContextTarget, attach_context_menu};
 use crate::views::inspect_helpers::format_duration;
 
+const LYRICS_MIN_WIDTH: f32 = 240.0;
+const QUEUE_MIN_WIDTH: f32 = 320.0;
+
 /// Render live Play Queue management alongside InnerTube Lyrics panel.
 pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<PlayAction> {
     let mut actions = Vec::new();
-    ui.columns(2, |cols| {
-        cols[0].group(|ui| {
-            ui.set_clip_rect(ui.max_rect());
-            actions.extend(show_queue_section(ui, app));
-        });
-        cols[1].group(|ui| {
-            ui.set_clip_rect(ui.max_rect());
+    // Lyrics sit in a side panel so the divider can be dragged; the queue takes the rest.
+    let avail = ui.available_width();
+    egui::SidePanel::right("queue_lyrics_split")
+        .resizable(true)
+        .default_width((avail * 0.45).max(LYRICS_MIN_WIDTH))
+        .width_range(LYRICS_MIN_WIDTH..=(avail - QUEUE_MIN_WIDTH).max(LYRICS_MIN_WIDTH))
+        .show_inside(ui, |ui| {
             crate::views::lyrics_panel::show_lyrics_section(ui, app);
         });
+    egui::CentralPanel::default().show_inside(ui, |ui| {
+        actions.extend(show_queue_section(ui, app));
     });
     actions
 }

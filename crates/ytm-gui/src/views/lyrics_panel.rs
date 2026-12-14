@@ -22,6 +22,10 @@ use crate::views::lyrics_panel_model::{
 use crate::worker_lyrics::provider_of;
 
 const OFFSET_STEPS_MS: [i64; 4] = [-500, -100, 100, 500];
+/// Reading sizes of the timed list: the sung line is larger than its neighbours.
+const LINE_SIZE: f32 = 16.0;
+const ACTIVE_LINE_SIZE: f32 = 21.0;
+const LINE_GAP: f32 = 10.0;
 
 fn offset_toolbar(ui: &mut egui::Ui, app: &mut YtmGuiApp, lang: ResolvedLang) {
     let Some(video_id) = app.lyrics_ui.video_id.clone() else {
@@ -85,8 +89,16 @@ fn timed_list(
         .id_salt("lyrics_timed_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = LINE_GAP;
+            ui.add_space(LINE_GAP);
             for (idx, row) in rows.iter().enumerate() {
                 let is_active = active == Some(idx);
+                // Lines already sung fade back; upcoming lines stay readable.
+                let idle_color = if active.is_some_and(|a| idx < a) {
+                    pal.text_muted.gamma_multiply(0.55)
+                } else {
+                    pal.text_muted
+                };
                 let text = if row.interlude || row.text.trim().is_empty() {
                     "· · ·"
                 } else {
@@ -100,9 +112,14 @@ fn timed_list(
                         .min();
                     egui::Label::new(sweep_job(ui, text, row, pos_ms, pal))
                 } else if is_active {
-                    egui::Label::new(egui::RichText::new(text).strong().color(pal.accent_primary))
+                    egui::Label::new(
+                        egui::RichText::new(text)
+                            .size(ACTIVE_LINE_SIZE)
+                            .strong()
+                            .color(pal.accent_primary),
+                    )
                 } else {
-                    egui::Label::new(egui::RichText::new(text).color(pal.text_muted))
+                    egui::Label::new(egui::RichText::new(text).size(LINE_SIZE).color(idle_color))
                 };
                 let resp = ui
                     .add(label.wrap().sense(egui::Sense::click()))
@@ -115,6 +132,8 @@ fn timed_list(
                     resp.scroll_to_me(Some(egui::Align::Center));
                 }
             }
+            // Room below the last line so it can still scroll to the middle.
+            ui.add_space(ui.clip_rect().height() * 0.4);
         });
     out.user_scrolled =
         ui.rect_contains_pointer(scroll.inner_rect) && ui.input(|i| i.raw_scroll_delta.y != 0.0);
@@ -130,7 +149,10 @@ fn sweep_job(
     pal: &Palette,
 ) -> egui::text::LayoutJob {
     let split = sung_prefix_len(text, row.words, pos_ms);
-    let font = egui::TextStyle::Body.resolve(ui.style());
+    let font = egui::FontId::new(
+        ACTIVE_LINE_SIZE,
+        egui::TextStyle::Body.resolve(ui.style()).family,
+    );
     let mut job = egui::text::LayoutJob::default();
     for (part, color) in [
         (&text[..split], pal.accent_primary),
@@ -231,7 +253,9 @@ pub(crate) fn show_lyrics_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let mut outcome = ListOutcome::default();
     match &app.lyrics_payload {
         AsyncState::Idle => {
-            if !has_track {
+            if has_track {
+                async_banner(ui, Some(tr(lang, Key::LyricsLoading)), None);
+            } else {
                 ui.label(tr(lang, Key::LyricsPlayToFetch));
             }
         }
