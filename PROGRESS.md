@@ -4,6 +4,13 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-16 — Inter SemiBold for Headings and Emphasis (local commit on `master`, unpushed)
+
+- **Added:** `assets/fonts/Inter-SemiBold.ttf` (static, Inter 4.1 from `github.com/rsms/inter` release `Inter-4.1.zip`, SHA-256 `78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3`, verified by the orchestrator; same release as the bundled Regular; OFL 1.1, existing license file covers it). `fonts.rs` adds a `semibold` family and helper; Heading style, card/section headers, now-playing title and the account state label use it.
+- **Size:** `dalga.exe` release 48,114,471 → 48,608,981 bytes (+1.03%), measured by the implementation subagent.
+- **Gates (re-run by the orchestrator):** fmt exit 0, check exit 0, clippy `-D warnings` exit 0, `cargo test --workspace` 527 passed / 0 failed.
+- **Not verified:** no rendered UI; SemiBold is wider, so the top-bar account label and headers at 900×600 are unchecked.
+
 ## 2026-12-16 — Extension Hello, "No Answer" State, Attention on Delivery (local commit on `master`, unpushed)
 
 - **Contract:** `POST /hello/<key>` with `stage: seen` or `stage: waiting`; same Origin, key and size checks; `204`, listener stays open; unknown stage `400`; after 4 accepted hellos `429`, connect continues. Only import or cancel closes the listener.

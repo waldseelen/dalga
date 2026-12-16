@@ -277,7 +277,7 @@ fn render_mini_contents(
         }
         ui.vertical(|ui| {
             if let Some(track) = &current {
-                ui.add(egui::Label::new(egui::RichText::new(&track.title).strong()).truncate());
+                ui.add(egui::Label::new(crate::fonts::semibold(&track.title).strong()).truncate());
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(track.primary_artist_name().unwrap_or("-")).small(),
@@ -285,7 +285,7 @@ fn render_mini_contents(
                     .truncate(),
                 );
             } else {
-                ui.strong(tr(lang, Key::PlayerNotPlaying));
+                ui.label(crate::fonts::semibold(tr(lang, Key::PlayerNotPlaying)).strong());
                 ui.small(tr(lang, Key::PlayerPlayHint));
             }
         });

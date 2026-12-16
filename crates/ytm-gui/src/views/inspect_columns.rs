@@ -217,7 +217,7 @@ pub fn render_column_context_menu(
     prefs: &mut ColumnPreferences,
 ) -> bool {
     let mut changed = false;
-    ui.strong("Columns");
+    ui.label(crate::fonts::semibold("Columns").strong());
     ui.separator();
     for col in TableColumnId::DEFAULT_ORDER {
         if col == TableColumnId::Title {

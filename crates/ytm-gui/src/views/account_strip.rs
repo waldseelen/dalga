@@ -81,7 +81,7 @@ pub(crate) fn top_button(
     }
     let state = egui::Button::image_and_text(
         Icon::User.image(14.0, ui.visuals().text_color()),
-        tr(lang, view.label()),
+        crate::fonts::semibold(tr(lang, view.label())),
     );
     if ui.add(state).on_hover_text(tooltip).clicked() {
         click = Some(AccountClick::OpenAccount);

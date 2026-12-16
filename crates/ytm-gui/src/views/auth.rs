@@ -69,7 +69,7 @@ fn show_inner(
 
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.strong(tr(lang, Key::AuthAudioQuality));
+        ui.label(crate::fonts::semibold(tr(lang, Key::AuthAudioQuality)).strong());
         let prev_quality = *audio.quality;
         egui::ComboBox::from_id_salt("audio_quality_combo")
             .selected_text(audio.quality.label())
@@ -125,7 +125,7 @@ fn account_status(
                 Some(handle) => format!("{}: {name} ({handle})", tr(lang, view.label())),
                 None => format!("{}: {name}", tr(lang, view.label())),
             };
-            ui.colored_label(pal.accent_primary, text);
+            ui.colored_label(pal.accent_primary, crate::fonts::semibold(text));
             connect_button(ui, lang)
         }
         (AccountView::Unknown, _) => connect_button(ui, lang),

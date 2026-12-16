@@ -75,7 +75,7 @@ pub(super) fn render_left_track_info(
 
     let Some(track) = current else {
         ui.vertical(|ui| {
-            ui.strong(tr(lang, Key::PlayerNotPlaying));
+            ui.label(crate::fonts::semibold(tr(lang, Key::PlayerNotPlaying)).strong());
             ui.small(tr(lang, Key::PlayerPlayHint));
         });
         return;
@@ -95,7 +95,7 @@ pub(super) fn render_left_track_info(
             |ui| {
                 ui.set_max_width(info_w);
                 ui.add(
-                    egui::Label::new(egui::RichText::new(&track.title).strong())
+                    egui::Label::new(crate::fonts::semibold(&track.title).strong())
                         .truncate()
                         .sense(egui::Sense::click()),
                 );

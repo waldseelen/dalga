@@ -23,7 +23,7 @@ pub(super) fn show_rail(
         .id_salt("radio_rail_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.strong(tr(lang, Key::RadioCountriesHeader));
+            ui.label(crate::fonts::semibold(tr(lang, Key::RadioCountriesHeader)).strong());
             ui.add_space(4.0);
 
             if let AsyncState::Ready(countries) = &app.radio.countries {
@@ -82,7 +82,7 @@ pub(super) fn show_rail(
             }
 
             ui.add_space(8.0);
-            ui.strong(tr(lang, Key::RadioTagsHeader));
+            ui.label(crate::fonts::semibold(tr(lang, Key::RadioTagsHeader)).strong());
             ui.add_space(2.0);
             if let AsyncState::Ready(tags) = &app.radio.top_tags {
                 ui.horizontal_wrapped(|ui| {

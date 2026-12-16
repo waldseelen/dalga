@@ -359,7 +359,10 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
     );
     style.text_styles.insert(
         egui::TextStyle::Heading,
-        egui::FontId::proportional((18.0 * scale).clamp(13.0, 42.0)),
+        egui::FontId::new(
+            (18.0 * scale).clamp(13.0, 42.0),
+            crate::fonts::semibold_family(),
+        ),
     );
     style.text_styles.insert(
         egui::TextStyle::Monospace,

@@ -150,7 +150,7 @@ pub fn shortcut_rows(lang: ResolvedLang) -> Vec<(&'static str, &'static str, &'s
 
 /// Render the read-only Shortcuts table generated directly from `SHORTCUTS`.
 pub fn show_shortcuts_table(ui: &mut egui::Ui, lang: ResolvedLang) {
-    ui.strong(tr(lang, Key::SettingsShortcutsHeading));
+    ui.label(crate::fonts::semibold(tr(lang, Key::SettingsShortcutsHeading)).strong());
     egui::Grid::new("dalga_shortcuts_registry_grid")
         .striped(true)
         .spacing([14.0, 6.0])

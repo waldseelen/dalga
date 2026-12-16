@@ -46,11 +46,11 @@ pub fn render_changelog_tab(ui: &mut egui::Ui, lang: ResolvedLang) {
                 let trimmed = line.trim_end();
                 if let Some(h) = trimmed.strip_prefix("## ") {
                     ui.add_space(8.0);
-                    ui.label(RichText::new(h).strong().size(15.0));
+                    ui.label(crate::fonts::semibold(h).strong().size(15.0));
                 } else if let Some(h) = trimmed.strip_prefix("### ") {
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new(h)
+                        crate::fonts::semibold(h)
                             .strong()
                             .color(ui.visuals().selection.stroke.color),
                     );
@@ -109,7 +109,7 @@ pub fn render_logs_tab(
 
     ui.add_space(6.0);
     ui.separator();
-    ui.strong(tr(lang, Key::SettingsMaintDirLabel));
+    ui.label(crate::fonts::semibold(tr(lang, Key::SettingsMaintDirLabel)).strong());
     let mut dir_buf = cfg.custom_log_dir.clone().unwrap_or_default();
     ui.horizontal_wrapped(|ui| {
         if ui

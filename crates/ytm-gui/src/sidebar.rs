@@ -65,7 +65,7 @@ pub fn show(
             let _ = cmd_tx.send(WorkerCmd::UpdateGuiConfig(next_cfg));
         }
         if !*nav_collapsed {
-            ui.strong(tr(lang, Key::SidebarLists));
+            ui.label(crate::fonts::semibold(tr(lang, Key::SidebarLists)).strong());
         }
     });
 

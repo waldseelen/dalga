@@ -53,7 +53,7 @@ pub fn section_card<R>(
             ui.set_width(ui.available_width());
             if let Some(heading) = title {
                 ui.label(
-                    egui::RichText::new(heading)
+                    crate::fonts::semibold(heading)
                         .strong()
                         .color(pal.text_primary),
                 );

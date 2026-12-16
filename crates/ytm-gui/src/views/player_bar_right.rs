@@ -259,7 +259,7 @@ fn render_fx_menu(
     current_effects: &mut AudioEffects,
     out: &mut PlayerBarOutcome,
 ) {
-    ui.strong(tr(lang, Key::PlayerEqPreset));
+    ui.label(crate::fonts::semibold(tr(lang, Key::PlayerEqPreset)).strong());
     for preset in crate::audio_fx::EqPreset::ALL {
         let selected = current_effects.eq_preset == preset;
         if ui.selectable_label(selected, preset.label()).clicked() {
@@ -269,7 +269,7 @@ fn render_fx_menu(
         }
     }
     ui.separator();
-    ui.strong(tr(lang, Key::PlayerSpeed));
+    ui.label(crate::fonts::semibold(tr(lang, Key::PlayerSpeed)).strong());
     let mut speed_val = current_effects.speed.0;
     let speed_text = format!("{:.2}x", speed_val as f64 / 100.0);
     if ui
@@ -284,7 +284,7 @@ fn render_fx_menu(
         out.set_speed = Some(current_effects.speed.as_f64());
     }
     ui.separator();
-    ui.strong(tr(lang, Key::PlayerSleepTimer));
+    ui.label(crate::fonts::semibold(tr(lang, Key::PlayerSleepTimer)).strong());
     if current_effects.sleep_timer.is_active() {
         if let Some(remaining) = current_effects.sleep_timer.remaining_str() {
             ui.label(format!("Remaining: {remaining}"));

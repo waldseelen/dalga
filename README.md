@@ -249,4 +249,4 @@ For architectural contracts and domain terms, see [`ARCHITECTURE.md`](ARCHITECTU
 
 Dual-licensed under `MIT OR Apache-2.0`. See [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE).
 
-**Bundled font:** the UI typeface is [Inter](https://github.com/rsms/inter) (Regular), embedded in the binary and licensed under the SIL Open Font License 1.1. The licence text ships next to the font file at [`assets/fonts/Inter-LICENSE.txt`](assets/fonts/Inter-LICENSE.txt).
+**Bundled font:** the UI typeface is [Inter](https://github.com/rsms/inter) (Regular and SemiBold, v4.1), embedded in the binary and licensed under the SIL Open Font License 1.1. The licence text ships next to the font files at [`assets/fonts/Inter-LICENSE.txt`](assets/fonts/Inter-LICENSE.txt).

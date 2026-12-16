@@ -194,7 +194,7 @@ pub fn show(
     ));
 
     if !report.issues.is_empty() {
-        ui.strong("Health Issues");
+        ui.label(crate::fonts::semibold("Health Issues").strong());
         TableBuilder::new(ui)
             .id_salt("health_issues_tbl")
             .striped(true)
@@ -238,7 +238,7 @@ pub fn show(
 
     if !report.upgrade_candidates.is_empty() {
         ui.add_space(6.0);
-        ui.strong("Official ATV Upgrade Candidates");
+        ui.label(crate::fonts::semibold("Official ATV Upgrade Candidates").strong());
         TableBuilder::new(ui)
             .id_salt("health_upgrades_tbl")
             .striped(true)

@@ -19,7 +19,7 @@ pub(crate) fn show_explore_view(
         .id_salt("radio_explore_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.strong("Top Tags");
+            ui.label(crate::fonts::semibold("Top Tags").strong());
             ui.add_space(4.0);
             match &app.radio.top_tags {
                 AsyncState::Ready(tags) => {
@@ -44,7 +44,7 @@ pub(crate) fn show_explore_view(
             }
 
             ui.add_space(12.0);
-            ui.strong("Countries");
+            ui.label(crate::fonts::semibold("Countries").strong());
             ui.add_space(4.0);
             if let AsyncState::Ready(countries) = &app.radio.countries {
                 let countries = countries.clone();
