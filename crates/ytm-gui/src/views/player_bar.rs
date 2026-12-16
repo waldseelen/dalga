@@ -90,7 +90,7 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
         .style()
         .text_styles
         .get(&egui::TextStyle::Body)
-        .map(|f| (f.size / 14.0).clamp(0.8, 2.0))
+        .map(|f| (f.size / crate::tokens::FONT_BODY).clamp(0.8, 2.0))
         .unwrap_or(1.0);
     let layout = crate::bar_layout::PlayerBarLayout::from_width(available, font_scale);
 

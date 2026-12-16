@@ -7,6 +7,10 @@ pub(crate) const SPACE_SM: f32 = 6.0;
 pub(crate) const SPACE_MD: f32 = 8.0;
 pub(crate) const SPACE_LG: f32 = 12.0;
 
+/// Base text sizes (pt, before the accessibility font scale). Button text shares the body size.
+pub(crate) const FONT_BODY: f32 = 14.0;
+pub(crate) const FONT_SMALL: f32 = 12.0;
+
 /// Corner radii: controls (buttons, inputs, rows) and cards/windows.
 pub(crate) const RADIUS_CONTROL: u8 = 6;
 pub(crate) const RADIUS_CARD: u8 = 8;

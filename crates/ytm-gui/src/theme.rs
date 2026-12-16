@@ -338,7 +338,7 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
 
     // Apply Apple/Linear spacing & non-compounding font scaling from clean defaults.
     let mut style = egui::Style {
-        visuals: visuals.clone(),
+        visuals,
         ..Default::default()
     };
     let scale = font_scale.clamp(0.8, 2.0);
@@ -347,15 +347,15 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
     style.spacing.interact_size = egui::vec2(32.0, 24.0);
     style.text_styles.insert(
         egui::TextStyle::Body,
-        egui::FontId::proportional((13.0 * scale).clamp(10.0, 32.0)),
+        egui::FontId::proportional((crate::tokens::FONT_BODY * scale).clamp(10.0, 32.0)),
     );
     style.text_styles.insert(
         egui::TextStyle::Button,
-        egui::FontId::proportional((13.0 * scale).clamp(10.0, 30.0)),
+        egui::FontId::proportional((crate::tokens::FONT_BODY * scale).clamp(10.0, 30.0)),
     );
     style.text_styles.insert(
         egui::TextStyle::Small,
-        egui::FontId::proportional((11.5 * scale).clamp(9.0, 26.0)),
+        egui::FontId::proportional((crate::tokens::FONT_SMALL * scale).clamp(9.0, 26.0)),
     );
     style.text_styles.insert(
         egui::TextStyle::Heading,
@@ -365,13 +365,16 @@ pub fn apply_palette(ctx: &egui::Context, pal: &Palette, high_contrast: bool, fo
         egui::TextStyle::Monospace,
         egui::FontId::monospace((12.5 * scale).clamp(9.0, 28.0)),
     );
-    ctx.set_style(style);
-
     let (pref, target_theme) = if pal.dark_mode {
         (egui::ThemePreference::Dark, egui::Theme::Dark)
     } else {
         (egui::ThemePreference::Light, egui::Theme::Light)
     };
+    // `set_style` would write to whichever theme is active *before* the switch below.
+    ctx.set_style_of(target_theme, style);
     ctx.set_theme(pref);
-    ctx.set_visuals_of(target_theme, visuals);
 }
+
+#[cfg(test)]
+#[path = "theme_tests.rs"]
+mod tests;

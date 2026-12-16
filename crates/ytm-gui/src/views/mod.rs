@@ -3,6 +3,7 @@ pub mod auth;
 pub mod auth_import;
 pub mod browse;
 pub mod browse_rows;
+pub(crate) mod clock_label;
 pub mod components;
 pub mod connect_account;
 pub mod context_menu;

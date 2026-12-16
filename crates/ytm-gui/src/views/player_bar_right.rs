@@ -58,7 +58,7 @@ pub(super) fn render_right_controls(
         volume_width,
     } = ctx;
     ui.spacing_mut().button_padding = egui::vec2(6.0, 3.0);
-    ui.spacing_mut().item_spacing.x = 4.0;
+    ui.spacing_mut().item_spacing.x = crate::tokens::SPACE_SM;
     ui.spacing_mut().interact_size = egui::vec2(26.0, 22.0);
     let mut vol = snap.volume as f32;
     let vol_slider_resp = if volume_width >= 36.0 {

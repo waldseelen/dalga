@@ -41,7 +41,7 @@ fn offset_toolbar(ui: &mut egui::Ui, app: &mut YtmGuiApp, lang: ResolvedLang) {
                 next = ytm_store::clamp_offset_ms(current.saturating_add(step));
             }
         }
-        ui.monospace(format!("{current:+} ms"));
+        ui.label(format!("{current:+} ms"));
         if ui
             .add_enabled(
                 current != 0,

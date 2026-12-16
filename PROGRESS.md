@@ -4,6 +4,14 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-16 — Typography Without Assets, Theme Style Fix (local commit on `master`, unpushed)
+
+- **Changed:** Body / Button 13 → 14 px, Small 11.5 → 12 px (Heading 18, Monospace 12.5 unchanged). Times, durations, counters and words moved from Hack to Inter; ticking clocks use `views/clock_label.rs` (slot sized for the widest digit). Hack stays for logs, raw JSON and install commands. Player bar gaps 8 → 10 (transport, seek row), clusters 4 → 6; bar height ~61 → 66 px; two-row breakpoint ~818 → 880 px; top-nav centring estimate 800 → 860 (keeps one row at 900–910 px).
+- **Fixed (F0):** `apply_palette` used `set_style`, which writes the theme active before the switch; now `set_style_of(target_theme, …)`. Test `apply_palette_styles_the_target_theme_not_the_active_one` failed before the fix (light-theme button padding `[4, 1]` vs `[10, 5]`).
+- **Decision:** `TASKS.md` H-D3 reworded from "elapsed monospace" to fixed-width digits (owner-approved).
+- **Gates (re-run by the orchestrator):** fmt exit 0, check exit 0, clippy `-D warnings` exit 0, `cargo test --workspace` 502 passed / 0 failed. `frame_budget --check` BUDGET OK (700-row list 0.250 ms/frame, run by the implementation subagent).
+- **Not verified:** no visual check of the rendered UI; possible clipping on the right of the player bar at narrow widths; top bar, sub-tabs, mini player and table rows at 14 px unmeasured. Text painted at its own fixed size (inspector sort headers, drop hint, status ribbon, splash title) is unchanged.
+
 ## 2026-12-16 — Click-to-Play, Honest Loading State, Click-to-Audio Log (local commit on `master`, unpushed)
 
 - **Changed:** a single click on a local track or radio station plays it (local replaces the queue); clicking the item already playing does not restart it; a second click on the same spot within the double-click window is ignored.

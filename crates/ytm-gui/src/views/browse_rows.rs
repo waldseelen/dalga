@@ -121,7 +121,6 @@ pub(crate) fn render_track_row(
             ui.label(
                 egui::RichText::new(format_duration(u64::from(dur)))
                     .small()
-                    .monospace()
                     .color(ui.visuals().weak_text_color()),
             );
         }

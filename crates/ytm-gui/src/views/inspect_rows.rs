@@ -298,7 +298,7 @@ pub fn render_inspect_rows(
                 }
                 TableColumnId::Duration => {
                     row.col(|ui| {
-                        ui.monospace(
+                        ui.label(
                             t.duration_sec
                                 .map_or_else(|| "-".to_string(), |d| format_duration(u64::from(d))),
                         );

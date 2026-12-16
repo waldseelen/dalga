@@ -157,7 +157,7 @@ pub fn show_shortcuts_table(ui: &mut egui::Ui, lang: ResolvedLang) {
         .show(ui, |ui| {
             for (category, binding, desc) in shortcut_rows(lang) {
                 ui.weak(category);
-                ui.monospace(binding);
+                ui.label(binding);
                 ui.label(desc);
                 ui.end_row();
             }

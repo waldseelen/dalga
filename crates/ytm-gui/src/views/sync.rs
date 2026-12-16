@@ -146,7 +146,7 @@ fn render_staged_card(
             if ui.checkbox(&mut checked, "").changed() {
                 *toggle_id = Some(entry.id);
             }
-            ui.monospace(format!("#{}", idx + 1));
+            ui.label(format!("#{}", idx + 1));
             paint_icon(ui, icon, 14.0, color);
             ui.colored_label(color, entry.op.kind_label());
             ui.strong(entry.op.target_label());

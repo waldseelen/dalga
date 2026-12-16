@@ -89,7 +89,7 @@ pub fn show_top_workspace_nav(
         .frame(frame)
         .show(ctx, |ui| {
             let avail_w = ui.available_width();
-            let est_w = 800.0_f32;
+            let est_w = 860.0_f32;
             // Below this width the full labels no longer fit on one row (and wrap into a second
             // row that steals vertical space); inactive items shrink to icon-only with a tooltip.
             let compact = avail_w < crate::tokens::NAV_COMPACT_BELOW;
@@ -159,6 +159,39 @@ pub fn show_top_workspace_nav(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The full-label nav must not wrap just above its compact breakpoint.
+    #[test]
+    fn top_nav_stays_on_one_row_in_both_languages() {
+        for lang in [ResolvedLang::En, ResolvedLang::Tr] {
+            for width in [900.0_f32, 910.0] {
+                let ctx = egui::Context::default();
+                crate::fonts::install(&ctx);
+                egui_extras::install_image_loaders(&ctx);
+                crate::theme::apply_theme(&ctx, false, 1.0);
+                let pal = Palette::ultra_dark(crate::contracts::AccentPalette::Emerald);
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 600.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut height = 0.0;
+                for _ in 0..3 {
+                    let _ = ctx.run(input.clone(), |ctx| {
+                        let mut tab = GuiTab::Radio;
+                        show_top_workspace_nav(ctx, &pal, lang, &mut tab, 999);
+                        height = ctx.available_rect().top();
+                    });
+                }
+                assert!(
+                    height < 50.0,
+                    "{lang:?} nav at {width} pt is {height} pt tall"
+                );
+            }
+        }
+    }
 
     #[test]
     fn contextual_sidebar_hidden_on_non_youtube_workspaces() {

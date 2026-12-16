@@ -382,7 +382,7 @@ fn render_track_row(
             .duration_sec
             .map(|d| format!("{}:{:02}", d / 60, d % 60))
             .unwrap_or_else(|| "—".to_string());
-        let dur = RichText::new(dur).small().monospace().color(pal.text_muted);
+        let dur = RichText::new(dur).small().color(pal.text_muted);
         ui.add(egui::Label::new(dur).selectable(false));
     });
 

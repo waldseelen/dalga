@@ -5,8 +5,12 @@ use crate::icons::Icon;
 use crate::play_intent::{StatusLabel, status_label};
 use crate::play_queue::{PlayQueue, RepeatMode};
 use crate::player::{PlayerSnapshot, PlayerState};
+use crate::views::clock_label::{clock_slot, clock_width};
 use crate::views::inspect_helpers::{format_duration, format_elapsed_hms};
 use crate::views::player_bar::PlayerBarOutcome;
+
+/// Horizontal gap between transport buttons, and between the clocks and the seek rail.
+const TRANSPORT_GAP: f32 = 10.0;
 
 /// Center transport buttons + seek/progress row for the persistent player bar.
 pub(super) fn render_center_transport(
@@ -23,18 +27,18 @@ pub(super) fn render_center_transport(
     let muted = ui.visuals().weak_text_color();
 
     ui.vertical_centered(|ui| {
-        // Exact symmetric transport strip: 28 + 30 + 34 + 30 + 28 + 4*8 = 182 px, vertically centered.
+        // Exact symmetric transport strip: 28 + 30 + 34 + 30 + 28 + 4 gaps, vertically centered.
         let avail_w = ui.available_width();
-        let strip_w = 182.0_f32;
+        let strip_w = 150.0 + 4.0 * TRANSPORT_GAP;
         let side_pad = ((avail_w - strip_w) * 0.5).max(0.0);
         ui.allocate_ui_with_layout(
             egui::vec2(avail_w, 34.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = TRANSPORT_GAP;
                 ui.spacing_mut().button_padding = egui::Vec2::ZERO;
                 if side_pad > 0.5 {
-                    ui.add_space(side_pad - 8.0_f32.min(side_pad));
+                    ui.add_space(side_pad - TRANSPORT_GAP.min(side_pad));
                 }
 
                 // 1. Shuffle (28x28)
@@ -170,6 +174,7 @@ pub(super) fn render_center_transport(
 
         ui.add_space(2.0);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = TRANSPORT_GAP;
             // Live radio: no seek slider, no duration — fixed-width elapsed + LIVE badge (H-D3).
             if snap.is_live {
                 render_live_elapsed_badge(ui, lang, &snap.state, snap.position_sec);
@@ -177,17 +182,13 @@ pub(super) fn render_center_transport(
             }
             let pos_str = format_duration(snap.position_sec.max(0.0) as u64);
             let dur_str = format_duration(snap.duration_sec.max(0.0) as u64);
-            ui.monospace(pos_str);
-            let mono_font = egui::TextStyle::Monospace.resolve(ui.style());
-            let dur_w = ui.fonts(|f| {
-                f.layout_no_wrap(dur_str.clone(), mono_font, ui.visuals().text_color())
-                    .size()
-                    .x
-            });
+            // The position slot is shaped like the duration so the rail never shifts.
+            clock_slot(ui, &pos_str, &dur_str, egui::Align::Max);
+            let dur_w = clock_width(ui, &dur_str);
             let bar_w =
                 (ui.available_width() - dur_w - ui.spacing().item_spacing.x - 8.0).max(40.0);
             seek_bar(ui, snap, has_current, bar_w, out);
-            ui.monospace(dur_str);
+            clock_slot(ui, &dur_str, &dur_str, egui::Align::Min);
         });
     });
 }
@@ -213,15 +214,8 @@ pub(crate) fn render_live_elapsed_badge(
     if label != StatusLabel::Live && !matches!(state, PlayerState::Paused { .. }) {
         return;
     }
-    let mono = egui::TextStyle::Monospace.resolve(ui.style());
-    let w = ui.fonts(|f| f.glyph_width(&mono, '0')) * 8.0 + 4.0;
-    ui.allocate_ui_with_layout(
-        egui::vec2(w, ui.spacing().interact_size.y),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.monospace(format_elapsed_hms(position_sec));
-        },
-    );
+    let elapsed = format_elapsed_hms(position_sec);
+    clock_slot(ui, &elapsed, &elapsed, egui::Align::Min);
     ui.label(
         egui::RichText::new("LIVE")
             .small()

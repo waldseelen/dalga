@@ -21,7 +21,7 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 | G1 | **Inherited gates:** `cargo fmt --check`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, no `.rs` file > 400 lines, zero new `#[allow(...)]`, no emoji in UI strings. |
 | H-D1 | **Source isolation:** likes, add-to-playlist, and `SyncQueue` staging exist only for `MediaSource::YouTube`. Radio and Local never touch YT Music state. |
 | H-D2 | **Schema sequence:** radio tables `v5`, `local_favorites` `v6`, `download_jobs` `v7`, Phase 6 Lyrics v2 `v8`. |
-| H-D3 | **Live stream bar:** radio is `is_live`; no seek slider, no duration, fixed-width `LIVE` badge plus elapsed monospace; `seek_absolute` ignores live sources. |
+| H-D3 | **Live stream bar:** radio is `is_live`; no seek slider, no duration, fixed-width `LIVE` badge plus elapsed time in fixed-width digits; `seek_absolute` ignores live sources. |
 | H-D5 | **Flags only:** pinned country selectors show a flag with full name + count in hover tooltip (no country code text). |
 | H-D10 | **Ravn code reuse:** permitted (owner's own project, MIT/Apache-compatible); port to idiomatic Rust, never shell out to Python. |
 

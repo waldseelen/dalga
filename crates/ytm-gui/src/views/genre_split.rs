@@ -267,7 +267,7 @@ fn render_bucket_list(
                 }
                 ui.strong(&bucket.genre);
                 ui.label("->");
-                ui.monospace(&bucket.target_playlist_title);
+                ui.label(&bucket.target_playlist_title);
                 ui.small(format!(
                     "[{action} · +{active_cnt} new · {} existing{}]",
                     bucket.already_present_count,

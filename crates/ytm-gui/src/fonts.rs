@@ -2,7 +2,8 @@
 //!
 //! Inter leads the proportional family; egui's built-in fonts stay behind it as glyph fallbacks
 //! (symbols, emoji, scripts Inter lacks) so multilingual track titles render no worse than before.
-//! Monospace keeps egui's default (Hack), which provides tabular digits for times and counters.
+//! Monospace keeps egui's default (Hack) for logs and diagnostics only; times and counters use
+//! Inter, held still by `views::clock_label` where they tick.
 
 use eframe::egui::{self, FontData, FontDefinitions, FontFamily};
 use std::sync::Arc;
@@ -44,7 +45,7 @@ mod tests {
             !defs.families[&FontFamily::Monospace]
                 .iter()
                 .any(|n| n == INTER_NAME),
-            "monospace (times/counters) must keep its tabular default"
+            "monospace (logs/diagnostics) must keep its fixed-pitch default"
         );
     }
 

@@ -120,7 +120,6 @@ pub fn show_startup_splash(
                 child.label(
                     RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
                         .small()
-                        .monospace()
                         .color(muted),
                 );
 

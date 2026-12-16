@@ -118,7 +118,7 @@ fn show_watched_folders_strip(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut Y
                     .color(pal.text_muted),
             );
             for (idx, folder) in app.gui_config.watched_folders.iter().enumerate() {
-                ui.label(RichText::new(folder).small().monospace());
+                ui.label(RichText::new(folder).small());
                 if ui.small_button("x").clicked() {
                     remove_idx = Some(idx);
                 }

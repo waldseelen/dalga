@@ -39,7 +39,7 @@ pub(super) fn render_left_track_info(
         favorite_ids,
     } = ctx;
     ui.spacing_mut().button_padding = egui::vec2(6.0, 3.0);
-    ui.spacing_mut().item_spacing.x = 4.0;
+    ui.spacing_mut().item_spacing.x = crate::tokens::SPACE_SM;
     ui.spacing_mut().interact_size = egui::vec2(26.0, 22.0);
     let art_size = egui::vec2(42.0, 42.0);
     let art_resp = if let Some(tex) = art_tex {
