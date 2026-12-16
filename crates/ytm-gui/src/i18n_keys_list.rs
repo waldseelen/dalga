@@ -361,5 +361,9 @@ impl Key {
         Self::AccountWaitingBrowser,
         Self::AccountVerifying,
         Self::AccountOtherWays,
+        Self::AccountNoAnswer,
+        Self::AccountNoExtension,
+        Self::AccountConfirmBrowser,
+        Self::AccountSignInBrowser,
     ];
 }

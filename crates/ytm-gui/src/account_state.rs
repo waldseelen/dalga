@@ -79,11 +79,17 @@ impl From<&SessionError> for ConnectFailure {
 }
 
 /// Progress of a connect. The extension flow emits `Listening` → `WaitingForBrowser` →
-/// `Received`; every credential import then emits `Verifying` → `Done` or `Failed`.
+/// (`NoExtensionAnswer`) → (`ExtensionSeen` → `WaitingForSignIn`) → `Received`; every credential import then emits `Verifying` → `Done` or `Failed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectStage {
     Listening,
     WaitingForBrowser,
+    /// Nothing from the extension a few seconds after the browser opened; still listening.
+    NoExtensionAnswer,
+    /// The extension has the connect and is asking for consent.
+    ExtensionSeen,
+    /// Consent given; the user still has to sign in to YouTube Music.
+    WaitingForSignIn,
     Received,
     Verifying,
     Done,

@@ -86,6 +86,9 @@ fn a_running_connect_outranks_the_session_and_only_a_browser_wait_can_be_cancell
     for (stage, cancel) in [
         (ConnectStage::Listening, true),
         (ConnectStage::WaitingForBrowser, true),
+        (ConnectStage::NoExtensionAnswer, true),
+        (ConnectStage::ExtensionSeen, true),
+        (ConnectStage::WaitingForSignIn, true),
         (ConnectStage::Received, false),
         (ConnectStage::Verifying, false),
     ] {
@@ -182,6 +185,17 @@ fn a_connect_error_expires_and_never_outlives_a_success() {
         .expect("send");
     app.drain_events();
     assert!(!has_error(&app));
+}
+
+#[test]
+fn a_browser_report_that_raced_a_cancel_does_not_restart_the_connect() {
+    let (mut app, _cmd_rx, _evt_tx) = app();
+    app.start_connect();
+    app.on_connect_progress(ConnectStage::ExtensionSeen);
+    assert_eq!(app.connect_stage, Some(ConnectStage::ExtensionSeen));
+    app.on_connect_progress(ConnectStage::Cancelled);
+    app.on_connect_progress(ConnectStage::WaitingForSignIn);
+    assert_eq!(app.connect_stage, Some(ConnectStage::Cancelled));
 }
 
 #[test]

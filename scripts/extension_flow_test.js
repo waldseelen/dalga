@@ -1,7 +1,7 @@
 // Runs the real extension/background.js and extension/content.js in vm contexts against mocked
 // browser APIs. Usage: node scripts/extension_flow_test.js
 "use strict";
-const { assert, settle, world, banner, paths, expect, find, PORT, KEY, HASH, IMPORT, CANCEL, SENT, WAITING, FAILED, CANCELLED } = require("./extension_flow_harness.js");
+const { assert, settle, world, banner, paths, expect, find, PORT, KEY, HASH, IMPORT, CANCEL, HELLO, SENT, WAITING, FAILED, CANCELLED } = require("./extension_flow_harness.js");
 
 const cases = {
   async "a: already signed in"() {
@@ -93,6 +93,7 @@ const cases = {
     await w.tick(2_000);
     expect(w, page, 1, [CANCEL], /Press Connect in Dalga again/);
     assert.strictEqual(w.posts[0].body, "reason: timeout");
+    assert.deepStrictEqual(w.traffic.map((p) => p.path), [HELLO, HELLO, CANCEL]);
   },
 
   async "f: worker restart between consent and sign-in"() {
@@ -144,6 +145,31 @@ const cases = {
     await settle();
     assert.match(banner(first), CANCELLED);
     assert.deepStrictEqual(paths(w), [], "the newer connect is untouched");
+  },
+
+  async "l: hello seen, then waiting once, and none after the import"() {
+    const w = world();
+    await w.open(HASH);
+    await w.open(""); // a second wake while waiting must not repeat the hello
+    assert.deepStrictEqual(w.hellos.map((p) => p.body), ["stage: seen", "stage: waiting"]);
+    w.signIn();
+    await settle();
+    await w.open("");
+    await w.tick(200_000);
+    assert.deepStrictEqual(w.traffic.map((p) => p.path), [HELLO, HELLO, IMPORT]);
+    assert.ok(w.traffic.every((p) => p.port === PORT), "POST port");
+  },
+
+  async "l2: signed in or declined sends only seen"() {
+    for (const consent of [true, false]) {
+      const w = world({ consent });
+      w.signInSilently();
+      await w.open(HASH);
+      w.signIn();
+      await settle();
+      assert.deepStrictEqual(w.hellos.map((p) => p.body), ["stage: seen"]);
+      assert.deepStrictEqual(w.traffic.map((p) => p.path), [HELLO, consent ? IMPORT : CANCEL]);
+    }
   },
 
   async "i: unrelated visit"() {

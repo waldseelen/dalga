@@ -47,6 +47,11 @@ async function post(port, path, body) {
   }
 }
 
+// Progress for Dalga's UI only: never awaited, and a failure changes nothing.
+function hello(entry, stage) {
+  post(entry.port, `hello/${entry.key}`, `stage: ${stage}`);
+}
+
 async function cancel(entry, reason) {
   await drop(entry.tabId);
   // Best effort: if Dalga is gone there is nobody left to tell.
@@ -59,7 +64,13 @@ async function advance(entry, now = Date.now()) {
   if (now >= entry.deadline) return cancel(entry, "timeout");
   if (!entry.consented) return "none";
   const cookies = await chrome.cookies.getAll({ url: MUSIC_URL });
-  if (!cookies.some((c) => SESSION_COOKIES.includes(c.name))) return "waiting";
+  if (!cookies.some((c) => SESSION_COOKIES.includes(c.name))) {
+    if (!entry.waiting) {
+      await save({ ...entry, waiting: true });
+      hello(entry, "waiting");
+    }
+    return "waiting";
+  }
   // Forget the connect before sending: the import is never attempted twice.
   await drop(entry.tabId);
   const header = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
@@ -72,7 +83,9 @@ async function offer(tabId, { port, key }, now = Date.now()) {
     return { outcome: "failed" };
   }
   await chrome.storage.session.remove(RESULT + tabId);
-  await save({ port, key, tabId, deadline: now + PENDING_MS, consented: false });
+  const entry = { port, key, tabId, deadline: now + PENDING_MS, consented: false };
+  await save(entry);
+  hello(entry, "seen");
   return { outcome: "ask" };
 }
 

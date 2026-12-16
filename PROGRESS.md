@@ -4,6 +4,15 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-16 — Extension Hello, "No Answer" State, Attention on Delivery (local commit on `master`, unpushed)
+
+- **Contract:** `POST /hello/<key>` with `stage: seen` or `stage: waiting`; same Origin, key and size checks; `204`, listener stays open; unknown stage `400`; after 4 accepted hellos `429`, connect continues. Only import or cancel closes the listener.
+- **Stages:** `Listening → WaitingForBrowser → (NoExtensionAnswer after 8 s silence) → ExtensionSeen → WaitingForSignIn → Received → Verifying → Done | Failed`; a hello after cancel is ignored. The strip and top-bar control show "the extension didn't answer — installed and enabled?" with Cancel.
+- **Attention:** on delivery the taskbar entry flashes; the window is restored only if minimized (or hidden, Windows only), so a visible window never steals focus. Replaces the old unconditional focus.
+- **Extension 0.3.0:** sends `seen` once the connect is stored (before consent and any cookie read), `waiting` once when not signed in; fire-and-forget. Success banner: "Sent. Go back to Dalga to finish." No new permissions; Reload needed (0.2.0 still connects but Dalga shows "didn't answer").
+- **Gates (re-run by the orchestrator):** fmt exit 0, check exit 0, clippy `-D warnings` exit 0, `cargo test --workspace` 524 passed / 0 failed; `node scripts/extension_flow_test.js` 16 passed / 0 failed.
+- **Not verified:** no real browser run; no rendered UI; taskbar flash and restore on Windows 11 and anything on Linux (tray-hidden window not detectable there).
+
 ## 2026-12-16 — One Account Surface, App-Side Cancel, Non-Sticky Connect Errors (local commit on `master`, unpushed)
 
 - **Changed:** sign-in has one entry point: a top-bar account control (state plus Connect / Reconnect / Try again / Cancel) and an account strip on YouTube tabs only when the account is not OK or a connect is running. Connect starts the extension directly and opens the browser chosen in Settings (`preferred_external_browser`, saved value), else the default. Unreachable offers "Try again", never Reconnect. Settings "Auth" is now "Account / Hesap": state plus one button, other methods under a collapsed "Other ways to sign in".

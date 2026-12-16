@@ -80,7 +80,8 @@ ytm-cli (`dalga-cli` + Ratatui TUI)                        ──┼──> ytm-
 - **3-Lane Async Worker (`worker*.rs`):**
   - `worker.rs`: `Interactive` / `BackgroundJob` / `MutationSerial` dispatcher.
   - `worker_msgs.rs`: `WorkerCmd` & `WorkerEvent` contracts.
-  - `ext_bridge.rs`: one-shot `127.0.0.1` listener for the `extension/` browser extension (random port, one-time key in the URL fragment, extension `Origin` only, 64 KiB body cap, 180 s window, one pending connect at a time, app-side cancel, `/import` and `/cancel` routes, no cap on rejected requests); received header text goes through the normal `ImportAuth` path.
+  - `ext_bridge.rs`: one-shot `127.0.0.1` listener for the `extension/` browser extension (random port, one-time key in the URL fragment, extension `Origin` only, 64 KiB body cap, 180 s window, one pending connect at a time, app-side cancel, `/import` and `/cancel` routes, non-terminal `/hello` capped at 4, 8 s no-answer report, no cap on rejected requests); received header text goes through the normal `ImportAuth` path.
+  - `window_attention.rs`: taskbar attention on sign-in delivery; restores only a minimized or hidden window.
   - `account_state.rs`: `SessionError` classification and the `ConnectStage` / `ConnectFailure` progress types.
   - `account_view.rs`: pure account state → label / message / action mapping and the connect actions; `views/account_strip.rs` (strip, top-bar button), `views/connect_account.rs` (first-run card).
   - `worker_auth.rs`: `yt-dlp` `0700` temp-dir browser import (`browser_import.rs`: 90 s bound, process tree killed on timeout or abort) + off-thread Wayland clipboard import (`wl-paste`).

@@ -15,6 +15,7 @@ const KEY = "00112233445566778899aabbccddeeff";
 const HASH = `#dalga-connect=${PORT}.${KEY}`;
 const IMPORT = `/import/${KEY}`;
 const CANCEL = `/cancel/${KEY}`;
+const HELLO = `/hello/${KEY}`;
 
 // Mocked APIs answer on a later turn, as the real ones do, so races can actually happen.
 const later = (value) => new Promise((resolve) => setImmediate(() => resolve(value)));
@@ -59,7 +60,10 @@ function world(options = {}) {
     workerTimers: [],
     jar: [],
     store: new Map(),
+    // `posts` holds import and cancel; hellos are progress only. `traffic` has all, in order.
     posts: [],
+    hellos: [],
+    traffic: [],
     reads: 0,
     confirms: [],
     pages: new Map(),
@@ -125,7 +129,9 @@ function world(options = {}) {
       assert.strictEqual(init.method, "POST");
       assert.strictEqual(init.credentials, "omit");
       assert.strictEqual(init.cache, "no-store");
-      w.posts.push({ port: Number(target.port), path: target.pathname, body: init.body });
+      const post = { port: Number(target.port), path: target.pathname, body: init.body };
+      w.traffic.push(post);
+      (target.pathname === HELLO ? w.hellos : w.posts).push(post);
       if (w.fetchMode === "throw") return later().then(() => Promise.reject(new Error("down")));
       if (w.fetchMode === "hang") return new Promise(() => {});
       return later({ status: w.fetchMode });
@@ -262,10 +268,10 @@ function expect(w, page, reads, posted, outcome) {
   }
 }
 
-const SENT = /sent to Dalga\. Dalga is verifying/;
+const SENT = /Sent\. Go back to Dalga to finish/;
 const WAITING = /waiting for you to sign in/;
 const FAILED = /Could not reach Dalga/;
 const CANCELLED = /connect cancelled/;
 
 
-module.exports = { assert, settle, world, banner, paths, expect, find, PORT, KEY, HASH, IMPORT, CANCEL, SENT, WAITING, FAILED, CANCELLED };
+module.exports = { assert, settle, world, banner, paths, expect, find, PORT, KEY, HASH, IMPORT, CANCEL, HELLO, SENT, WAITING, FAILED, CANCELLED };

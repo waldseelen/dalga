@@ -50,17 +50,25 @@ pub(crate) enum AccountView {
     Connecting(ConnectStage),
 }
 
-/// Whether `stage` is a connect or import that has not ended yet.
-pub(crate) const fn in_progress(stage: Option<ConnectStage>) -> bool {
+/// Whether `stage` still waits on the browser, so the user can cancel it.
+const fn awaits_browser(stage: ConnectStage) -> bool {
     matches!(
         stage,
-        Some(
-            ConnectStage::Listening
-                | ConnectStage::WaitingForBrowser
-                | ConnectStage::Received
-                | ConnectStage::Verifying
-        )
+        ConnectStage::Listening
+            | ConnectStage::WaitingForBrowser
+            | ConnectStage::NoExtensionAnswer
+            | ConnectStage::ExtensionSeen
+            | ConnectStage::WaitingForSignIn
     )
+}
+
+/// Whether `stage` is a connect or import that has not ended yet.
+pub(crate) const fn in_progress(stage: Option<ConnectStage>) -> bool {
+    match stage {
+        Some(ConnectStage::Received | ConnectStage::Verifying) => true,
+        Some(stage) => awaits_browser(stage),
+        None => false,
+    }
 }
 
 pub(crate) fn account_view(
@@ -102,6 +110,7 @@ impl AccountView {
             Self::Expired => Key::AccountExpired,
             Self::Unreachable | Self::Offline => Key::AccountUnreachable,
             Self::CheckFailed => Key::AuthCheckFailed,
+            Self::Connecting(ConnectStage::NoExtensionAnswer) => Key::AccountNoAnswer,
             Self::Connecting(_) => Key::AccountConnecting,
         }
     }
@@ -115,6 +124,9 @@ impl AccountView {
             Self::Offline => Key::OfflineUsingCache,
             Self::Connecting(ConnectStage::Listening) => Key::AccountOpeningBrowser,
             Self::Connecting(ConnectStage::WaitingForBrowser) => Key::AccountWaitingBrowser,
+            Self::Connecting(ConnectStage::NoExtensionAnswer) => Key::AccountNoExtension,
+            Self::Connecting(ConnectStage::ExtensionSeen) => Key::AccountConfirmBrowser,
+            Self::Connecting(ConnectStage::WaitingForSignIn) => Key::AccountSignInBrowser,
             Self::Connecting(_) => Key::AccountVerifying,
             other => other.label(),
         }
@@ -127,9 +139,7 @@ impl AccountView {
             Self::NotConnected => Some(AccountAction::Connect),
             Self::Expired => Some(AccountAction::Reconnect),
             Self::Unreachable | Self::CheckFailed | Self::Offline => Some(AccountAction::TryAgain),
-            Self::Connecting(ConnectStage::Listening | ConnectStage::WaitingForBrowser) => {
-                Some(AccountAction::Cancel)
-            }
+            Self::Connecting(stage) if awaits_browser(stage) => Some(AccountAction::Cancel),
             Self::Unknown | Self::Checking | Self::Connected | Self::Connecting(_) => None,
         }
     }
@@ -177,6 +187,16 @@ impl YtmGuiApp {
 
     /// Keep the latest stage; a new attempt drops the previous attempt's errors.
     pub(crate) fn on_connect_progress(&mut self, stage: ConnectStage) {
+        // A browser report that raced a cancel must not restart the ended connect.
+        let from_browser = matches!(
+            stage,
+            ConnectStage::NoExtensionAnswer
+                | ConnectStage::ExtensionSeen
+                | ConnectStage::WaitingForSignIn
+        );
+        if from_browser && !in_progress(self.connect_stage) {
+            return;
+        }
         if matches!(stage, ConnectStage::Listening | ConnectStage::Verifying) {
             self.status_bus.clear_category(StatusCategory::Auth);
             self.auth_import_error = None;

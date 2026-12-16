@@ -11,7 +11,7 @@
     ? {
         ask: "Dalga, bu tarayıcıdaki YouTube Music oturumunu istiyor.\n\nOturum yalnızca bu bilgisayardaki Dalga uygulamasına gönderilir. Dalga, bu tarayıcıda giriş yapılmış ilk Google hesabını kullanır. Göndereyim mi?",
         waiting: "Dalga: YouTube Music'e giriş yapman bekleniyor.",
-        done: "Oturum Dalga'ya gönderildi. Dalga doğruluyor; bu sekmeyi kapatabilirsin.",
+        done: "Gönderildi. Bitirmek için Dalga'ya dönün.",
         failed: "Dalga'ya ulaşılamadı. Dalga açık mı? Dalga'da yeniden 'Bağlan'a bas.",
         cancelled: "Dalga bağlantısı iptal edildi.",
         timeout: "Giriş beklenirken süre doldu. Dalga'da yeniden 'Bağlan'a bas.",
@@ -21,7 +21,7 @@
     : {
         ask: "Dalga is asking for the YouTube Music session of this browser.\n\nIt is sent only to the Dalga app on this computer. Dalga uses the first Google account signed in to this browser. Send it?",
         waiting: "Dalga is waiting for you to sign in to YouTube Music.",
-        done: "Session sent to Dalga. Dalga is verifying it; you can close this tab.",
+        done: "Sent. Go back to Dalga to finish.",
         failed: "Could not reach Dalga. Is it running? Press Connect in Dalga again.",
         cancelled: "Dalga connect cancelled.",
         timeout: "Timed out waiting for sign-in. Press Connect in Dalga again.",

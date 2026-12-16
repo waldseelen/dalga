@@ -29,6 +29,24 @@ pub fn is_main_window_visible() -> bool {
     true
 }
 
+/// Whether the primary window is known to be hidden or minimized (asked of Win32 directly, so it
+/// holds when no frames are pumped). `false` while the handle is unknown.
+#[cfg(windows)]
+#[must_use]
+pub fn is_main_window_out_of_sight() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+
+    let raw = MAIN_HWND.load(Ordering::SeqCst);
+    let hwnd = raw as windows_sys::Win32::Foundation::HWND;
+    raw != 0 && unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 }
+}
+
+#[cfg(not(windows))]
+#[must_use]
+pub fn is_main_window_out_of_sight() -> bool {
+    false
+}
+
 /// Reliably restore, reveal, and focus the primary Dalga window on Windows 11.
 #[cfg(windows)]
 pub fn force_show_and_focus_main_window(reason: &str) {

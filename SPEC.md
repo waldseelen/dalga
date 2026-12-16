@@ -163,10 +163,13 @@
 | :--- | :--- | :--- |
 | `POST /import/<key>` | three `\n`-terminated lines: `cookie: <name=value; ...>`, `user-agent: <ua>`, `x-goog-authuser: 0` | text goes to `ImportAuth`, which verifies before saving |
 | `POST /cancel/<key>` | exactly `reason: cancelled` or `reason: timeout`, no newline | the connect ends with the matching ribbon message |
+| `POST /hello/<key>` | exactly `stage: seen` or `stage: waiting`, no newline | non-terminal: updates the connect stage shown in the app; the listener keeps waiting |
 
 - **Required headers:** `Origin` starting with `chrome-extension://` (or `moz-extension://`) and `Content-Length` (1 byte to 64 KiB). Request head is capped at 8 KiB.
-- **Status codes:** `204` accepted (delivered, not yet verified); `400` malformed request or unknown cancel reason; `403` wrong key or `Origin`; `404` unknown path; `405` not `POST`; `408` request slower than 5 s; `411` missing length; `413` empty or oversized body; `431` oversized head.
-- **Lifetime:** the first accepted request closes the listener. Rejected requests do not. Dalga waits 180 s; the extension gives up after 170 s and posts `reason: timeout`. The extension sends the import at most once per connect.
+- **Status codes:** `204` accepted (delivered, not yet verified); `400` malformed request, unknown cancel reason or unknown hello stage; `403` wrong key or `Origin`; `404` unknown path; `405` not `POST`; `408` request slower than 5 s; `411` missing length; `413` empty or oversized body; `429` more than 4 accepted hellos in one connect (the connect stays open); `431` oversized head.
+- **Lifetime:** the first accepted import or cancel closes the listener. Hellos and rejected requests do not. Dalga waits 180 s; the extension gives up after 170 s and posts `reason: timeout`. The extension sends the import at most once per connect.
+- **Hello:** the extension sends `seen` once it has stored the connect (before consent and before any cookie read) and `waiting` once when the user still has to sign in. Both are fire-and-forget; none follows an import, cancel or timeout. A hello carries no cookie or account data.
+- **No answer:** if nothing is accepted within 8 s of the browser being opened, the app says the extension did not answer. The connect stays open and a later request moves it on.
 
 ---
 

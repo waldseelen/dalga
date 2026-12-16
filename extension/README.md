@@ -14,7 +14,8 @@ The extension must be loaded in your **default** browser, because Dalga opens Yo
 ## Update
 
 After updating Dalga, press **Reload** on the Dalga Connect card in `chrome://extensions` /
-`edge://extensions`. Version 0.2.0 adds the `storage` permission, which needs that reload.
+`edge://extensions`. Version 0.2.0 added the `storage` permission, which needs that reload. Version 0.3.0
+adds progress hellos: an older copy still connects, but Dalga says it did not answer.
 
 ## Use
 
@@ -22,7 +23,10 @@ After updating Dalga, press **Reload** on the Dalga Connect card in `chrome://ex
 2. Your browser opens YouTube Music and asks whether to send the session to Dalga.
 3. Confirm. If you are not signed in yet, a banner says Dalga is waiting: sign in to YouTube Music
    in the same browser, or press **Cancel** in the banner.
-4. The banner says the session was sent and Dalga is verifying it. Dalga reports the result.
+4. The banner says the session was sent. Go back to Dalga, which verifies it and reports the result.
+
+Dalga shows each step. If it says the extension didn't answer (after 8 seconds), check that the
+extension is installed and enabled in the browser that just opened.
 
 ## What it does and does not do
 
@@ -34,7 +38,9 @@ After updating Dalga, press **Reload** on the Dalga Connect card in `chrome://ex
   waiting.
 - It reads the cookies YouTube Music would receive and posts them once to `http://127.0.0.1:<port>`
   on this computer. The port is open only while Dalga waits (at most three minutes) and closes after
-  the first valid answer.
+  the first valid import or cancel.
+- Before that it posts at most two progress notes to the same port (it has the request; it is
+  waiting for your sign-in). They carry no cookie or account data.
 - While a connect is pending it keeps the port and one-time key in `chrome.storage.session`
   (memory only, never written to disk), so signing in and coming back still works. It gives up after
   170 seconds; press Connect in Dalga again. Cookies are never stored.

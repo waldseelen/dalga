@@ -103,6 +103,14 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         }
         Key::AccountVerifying => "Verifying…",
         Key::AccountOtherWays => "Other ways to sign in",
+        Key::AccountNoAnswer => "No answer from extension",
+        Key::AccountNoExtension => {
+            "The browser extension didn't answer — is it installed and enabled?"
+        }
+        Key::AccountConfirmBrowser => "Continue in your browser: allow Dalga to use your sign-in.",
+        Key::AccountSignInBrowser => {
+            "Sign in to YouTube Music in your browser. Dalga will pick it up."
+        }
         _ => "",
     }
 }

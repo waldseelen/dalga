@@ -360,6 +360,10 @@ pub enum Key {
     AccountWaitingBrowser,
     AccountVerifying,
     AccountOtherWays,
+    AccountNoAnswer,
+    AccountNoExtension,
+    AccountConfirmBrowser,
+    AccountSignInBrowser,
 }
 
 #[path = "i18n_keys_list.rs"]

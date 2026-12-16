@@ -106,6 +106,12 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         }
         Key::AccountVerifying => "Doğrulanıyor…",
         Key::AccountOtherWays => "Diğer giriş yolları",
+        Key::AccountNoAnswer => "Eklenti yanıt vermedi",
+        Key::AccountNoExtension => "Tarayıcı eklentisi yanıt vermedi — kurulu ve etkin mi?",
+        Key::AccountConfirmBrowser => {
+            "Tarayıcında devam et: Dalga'nın oturumunu kullanmasına izin ver."
+        }
+        Key::AccountSignInBrowser => "Tarayıcında YouTube Music'e giriş yap. Dalga kendisi alacak.",
         _ => "",
     }
 }

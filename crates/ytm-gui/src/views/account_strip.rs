@@ -2,6 +2,7 @@
 
 use eframe::egui;
 
+use crate::account_state::ConnectStage;
 use crate::account_view::{AccountAction, AccountView};
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, icon_button, paint_icon};
@@ -37,6 +38,9 @@ pub(crate) fn status_row(
 ) -> Option<AccountAction> {
     ui.horizontal_wrapped(|ui| {
         match view {
+            AccountView::Connecting(ConnectStage::NoExtensionAnswer) => {
+                paint_icon(ui, Icon::Warn, 14.0, palette.status_warn);
+            }
             AccountView::Connecting(_) | AccountView::Checking => {
                 ui.spinner();
             }

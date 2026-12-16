@@ -90,6 +90,7 @@ mod tray_windows;
 pub mod views;
 pub mod win_clipboard;
 pub mod win_reveal;
+mod window_attention;
 pub mod window_lifecycle;
 pub mod worker;
 pub mod worker_auth;

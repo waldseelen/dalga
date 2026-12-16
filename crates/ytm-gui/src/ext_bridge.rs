@@ -3,9 +3,11 @@
 //! "Connect with the extension" binds `127.0.0.1` on a random port, opens YouTube Music with the
 //! port and a one-time key in the URL fragment, and waits for the extension to post the session
 //! cookies back (or a cancel). The listener exists only while a connect is pending: it accepts one
-//! valid request, times out, and never logs or echoes what it receives.
+//! import or cancel (plus a few non-terminal hellos before it), times out, and never logs or echoes
+//! what it receives.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
@@ -23,6 +25,22 @@ const MAX_HEAD_BYTES: usize = 8 * 1024;
 /// How long a connect stays open for the browser to answer.
 const CONNECT_WINDOW: Duration = Duration::from_secs(180);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// Hello requests accepted per connect; further ones are refused without ending it.
+const MAX_HELLOS: u8 = 4;
+
+/// The two clocks of a pending connect.
+#[derive(Debug, Clone, Copy)]
+struct Timing {
+    /// How long the listener stays open.
+    window: Duration,
+    /// Silence after the browser opened that means the extension did not answer.
+    no_answer: Duration,
+}
+
+const TIMING: Timing = Timing {
+    window: CONNECT_WINDOW,
+    no_answer: Duration::from_secs(8),
+};
 /// Pause after a failed `accept`, so a persistent socket error cannot spin the loop.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
@@ -31,6 +49,7 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 pub(crate) enum Route {
     Import,
     Cancel,
+    Hello,
 }
 
 /// The one valid answer a pending connect can receive from the extension.
@@ -42,6 +61,12 @@ pub(crate) enum Received {
     Cancelled,
     /// The extension stopped waiting for a sign-in.
     TimedOut,
+}
+
+/// A valid request: the terminal answer, or a progress hello that leaves the connect pending.
+enum Request {
+    Answer(Received),
+    Hello(ConnectStage),
 }
 
 /// The one connect that may be pending.
@@ -99,9 +124,9 @@ fn same_key(a: &str, b: &str) -> bool {
             == 0
 }
 
-/// Validate a request head. `Ok((route, body_len))` only for `POST /import/<key>` or
-/// `POST /cancel/<key>` sent by a browser extension with a bounded body; otherwise the HTTP status
-/// to answer with.
+/// Validate a request head. `Ok((route, body_len))` only for `POST /import/<key>`,
+/// `POST /cancel/<key>` or `POST /hello/<key>` sent by a browser extension with a bounded body;
+/// otherwise the HTTP status to answer with.
 pub(crate) fn check_head(head: &str, key: &str) -> Result<(Route, usize), u16> {
     let mut lines = head.split("\r\n");
     let mut request = lines.next().unwrap_or_default().split(' ');
@@ -116,6 +141,8 @@ pub(crate) fn check_head(head: &str, key: &str) -> Result<(Route, usize), u16> {
         (Route::Import, rest)
     } else if let Some(rest) = path.strip_prefix("/cancel/") {
         (Route::Cancel, rest)
+    } else if let Some(rest) = path.strip_prefix("/hello/") {
+        (Route::Hello, rest)
     } else {
         return Err(404);
     };
@@ -151,8 +178,8 @@ async fn respond(stream: &mut TcpStream, status: u16) {
     let _ = stream.shutdown().await;
 }
 
-/// Read one request; `Ok` when it is the extension's answer, else the status to answer.
-async fn read_request(stream: &mut TcpStream, key: &str) -> Result<Received, u16> {
+/// Read one request; `Ok` when the extension sent it, else the status to answer.
+async fn read_request(stream: &mut TcpStream, key: &str) -> Result<Request, u16> {
     let mut buf = Vec::with_capacity(4096);
     let head_end = loop {
         if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -179,19 +206,25 @@ async fn read_request(stream: &mut TcpStream, key: &str) -> Result<Received, u16
         }
     }
     let body = String::from_utf8(body).map_err(|_| 400_u16)?;
-    match route {
-        Route::Import => Ok(Received::Import(body)),
-        Route::Cancel => match body.as_str() {
-            "reason: cancelled" => Ok(Received::Cancelled),
-            "reason: timeout" => Ok(Received::TimedOut),
-            _ => Err(400),
-        },
+    match (route, body.as_str()) {
+        (Route::Import, _) => Ok(Request::Answer(Received::Import(body))),
+        (Route::Cancel, "reason: cancelled") => Ok(Request::Answer(Received::Cancelled)),
+        (Route::Cancel, "reason: timeout") => Ok(Request::Answer(Received::TimedOut)),
+        (Route::Hello, "stage: seen") => Ok(Request::Hello(ConnectStage::ExtensionSeen)),
+        (Route::Hello, "stage: waiting") => Ok(Request::Hello(ConnectStage::WaitingForSignIn)),
+        (Route::Cancel | Route::Hello, _) => Err(400),
     }
 }
 
-/// Serve until one valid answer arrives. Wrong requests are answered and ignored; the caller
-/// bounds the wait with `CONNECT_WINDOW`.
-pub(crate) async fn receive(listener: TcpListener, key: String) -> Received {
+/// Serve until one valid answer arrives, handing up to `MAX_HELLOS` hello stages to `on_hello` on
+/// the way. Wrong requests are answered and ignored; the caller bounds the wait with
+/// `CONNECT_WINDOW`.
+pub(crate) async fn receive(
+    listener: TcpListener,
+    key: String,
+    mut on_hello: impl FnMut(ConnectStage),
+) -> Received {
+    let mut hellos = 0_u8;
     loop {
         let Ok((mut stream, peer)) = listener.accept().await else {
             tokio::time::sleep(ACCEPT_RETRY).await;
@@ -202,22 +235,57 @@ pub(crate) async fn receive(listener: TcpListener, key: String) -> Received {
         }
         let request = tokio::time::timeout(REQUEST_TIMEOUT, read_request(&mut stream, &key)).await;
         match request {
-            Ok(Ok(answer)) => {
+            Ok(Ok(Request::Answer(answer))) => {
                 respond(&mut stream, 204).await;
                 return answer;
             }
+            Ok(Ok(Request::Hello(stage))) if hellos < MAX_HELLOS => {
+                hellos += 1;
+                on_hello(stage);
+                respond(&mut stream, 204).await;
+            }
+            Ok(Ok(Request::Hello(_))) => respond(&mut stream, 429).await,
             Ok(Err(status)) => respond(&mut stream, status).await,
             Err(_) => respond(&mut stream, 408).await,
         }
     }
 }
 
+/// `receive`, reporting each hello and, after `no_answer` of silence, that the extension did not
+/// answer. That report is not terminal: the wait goes on.
+async fn await_answer(
+    listener: TcpListener,
+    key: String,
+    no_answer: Duration,
+    tx: &Sender<WorkerEvent>,
+    ctx: &egui::Context,
+) -> Received {
+    let heard = AtomicBool::new(false);
+    let report = |stage| {
+        send_stage(tx, stage);
+        ctx.request_repaint();
+    };
+    let answer = receive(listener, key, |stage| {
+        heard.store(true, Ordering::Relaxed);
+        report(stage);
+    });
+    tokio::pin!(answer);
+    tokio::select! {
+        received = &mut answer => return received,
+        () = tokio::time::sleep(no_answer) => {}
+    }
+    if !heard.load(Ordering::Relaxed) {
+        report(ConnectStage::NoExtensionAnswer);
+    }
+    answer.await
+}
+
 /// One connect on an already bound listener: `open` gets the connect URL, then the extension has
-/// `window` to answer. Reports each stage.
+/// `timing.window` to answer. Reports each stage.
 async fn run_connect(
     listener: TcpListener,
     key: String,
-    window: Duration,
+    timing: Timing,
     open: impl FnOnce(&str) -> bool,
     tx: &Sender<WorkerEvent>,
     ctx: &egui::Context,
@@ -237,9 +305,11 @@ async fn run_connect(
     }
     send_stage(tx, ConnectStage::WaitingForBrowser);
     ctx.request_repaint();
-    match tokio::time::timeout(window, receive(listener, key)).await {
+    let answer = await_answer(listener, key, timing.no_answer, tx, ctx);
+    match tokio::time::timeout(timing.window, answer).await {
         Ok(Received::Import(body)) => {
             send_stage(tx, ConnectStage::Received);
+            crate::window_attention::sign_in_delivered(ctx);
             let _ = tx.send(WorkerEvent::ExtensionAuthReceived(body));
         }
         Ok(Received::Cancelled) => {
@@ -308,7 +378,7 @@ fn start_connect(
             return;
         };
         let open = |url: &str| opener(url, preferred_browser.as_deref());
-        run_connect(listener, new_key(), CONNECT_WINDOW, open, &tx, &ctx).await;
+        run_connect(listener, new_key(), TIMING, open, &tx, &ctx).await;
         ctx.request_repaint();
     })
 }

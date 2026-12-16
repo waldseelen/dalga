@@ -56,8 +56,8 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
         WorkerEvent::ExtensionAuthReceived(raw) => {
             app.auth_import_error = None;
             let _ = app.cmd_tx.send(WorkerCmd::ImportAuth(raw));
-            // Bring Dalga back in front of the browser tab the user was just in.
-            crate::win_reveal::force_show_and_focus_main_window("extension connect");
+            // `window_attention` may have revealed a window hidden to the tray (Windows only).
+            app.main_window_visible |= cfg!(windows) && crate::win_reveal::is_main_window_visible();
         }
         WorkerEvent::ConnectProgress(stage) => app.on_connect_progress(stage),
         WorkerEvent::AuthImportFailed(message) => app.auth_import_error = Some(message),

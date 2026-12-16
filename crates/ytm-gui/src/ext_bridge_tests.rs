@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "ext_bridge_hello_tests.rs"]
+mod hello;
+
 const KEY: &str = "00112233445566778899aabbccddeeff";
 
 fn head(method: &str, path: &str, origin: &str, len: &str) -> String {
@@ -77,7 +80,7 @@ async fn listener_rejects_wrong_requests_then_hands_over_the_first_valid_body() 
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
     let addr = listener.local_addr().expect("addr");
     assert!(addr.ip().is_loopback());
-    let server = tokio::spawn(receive(listener, KEY.to_string()));
+    let server = tokio::spawn(receive(listener, KEY.to_string(), |_| {}));
     let body = "cookie: SAPISID=synthetic; __Secure-3PAPISID=synthetic\nuser-agent: test";
     let post = |path: &str, origin: &str| {
         format!(
@@ -114,7 +117,10 @@ fn request(path: &str, origin: &str, body: &str) -> String {
 async fn serve() -> (u16, JoinHandle<Received>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
     let port = listener.local_addr().expect("addr").port();
-    (port, tokio::spawn(receive(listener, KEY.to_string())))
+    (
+        port,
+        tokio::spawn(receive(listener, KEY.to_string(), |_| {})),
+    )
 }
 
 #[tokio::test]
@@ -164,7 +170,7 @@ async fn connect_events(route: &str, body: &str) -> Vec<WorkerEvent> {
     let server = tokio::spawn(async move {
         let open = |url: &str| opened_tx.send(url.to_string()).is_ok();
         let ctx = egui::Context::default();
-        run_connect(listener, KEY.to_string(), CONNECT_WINDOW, open, &tx, &ctx).await;
+        run_connect(listener, KEY.to_string(), TIMING, open, &tx, &ctx).await;
     });
     assert_eq!(opened_rx.await.expect("opened"), connect_url(port, KEY));
     let path = format!("/{route}/{KEY}");
@@ -227,8 +233,11 @@ async fn an_unanswered_or_unopened_connect_reports_why() {
     ] {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
         let (tx, rx) = std::sync::mpsc::channel();
-        let window = Duration::from_millis(20);
-        run_connect(listener, KEY.to_string(), window, |_| opens, &tx, &ctx).await;
+        let timing = Timing {
+            window: Duration::from_millis(20),
+            ..TIMING
+        };
+        run_connect(listener, KEY.to_string(), timing, |_| opens, &tx, &ctx).await;
         let events: Vec<WorkerEvent> = rx.try_iter().collect();
         assert_eq!(stages(&events).last(), Some(&last));
     }
