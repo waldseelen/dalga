@@ -23,7 +23,7 @@ impl ShortcutCategory {
             (Self::Search, ResolvedLang::En) => "Search",
             (Self::Search, ResolvedLang::Tr) => "Arama",
             (Self::Editing, ResolvedLang::En) => "Editing & Sync",
-            (Self::Editing, ResolvedLang::Tr) => "Duzenleme ve Esitleme",
+            (Self::Editing, ResolvedLang::Tr) => "Düzenleme ve Eşitleme",
             (Self::Window, ResolvedLang::En) => "Window",
             (Self::Window, ResolvedLang::Tr) => "Pencere",
         }

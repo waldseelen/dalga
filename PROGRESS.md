@@ -4,6 +4,12 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-16 — Turkish Diacritics (local commit on `master`, unpushed)
+
+- **Changed:** Turkish UI text restored to proper spelling (ç ğ ı İ ö ş ü): 222 literals in `i18n_tr.rs`, 48 in `i18n_tr_more.rs`, 14 greetings in `greetings.rs`, one shortcut group in `shortcuts.rs`. Meaning unchanged except a typo fix ("Görev çubuğuna küçült") and "Uygulamadan çık" (was ungrammatical).
+- **Gates (re-run by the orchestrator):** fmt exit 0, check exit 0, clippy `-D warnings` exit 0, `cargo test --workspace` 502 passed / 0 failed (`inter_alone_covers_turkish_letters` included).
+- **Open wording:** `NavStudio` stays "Studio" while the sidebar says "Stüdyo Araçları"; about 120 hardcoded strings outside i18n remain (later sweep).
+
 ## 2026-12-16 — Typography Without Assets, Theme Style Fix (local commit on `master`, unpushed)
 
 - **Changed:** Body / Button 13 → 14 px, Small 11.5 → 12 px (Heading 18, Monospace 12.5 unchanged). Times, durations, counters and words moved from Hack to Inter; ticking clocks use `views/clock_label.rs` (slot sized for the widest digit). Hack stays for logs, raw JSON and install commands. Player bar gaps 8 → 10 (transport, seek row), clusters 4 → 6; bar height ~61 → 66 px; two-row breakpoint ~818 → 880 px; top-nav centring estimate 800 → 860 (keeps one row at 900–910 px).

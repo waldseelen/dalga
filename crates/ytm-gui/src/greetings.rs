@@ -49,28 +49,28 @@ const EN_NIGHT: &[&str] = &[
 ];
 
 const TR_MORNING: &[&str] = &[
-    "Gunaydin — ilk parca icin hazir.",
+    "Günaydın — ilk parça için hazır.",
     "Sabah dinleme listesi seni bekliyor.",
-    "Gune temiz bir baslangic yap.",
-    "Sabah oturumu hazir.",
+    "Güne temiz bir başlangıç yap.",
+    "Sabah oturumu hazır.",
 ];
 const TR_AFTERNOON: &[&str] = &[
-    "Iyi gunler — kitaplik hazir.",
-    "Ogle sonrasi odaklanma modu hazir.",
-    "Gun ortasi akisi parmaklarinin ucunda.",
-    "Muzik akmaya devam etsin.",
+    "İyi günler — kitaplık hazır.",
+    "Öğle sonrası odaklanma modu hazır.",
+    "Gün ortası akışı parmaklarının ucunda.",
+    "Müzik akmaya devam etsin.",
 ];
 const TR_EVENING: &[&str] = &[
-    "Iyi aksamlar — Dalga ile gunu yumusat.",
-    "Aksam dinleme oturumu hazir.",
-    "Aksam karisimi icin guzel bir an.",
-    "Gun batiminda Oynat'a bas.",
+    "İyi akşamlar — Dalga ile günü yumuşat.",
+    "Akşam dinleme oturumu hazır.",
+    "Akşam karışımı için güzel bir an.",
+    "Gün batımında Oynat'a bas.",
 ];
 const TR_NIGHT: &[&str] = &[
-    "Gece dinlemesi icin hazir.",
+    "Gece dinlemesi için hazır.",
     "Sessiz saatler, net ses.",
-    "Gece yarisi listesi hazir bekliyor.",
-    "Gece kusu oturumu acik.",
+    "Gece yarısı listesi hazır bekliyor.",
+    "Gece kuşu oturumu açık.",
 ];
 
 /// Inputs evaluated by `GreetingScheduler::maybe_pick`.
