@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use ytm_core::{BrowsePage, SessionStatus, WatchNextResult};
 
+use crate::account_state::SessionError;
 use crate::app::YtmGuiApp;
 use crate::auth_store::AudioQuality;
 use crate::i18n::{Key, tr};
@@ -88,7 +89,7 @@ pub(crate) fn audio_config_updated(
 }
 
 /// Session verified successfully: a later auth import must clear the no-account state.
-pub(crate) fn session_loaded(app: &mut YtmGuiApp, res: Result<SessionStatus, String>) {
+pub(crate) fn session_loaded(app: &mut YtmGuiApp, res: Result<SessionStatus, SessionError>) {
     if res.is_ok() {
         app.offline_mode = false;
         app.no_account = false;
@@ -98,4 +99,22 @@ pub(crate) fn session_loaded(app: &mut YtmGuiApp, res: Result<SessionStatus, Str
             .clear_category(crate::contracts::StatusCategory::Auth);
     }
     app.session = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
+}
+
+/// A worker result or progress message; `category` overrides the text-based guess.
+pub(crate) fn status_message(
+    app: &mut YtmGuiApp,
+    ok: bool,
+    message: String,
+    category: Option<crate::contracts::StatusCategory>,
+) {
+    app.batch_progress = None;
+    if !ok && app.session_refresh.is_busy() {
+        app.session_refresh.finish_err(&message);
+    }
+    let now = app.now_ms();
+    match category {
+        Some(category) => app.status_bus.push_info_in(category, ok, message, now),
+        None => app.status_bus.push_info(ok, message, now),
+    };
 }

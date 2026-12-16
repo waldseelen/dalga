@@ -15,6 +15,7 @@ use tokio::task::JoinHandle;
 use ytm_core::{InnerTubeClient, InnerTubeClientTrait, ReqwestTransport};
 use ytm_store::SqliteStore;
 
+use crate::account_state::{SessionError, classify, signed_out};
 use crate::state::WorkerEvent;
 
 /// Tracks the one in-flight bootstrap task. Starting a new one (fresh credentials imported)
@@ -71,15 +72,15 @@ pub(crate) fn abort_pending() {
 
 /// Outcome of racing the session check against the library fetch.
 enum Raced<L> {
-    Unauthenticated(Result<ytm_core::SessionStatus, String>),
-    Done(Result<ytm_core::SessionStatus, String>, L),
+    Unauthenticated(Result<ytm_core::SessionStatus, SessionError>),
+    Done(Result<ytm_core::SessionStatus, SessionError>, L),
 }
 
 /// Await `session` and `libs` together, but stop (dropping the library request) as soon as the
 /// session turns out to be unauthenticated, so no library response is fetched only to be thrown
 /// away.
 async fn race_session<L>(
-    session: impl Future<Output = Result<ytm_core::SessionStatus, String>>,
+    session: impl Future<Output = Result<ytm_core::SessionStatus, SessionError>>,
     libs: impl Future<Output = L>,
 ) -> Raced<L> {
     let mut session = pin!(session);
@@ -103,7 +104,7 @@ pub(crate) fn spawn_session_and_library(
     let handle = tokio::spawn(async move {
         let started = std::time::Instant::now();
         let raced = race_session(
-            async { client.verify_session().await.map_err(|e| e.to_string()) },
+            async { client.verify_session().await.map_err(|e| classify(&e)) },
             async {
                 client
                     .get_library_playlists()
@@ -124,9 +125,7 @@ pub(crate) fn spawn_session_and_library(
                 let _ = tx.send(WorkerEvent::LibraryLoaded(libs));
             }
             Raced::Done(Ok(_), _) | Raced::Unauthenticated(Ok(_)) => {
-                let _ = tx.send(WorkerEvent::SessionLoaded(Err(
-                    "Saved session is unauthenticated or expired.".to_string(),
-                )));
+                let _ = tx.send(WorkerEvent::SessionLoaded(Err(signed_out())));
             }
             Raced::Done(Err(e), _) | Raced::Unauthenticated(Err(e)) => {
                 let _ = tx.send(WorkerEvent::SessionLoaded(Err(e)));

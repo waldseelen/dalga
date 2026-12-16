@@ -4,6 +4,7 @@ use std::time::Instant;
 use eframe::egui;
 use ytm_core::{SearchFilter, SessionStatus};
 
+use crate::account_state::SessionError;
 use crate::bar_layout::TopBarLayout;
 use crate::contracts::ThemeMode;
 use crate::i18n::{Key, ResolvedLang, tr};
@@ -20,7 +21,7 @@ use crate::theme::Palette;
 pub struct TopBarCtx<'a> {
     pub lang: ResolvedLang,
     pub palette: &'a Palette,
-    pub session: &'a AsyncState<SessionStatus>,
+    pub session: &'a AsyncState<SessionStatus, SessionError>,
     pub auth_browser: BrowserKind,
     pub active_tab: &'a mut GuiTab,
     pub selected_playlist_id: &'a mut Option<String>,
@@ -191,10 +192,11 @@ fn render_right_controls(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &To
                 tr(ctx.lang, Key::SidebarSettings)
             ),
         ),
-        AsyncState::Failed(_) => (
+        AsyncState::Failed(err) if err.is_expired() => (
             Icon::User,
             format!("{} — Auth Settings", tr(ctx.lang, Key::AuthNotSignedIn)),
         ),
+        AsyncState::Failed(err) => (Icon::User, tr(ctx.lang, err.key()).to_string()),
         _ => (
             Icon::Settings,
             tr(ctx.lang, Key::SidebarSettings).to_string(),
@@ -256,7 +258,7 @@ fn render_right_controls(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &To
         *ctx.sync_drawer_open = !*ctx.sync_drawer_open;
     }
 
-    if matches!(ctx.session, AsyncState::Failed(_))
+    if matches!(ctx.session, AsyncState::Failed(err) if err.is_expired())
         && ui
             .small_button("Import Session")
             .on_hover_text("One-click browser cookie import")

@@ -4,11 +4,9 @@ use eframe::egui;
 use crate::app::YtmGuiApp;
 use crate::browser_launch::{build_watch_url, open_url_in_browser};
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, icon_text_button, paint_icon};
 use crate::navigation::apply_global_input;
 use crate::playback_ops::{dispatch_play_actions, toggle_mute_state};
-use crate::state::{AsyncState, WorkerCmd};
-use crate::theme::Palette;
+use crate::state::WorkerCmd;
 
 pub(crate) fn sync_theme_and_input(
     ctx: &egui::Context,
@@ -162,45 +160,6 @@ impl YtmGuiApp {
             self.status_bus
                 .push_info(false, format!("Open browser failed: {err}"), now);
         }
-    }
-}
-
-pub(crate) fn show_session_offline_banner(
-    ctx: &egui::Context,
-    app: &mut YtmGuiApp,
-    palette: &Palette,
-    lang: ResolvedLang,
-) {
-    let session_expired = matches!(app.session, AsyncState::Failed(_));
-    if !session_expired && !app.offline_mode {
-        return;
-    }
-    let mut do_refresh = false;
-    egui::TopBottomPanel::top("session_offline_banner").show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            let banner_col = palette.status_warn;
-            paint_icon(ui, Icon::Warn, 14.0, banner_col);
-            let msg = if session_expired {
-                tr(lang, Key::AuthBannerExpired)
-            } else {
-                tr(lang, Key::OfflineUsingCache)
-            };
-            ui.colored_label(banner_col, msg);
-            if icon_text_button(
-                ui,
-                Icon::Refresh,
-                tr(lang, Key::AuthRefreshSession),
-                13.0,
-                !app.session_refresh.is_busy(),
-            )
-            .clicked()
-            {
-                do_refresh = true;
-            }
-        });
-    });
-    if do_refresh {
-        app.trigger_session_refresh();
     }
 }
 

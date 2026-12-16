@@ -140,7 +140,8 @@
    - Post-mutation read-back `get_playlist_with_manifest` updating `playlist_cache` and emitting `DispatchReport` count verification.
 
 ### Session Governance & Dalga UI Contracts
-- `SessionState` (`Unauthenticated`, `Verifying`, `Authenticated(SessionStatus)`, `Expired { reason, last_known }`) tracks authentication without parallel loading booleans.
+- The account state is `AsyncState<SessionStatus, SessionError>`. `SessionError` is classified before the error becomes text: `Expired` (`AuthExpired`, `MissingCookie`, HTTP/API 401 or 403, or an unauthenticated canary), `Unreachable` (no HTTP answer, 408, 429, 5xx), `Other`. Only `Expired` asks the user to sign in again; `WorkerCmd::RecheckSession` re-verifies the stored session without importing.
+- `WorkerEvent::ConnectProgress(ConnectStage)`: the extension connect reports `Listening`, `WaitingForBrowser`, `Received`, `Cancelled`, `TimedOut`; every credential import reports `Verifying`, then `Done` or `Failed(ConnectFailure)`. Connect and import ribbon messages use `WorkerEvent::AuthNotice` (`StatusCategory::Auth`).
 - `auto_refresh_browser_cookies` defaults to `false`; startup never executes silent `yt-dlp --cookies-from-browser` extraction without explicit opt-in or user action. An extraction that exceeds 90 s fails with `extraction_timed_out` and its process tree is killed.
 - `GuiAppConfig` persists `theme_mode: ThemeMode` (`System | Dark | Light`), `accent_palette: AccentPalette` (`Emerald | Gold | YtmPink`), `dynamic_accent: bool` (default `true`), `ui_lang: UiLang` (`System | En | Tr`), `greetings_enabled: bool` (default `true`), `ticker_speed: f32` (default `48.0`), `reduced_motion: bool`, `preferred_external_browser: Option<String>`, `recent_searches: Vec<String>`, `tray_enabled: bool` (default `true`), `close_to_tray: bool` (default `true`), `mini_player_opacity_on_idle: bool` (default `false`), and `mini_player_layouts: HashMap<String, MiniPlayerGeometry>` with `#[serde(default)]` backward compatibility for `v0.1.x` / `v0.2.x` `config.toml`.
 - `StatusMessage` and `StatusPriority` (`ErrorWarning > ActionResult > ContextualHint > Greeting`) drive the Status Ribbon message bus and 50-entry history ring.
@@ -158,7 +159,7 @@
 | Route | Body (`Content-Type: text/plain`) | Effect |
 | :--- | :--- | :--- |
 | `POST /import/<key>` | three `\n`-terminated lines: `cookie: <name=value; ...>`, `user-agent: <ua>`, `x-goog-authuser: 0` | text goes to `ImportAuth`, which verifies before saving |
-| `POST /cancel/<key>` | exactly `reason: cancelled` or `reason: timeout`, no newline | the connect ends with the matching toast |
+| `POST /cancel/<key>` | exactly `reason: cancelled` or `reason: timeout`, no newline | the connect ends with the matching ribbon message |
 
 - **Required headers:** `Origin` starting with `chrome-extension://` (or `moz-extension://`) and `Content-Length` (1 byte to 64 KiB). Request head is capped at 8 KiB.
 - **Status codes:** `204` accepted (delivered, not yet verified); `400` malformed request or unknown cancel reason; `403` wrong key or `Origin`; `404` unknown path; `405` not `POST`; `408` request slower than 5 s; `411` missing length; `413` empty or oversized body; `431` oversized head.

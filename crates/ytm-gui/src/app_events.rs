@@ -180,12 +180,11 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
             app.snapshot_detail = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
         }
         WorkerEvent::StatusToast { ok, message } => {
-            app.batch_progress = None;
-            if !ok && app.session_refresh.is_busy() {
-                app.session_refresh.finish_err(&message);
-            }
-            let now = app.now_ms();
-            app.status_bus.push_info(ok, message, now);
+            crate::app_events_browse::status_message(app, ok, message, None);
+        }
+        WorkerEvent::AuthNotice { ok, message } => {
+            let category = Some(crate::contracts::StatusCategory::Auth);
+            crate::app_events_browse::status_message(app, ok, message, category);
         }
         WorkerEvent::SyncEntryFinished { entry_id, outcome } => {
             if matches!(outcome, DispatchEntryOutcome::Succeeded { .. }) {

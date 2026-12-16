@@ -162,3 +162,27 @@ fn browser_candidates_include_linux_keyring_and_basictext_fallbacks() {
     assert!(allow_gnome_keyring(Some("GNOME"), None, None));
     assert!(allow_gnome_keyring(Some("Hyprland"), None, Some("1")));
 }
+
+#[tokio::test]
+async fn recheck_without_a_client_reports_auth_missing_and_nothing_else() {
+    let temp = TestDir::new("worker_recheck");
+    let mut state = BackendState {
+        paths: AppPaths::from_root(&temp.0),
+        config: GuiAppConfig::default(),
+        store: Arc::new(SqliteStore::open_in_memory(None).expect("open memory store")),
+        client: None,
+        mutation_lock: Arc::new(tokio::sync::Mutex::new(())),
+        active_jobs: std::collections::HashMap::new(),
+        next_job_id: 0,
+        folder_watcher_stop: None,
+        media_dl: Default::default(),
+    };
+    let (tx, rx) = mpsc::channel();
+    handle_recheck(&mut state, &tx, &eframe::egui::Context::default());
+    drop(tx);
+    let events: Vec<WorkerEvent> = rx.into_iter().collect();
+    assert!(
+        matches!(events.as_slice(), [WorkerEvent::AuthMissing]),
+        "{events:?}"
+    );
+}

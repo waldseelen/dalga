@@ -3,6 +3,7 @@ use std::sync::mpsc::Sender;
 use eframe::egui;
 use ytm_core::SessionStatus;
 
+use crate::account_state::SessionError;
 use crate::auth_store::AudioQuality;
 use crate::browser_launch::SessionRefreshState;
 use crate::i18n::{Key, ResolvedLang, tr};
@@ -24,7 +25,7 @@ pub struct AuthAudioConfig<'a> {
 pub fn show(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
-    session: &AsyncState<SessionStatus>,
+    session: &AsyncState<SessionStatus, SessionError>,
     fields: ImportFields<'_>,
     audio: AuthAudioConfig<'_>,
     cmd_tx: &Sender<WorkerCmd>,
@@ -43,7 +44,7 @@ pub fn show(
 fn show_inner(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
-    session: &AsyncState<SessionStatus>,
+    session: &AsyncState<SessionStatus, SessionError>,
     fields: ImportFields<'_>,
     audio: AuthAudioConfig<'_>,
     cmd_tx: &Sender<WorkerCmd>,
@@ -71,7 +72,10 @@ fn show_inner(
                 ),
             );
         }
-        AsyncState::Failed(err) => async_banner(ui, None, Some(err)),
+        AsyncState::Failed(err) => {
+            let text = format!("{} ({})", tr(lang, err.key()), err.detail());
+            async_banner(ui, None, Some(&text));
+        }
         AsyncState::Loading(msg) => async_banner(ui, Some(msg), None),
         AsyncState::Idle => {}
     }

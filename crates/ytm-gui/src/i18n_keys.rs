@@ -351,6 +351,10 @@ pub enum Key {
     LyricsSourceCycleHint,
     PlayerConnecting,
     PlayerBuffering,
+    AuthUnreachable,
+    AuthCheckFailed,
+    AuthTryAgain,
+    AuthChecking,
 }
 
 #[path = "i18n_keys_list.rs"]

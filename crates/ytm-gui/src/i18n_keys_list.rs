@@ -352,5 +352,9 @@ impl Key {
         Self::LyricsSourceCycleHint,
         Self::PlayerConnecting,
         Self::PlayerBuffering,
+        Self::AuthUnreachable,
+        Self::AuthCheckFailed,
+        Self::AuthTryAgain,
+        Self::AuthChecking,
     ];
 }

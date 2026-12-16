@@ -4,6 +4,15 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-16 — Typed Account State: Expired vs Unreachable, Recheck, Connect Progress (local commit on `master`, unpushed)
+
+- **Changed:** session validation errors are classified before formatting into `SessionError { Expired, Unreachable, Other }` (`account_state.rs`): `AuthExpired`/`MissingCookie`/401/403/"not signed in" → Expired; no response/408/429/`RateLimited`/5xx → Unreachable. Only Expired offers reconnect/import; Unreachable and Other offer "Try again" (`WorkerCmd::RecheckSession`, re-validates the stored session, no import, nothing when YouTube is off).
+- **Added:** `WorkerEvent::ConnectProgress(ConnectStage)` from the bridge (listening → waiting → received / cancelled / timed out) and from every import path (verifying → done / failed); logged only, the UI slice will show it. Connect/import results go to the Status Ribbon as `StatusCategory::Auth` (`AuthNotice`).
+- **Removed:** dead `SessionState` (the typed state is `AsyncState<SessionStatus, SessionError>`) and dead `RefreshSessionGuided`.
+- **Known limit:** HTTP status is read from the `HTTP <code> on` text `ytm-core` writes; an `HttpError` without it counts as Unreachable.
+- **Gates (re-run by the orchestrator):** fmt exit 0, check exit 0, clippy `-D warnings` exit 0, `cargo test --workspace` 512 passed / 0 failed.
+- **Not verified:** no run of the app; classification tested on constructed errors, not a live expired session or a real outage; `Done` after a real import needs the network.
+
 ## 2026-12-16 — Turkish Diacritics (local commit on `master`, unpushed)
 
 - **Changed:** Turkish UI text restored to proper spelling (ç ğ ı İ ö ş ü): 222 literals in `i18n_tr.rs`, 48 in `i18n_tr_more.rs`, 14 greetings in `greetings.rs`, one shortcut group in `shortcuts.rs`. Meaning unchanged except a typo fix ("Görev çubuğuna küçült") and "Uygulamadan çık" (was ungrammatical).

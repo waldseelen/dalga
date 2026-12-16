@@ -57,7 +57,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     browse_target: &mut app.browse_target,
                     browse_state: &app.browse_state,
                     browse_from_cache: app.browse_from_cache,
-                    session_failed: matches!(app.session, AsyncState::Failed(_)),
+                    session_expired: matches!(&app.session, AsyncState::Failed(e) if e.is_expired()),
                     auth_browser: app.auth_browser,
                     open_auth: &mut open_auth,
                     play_queue: &app.play_queue,

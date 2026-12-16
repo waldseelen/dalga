@@ -60,7 +60,7 @@ pub struct YtmGuiApp {
     /// Radio item waiting for the worker's stream host check (token, item).
     pub(crate) pending_radio: Option<(u64, crate::media_source::PlayableItem)>,
     pub(crate) radio_vet_seq: u64,
-    pub(crate) session: AsyncState<SessionStatus>,
+    pub(crate) session: AsyncState<SessionStatus, crate::account_state::SessionError>,
     pub(crate) library: AsyncState<Vec<PlaylistSummary>>,
     pub(crate) playlist_cache: HashMap<String, Playlist>,
     pub(crate) playlist_manifests: HashMap<String, FetchManifest>,
@@ -276,7 +276,7 @@ impl eframe::App for YtmGuiApp {
             &mut self.active_tab,
             self.sync_queue.len(),
         );
-        crate::app_frame::show_session_offline_banner(ctx, self, &palette, lang);
+        crate::session_banner::show_session_offline_banner(ctx, self, &palette, lang);
 
         if self.batch_progress.is_some() {
             egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {

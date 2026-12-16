@@ -90,6 +90,10 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::LyricsSourceCycleHint => "Bu parça için söz kaynağını değiştir",
         Key::PlayerConnecting => "Bağlanıyor…",
         Key::PlayerBuffering => "Arabelleğe alınıyor…",
+        Key::AuthUnreachable => "YouTube'a ulaşılamıyor. Bağlantını kontrol edip yeniden dene.",
+        Key::AuthCheckFailed => "YouTube oturumun denetlenemedi.",
+        Key::AuthTryAgain => "Yeniden dene",
+        Key::AuthChecking => "Oturumun denetleniyor…",
         _ => "",
     }
 }

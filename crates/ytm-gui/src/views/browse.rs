@@ -26,7 +26,7 @@ pub struct BrowseCtx<'a> {
     pub browse_target: &'a mut String,
     pub browse_state: &'a AsyncState<BrowsePage>,
     pub browse_from_cache: bool,
-    pub session_failed: bool,
+    pub session_expired: bool,
     pub auth_browser: BrowserKind,
     pub open_auth: &'a mut bool,
     pub play_queue: &'a PlayQueue,
@@ -45,7 +45,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
         browse_target,
         browse_state,
         browse_from_cache,
-        session_failed,
+        session_expired,
         auth_browser,
         open_auth,
         play_queue,
@@ -68,7 +68,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
     match browse_state {
         AsyncState::Idle => {
             render_continue_card(ui, play_queue, &mut env);
-            if session_failed {
+            if session_expired {
                 render_import_session_prompt(ui, lang, auth_browser, open_auth, cmd_tx);
             } else {
                 page_header(
@@ -100,7 +100,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
         }
         AsyncState::Failed(err) => {
             async_banner(ui, None, Some(err.as_str()));
-            if session_failed {
+            if session_expired {
                 render_import_session_prompt(ui, lang, auth_browser, open_auth, cmd_tx);
             } else if ui.button(tr(lang, Key::BrowseRetry)).clicked()
                 && !browse_target.trim().is_empty()

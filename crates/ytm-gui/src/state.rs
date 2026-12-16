@@ -1,6 +1,6 @@
 use eframe::egui;
 use serde::{Deserialize, Serialize};
-use ytm_core::{SessionStatus, Track};
+use ytm_core::Track;
 
 pub use crate::contracts::{
     AccentPalette, CloseAction, MiniPlayerGeometry, MiniPlayerMode, StatusMessage, StatusPriority,
@@ -19,19 +19,6 @@ pub enum MutationPolicy {
     #[default]
     StrictLock,
     QuickLike,
-}
-
-/// Explicit authentication finite-state machine replacing parallel boolean session flags.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum SessionState {
-    #[default]
-    Unauthenticated,
-    Verifying,
-    Authenticated(SessionStatus),
-    Expired {
-        reason: String,
-        last_known: Option<SessionStatus>,
-    },
 }
 
 /// Monotonic counter incremented on every `SyncQueue` edit to key memoized drafts.
@@ -83,15 +70,15 @@ pub enum DispatchEntryOutcome {
 
 /// Explicit state machine preventing invalid parallel boolean flags.
 #[derive(Debug, Clone, Default)]
-pub enum AsyncState<T> {
+pub enum AsyncState<T, E = String> {
     #[default]
     Idle,
     Loading(String),
     Ready(T),
-    Failed(String),
+    Failed(E),
 }
 
-impl<T> AsyncState<T> {
+impl<T, E> AsyncState<T, E> {
     #[must_use]
     pub fn is_loading(&self) -> bool {
         matches!(self, Self::Loading(_))

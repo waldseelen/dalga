@@ -5,6 +5,9 @@ use std::sync::mpsc::Sender;
 
 use ytm_core::{InnerTubeClient, InnerTubeClientTrait, ReqwestTransport};
 
+use crate::account_state::{
+    ConnectFailure, ConnectStage, classify_import, send_notice, send_stage,
+};
 use crate::state::WorkerEvent;
 use crate::worker::BackendState;
 use crate::worker_exec::sync_library_cache;
@@ -33,10 +36,8 @@ pub(crate) async fn finish_auth_import(
             crate::worker::emit_audio_config(state, tx);
             let signed_in = status.account_name.clone();
             let _ = tx.send(WorkerEvent::SessionLoaded(Ok(status)));
-            let _ = tx.send(WorkerEvent::StatusToast {
-                ok: true,
-                message: signed_in_message(&ok_msg, signed_in.as_deref()),
-            });
+            send_stage(tx, ConnectStage::Done);
+            send_notice(tx, true, signed_in_message(&ok_msg, signed_in.as_deref()));
             let libs = client
                 .get_library_playlists()
                 .await
@@ -52,8 +53,10 @@ pub(crate) async fn finish_auth_import(
                 tracing::warn!(code = b.code.as_str(), "browser import failed");
             }
             let message = ytm_core::redact_secrets(&format!("{err_prefix}: {e}"));
+            let reason = ConnectFailure::from(&classify_import(&e));
+            send_stage(tx, ConnectStage::Failed(reason));
             let _ = tx.send(WorkerEvent::AuthImportFailed(message.clone()));
-            let _ = tx.send(WorkerEvent::StatusToast { ok: false, message });
+            send_notice(tx, false, message);
         }
     }
 }
@@ -88,6 +91,7 @@ pub(crate) async fn import_auth_file_cmd(
     path: String,
     tx: &Sender<WorkerEvent>,
 ) {
+    send_stage(tx, ConnectStage::Verifying);
     let path = path.trim().to_string();
     let raw = match tokio::fs::metadata(&path).await {
         Ok(meta) if meta.len() > MAX_AUTH_FILE_BYTES => {
@@ -144,7 +148,7 @@ mod tests {
         drop(tx);
         rx.into_iter()
             .find_map(|e| match e {
-                WorkerEvent::StatusToast { ok, message } => Some((ok, message)),
+                WorkerEvent::AuthNotice { ok, message } => Some((ok, message)),
                 _ => None,
             })
             .expect("a toast")
@@ -191,7 +195,21 @@ mod tests {
         assert!(
             events
                 .iter()
-                .any(|e| matches!(e, WorkerEvent::StatusToast { ok: false, .. }))
+                .any(|e| matches!(e, WorkerEvent::AuthNotice { ok: false, .. }))
+        );
+        let stages: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                WorkerEvent::ConnectProgress(s) => Some(*s),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            stages,
+            [
+                ConnectStage::Verifying,
+                ConnectStage::Failed(ConnectFailure::Other)
+            ]
         );
         assert!(
             !events

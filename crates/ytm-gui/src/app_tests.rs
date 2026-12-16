@@ -168,7 +168,9 @@ fn offline_cache_hydrates_library_and_survives_network_failure() {
         )))
         .unwrap();
     evt_tx
-        .send(WorkerEvent::SessionLoaded(Err("offline".to_string())))
+        .send(WorkerEvent::SessionLoaded(Err(
+            crate::account_state::SessionError::Unreachable("offline".to_string()),
+        )))
         .unwrap();
     app.drain_events();
 
@@ -343,4 +345,34 @@ fn successful_session_clears_no_account_and_only_youtube_tabs_require_one() {
     assert!(!GuiTab::QueueLyrics.requires_account());
     assert!(!GuiTab::Auth.requires_account());
     assert!(!GuiTab::Settings.requires_account());
+}
+
+#[test]
+fn a_successful_session_clears_an_earlier_connect_error_notice() {
+    let (cmd_tx, _cmd_rx) = mpsc::channel();
+    let (evt_tx, evt_rx) = mpsc::channel();
+    let mut app = YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".to_string(), None);
+    // This text infers `General`, so only the explicit `Auth` category can clear it.
+    evt_tx
+        .send(WorkerEvent::AuthNotice {
+            ok: false,
+            message: "Could not open the browser.".to_string(),
+        })
+        .unwrap();
+    app.drain_events();
+    let now = app.now_ms();
+    assert!(app.status_bus.current(now).is_some_and(|m| m.is_error));
+
+    evt_tx
+        .send(WorkerEvent::SessionLoaded(Ok(SessionStatus {
+            authenticated: true,
+            account_name: None,
+            channel_handle: None,
+            auth_user: "0".to_string(),
+            brand_page_id: None,
+        })))
+        .unwrap();
+    app.drain_events();
+    let now = app.now_ms();
+    assert!(!app.status_bus.current(now).is_some_and(|m| m.is_error));
 }

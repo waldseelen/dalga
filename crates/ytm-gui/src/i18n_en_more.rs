@@ -87,6 +87,10 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::LyricsSourceCycleHint => "Switch lyrics source for this track",
         Key::PlayerConnecting => "Connecting…",
         Key::PlayerBuffering => "Buffering…",
+        Key::AuthUnreachable => "Can't reach YouTube. Check your connection, then try again.",
+        Key::AuthCheckFailed => "Couldn't check your YouTube sign-in.",
+        Key::AuthTryAgain => "Try again",
+        Key::AuthChecking => "Checking your sign-in…",
         _ => "",
     }
 }

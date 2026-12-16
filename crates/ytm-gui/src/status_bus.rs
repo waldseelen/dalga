@@ -73,6 +73,18 @@ impl StatusBus {
     pub fn push_info(&mut self, ok: bool, text: impl Into<String>, now_ms: u64) -> u64 {
         let text = text.into();
         let category = Self::infer_category(&text);
+        self.push_info_in(category, ok, text, now_ms)
+    }
+
+    /// `push_info` for callers that know the category (localized or unguessable text).
+    pub fn push_info_in(
+        &mut self,
+        category: StatusCategory,
+        ok: bool,
+        text: impl Into<String>,
+        now_ms: u64,
+    ) -> u64 {
+        let text = text.into();
         self.next_id = self.next_id.saturating_add(1);
         let id = self.next_id;
         let msg = if ok {
@@ -248,5 +260,18 @@ mod tests {
 
         bus.clear_category(StatusCategory::Auth);
         assert!(bus.current(2000).is_none());
+    }
+
+    #[test]
+    fn a_later_success_clears_an_explicitly_categorized_connect_error() {
+        let mut bus = StatusBus::default();
+        bus.push_info_in(
+            StatusCategory::Auth,
+            false,
+            "Could not open the browser.",
+            1000,
+        );
+        bus.clear_category(StatusCategory::Auth);
+        assert!(bus.current(1001).is_none());
     }
 }

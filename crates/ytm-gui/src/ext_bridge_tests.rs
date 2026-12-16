@@ -154,3 +154,82 @@ async fn many_rejected_requests_do_not_end_the_pending_connect() {
         Received::Import("cookie: a=b".to_string())
     );
 }
+
+/// Run a connect with a fake browser, send `request`, and return the events in order.
+async fn connect_events(route: &str, body: &str) -> Vec<WorkerEvent> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (opened_tx, opened_rx) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let open = |url: &str| opened_tx.send(url.to_string()).is_ok();
+        let ctx = egui::Context::default();
+        run_connect(listener, KEY.to_string(), CONNECT_WINDOW, open, &tx, &ctx).await;
+    });
+    assert_eq!(opened_rx.await.expect("opened"), connect_url(port, KEY));
+    let path = format!("/{route}/{KEY}");
+    let ok = send(port, request(&path, "chrome-extension://x", body)).await;
+    assert!(ok.contains("204"), "{ok}");
+    server.await.expect("join");
+    rx.try_iter().collect()
+}
+
+fn stages(events: &[WorkerEvent]) -> Vec<ConnectStage> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            WorkerEvent::ConnectProgress(stage) => Some(*stage),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_bridge_import_reports_its_stages_in_order() {
+    let events = connect_events("import", "cookie: a=b").await;
+    assert_eq!(
+        stages(&events),
+        [
+            ConnectStage::Listening,
+            ConnectStage::WaitingForBrowser,
+            ConnectStage::Received
+        ]
+    );
+    assert!(matches!(
+        events.last(),
+        Some(WorkerEvent::ExtensionAuthReceived(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_cancelled_connect_ends_in_cancelled() {
+    let events = connect_events("cancel", "reason: cancelled").await;
+    assert_eq!(
+        stages(&events),
+        [
+            ConnectStage::Listening,
+            ConnectStage::WaitingForBrowser,
+            ConnectStage::Cancelled
+        ]
+    );
+    assert!(matches!(
+        events.last(),
+        Some(WorkerEvent::AuthNotice { ok: false, .. })
+    ));
+}
+
+#[tokio::test]
+async fn an_unanswered_or_unopened_connect_reports_why() {
+    let ctx = egui::Context::default();
+    for (opens, last) in [
+        (true, ConnectStage::TimedOut),
+        (false, ConnectStage::Failed(ConnectFailure::Browser)),
+    ] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let window = Duration::from_millis(20);
+        run_connect(listener, KEY.to_string(), window, |_| opens, &tx, &ctx).await;
+        let events: Vec<WorkerEvent> = rx.try_iter().collect();
+        assert_eq!(stages(&events).last(), Some(&last));
+    }
+}

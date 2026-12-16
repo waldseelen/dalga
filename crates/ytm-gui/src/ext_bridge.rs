@@ -14,6 +14,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
+use crate::account_state::{ConnectFailure, ConnectStage, send_notice, send_stage};
 use crate::state::WorkerEvent;
 
 /// Largest request body accepted (a full cookie header is a few KiB).
@@ -180,11 +181,63 @@ pub(crate) async fn receive(listener: TcpListener, key: String) -> Received {
     }
 }
 
-fn toast(tx: &Sender<WorkerEvent>, ok: bool, message: &str) {
-    let _ = tx.send(WorkerEvent::StatusToast {
-        ok,
-        message: message.to_string(),
-    });
+/// One connect on an already bound listener: `open` gets the connect URL, then the extension has
+/// `window` to answer. Reports each stage.
+async fn run_connect(
+    listener: TcpListener,
+    key: String,
+    window: Duration,
+    open: impl FnOnce(&str) -> bool,
+    tx: &Sender<WorkerEvent>,
+    ctx: &egui::Context,
+) {
+    let Ok(port) = listener.local_addr().map(|a| a.port()) else {
+        fail(
+            tx,
+            ConnectFailure::LocalPort,
+            "Could not open the local port for the browser extension.",
+        );
+        return;
+    };
+    send_stage(tx, ConnectStage::Listening);
+    if !open(&connect_url(port, &key)) {
+        fail(tx, ConnectFailure::Browser, "Could not open the browser.");
+        return;
+    }
+    send_stage(tx, ConnectStage::WaitingForBrowser);
+    send_notice(tx, true, "Waiting for the Dalga browser extension...");
+    ctx.request_repaint();
+    match tokio::time::timeout(window, receive(listener, key)).await {
+        Ok(Received::Import(body)) => {
+            send_stage(tx, ConnectStage::Received);
+            let _ = tx.send(WorkerEvent::ExtensionAuthReceived(body));
+        }
+        Ok(Received::Cancelled) => {
+            send_stage(tx, ConnectStage::Cancelled);
+            send_notice(tx, false, "Connect was cancelled in the browser.");
+        }
+        Ok(Received::TimedOut) => {
+            send_stage(tx, ConnectStage::TimedOut);
+            send_notice(
+                tx,
+                false,
+                "The browser extension gave up waiting for sign-in. Press Connect again.",
+            );
+        }
+        Err(_) => {
+            send_stage(tx, ConnectStage::TimedOut);
+            send_notice(
+                tx,
+                false,
+                "No answer from the browser extension. Check that it is loaded, then try again.",
+            );
+        }
+    }
+}
+
+fn fail(tx: &Sender<WorkerEvent>, reason: ConnectFailure, message: &str) {
+    send_stage(tx, ConnectStage::Failed(reason));
+    send_notice(tx, false, message);
 }
 
 /// Start a connect: open the browser and wait for the extension. Replaces a pending connect.
@@ -196,40 +249,18 @@ pub(crate) fn spawn_connect(
     let (tx, ctx) = (tx.clone(), ctx.clone());
     let task = tokio::spawn(async move {
         let Ok(listener) = TcpListener::bind(("127.0.0.1", 0)).await else {
-            toast(
+            fail(
                 &tx,
-                false,
+                ConnectFailure::LocalPort,
                 "Could not open the local port for the browser extension.",
             );
+            ctx.request_repaint();
             return;
         };
-        let Ok(port) = listener.local_addr().map(|a| a.port()) else {
-            return;
+        let open = |url: &str| {
+            crate::browser_launch::open_url_in_browser(url, preferred_browser.as_deref()).is_ok()
         };
-        let key = new_key();
-        let url = connect_url(port, &key);
-        if crate::browser_launch::open_url_in_browser(&url, preferred_browser.as_deref()).is_err() {
-            toast(&tx, false, "Could not open the browser.");
-            return;
-        }
-        toast(&tx, true, "Waiting for the Dalga browser extension...");
-        ctx.request_repaint();
-        match tokio::time::timeout(CONNECT_WINDOW, receive(listener, key)).await {
-            Ok(Received::Import(body)) => {
-                let _ = tx.send(WorkerEvent::ExtensionAuthReceived(body));
-            }
-            Ok(Received::Cancelled) => toast(&tx, false, "Connect was cancelled in the browser."),
-            Ok(Received::TimedOut) => toast(
-                &tx,
-                false,
-                "The browser extension gave up waiting for sign-in. Press Connect again.",
-            ),
-            Err(_) => toast(
-                &tx,
-                false,
-                "No answer from the browser extension. Check that it is loaded, then try again.",
-            ),
-        }
+        run_connect(listener, new_key(), CONNECT_WINDOW, open, &tx, &ctx).await;
         ctx.request_repaint();
     });
     if let Ok(mut pending) = PENDING.lock()

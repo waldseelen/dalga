@@ -12,6 +12,7 @@ use ytm_ops::{
 };
 use ytm_store::{ExportFormat, LocalPlaylist, LocalTrack, Snapshot, SnapshotMetadata};
 
+use crate::account_state::{ConnectStage, SessionError};
 use crate::auth_store::AudioQuality;
 use crate::browser_launch::SessionRefreshState;
 use crate::state::{ConfirmedMutation, DispatchEntryOutcome, GuiAppConfig, JobId, MutationPolicy};
@@ -27,11 +28,8 @@ pub enum WorkerCmd {
     /// Import credentials from a file path; the worker reads it (never the UI thread).
     ImportAuthFile(String),
     ImportBrowserAuth(BrowserKind),
-    RefreshSessionGuided {
-        browser: BrowserKind,
-        external_browser: Option<String>,
-        video_id: Option<String>,
-    },
+    /// Verify the stored session again; imports nothing.
+    RecheckSession,
     ImportClipboardAuth,
     /// Open YouTube Music and wait for the Dalga browser extension to hand over the session.
     ConnectWithExtension,
@@ -227,7 +225,7 @@ pub enum WorkerCmd {
 /// Events emitted from Tokio background worker back to UI thread.
 #[derive(Debug, Clone)]
 pub enum WorkerEvent {
-    SessionLoaded(Result<SessionStatus, String>),
+    SessionLoaded(Result<SessionStatus, SessionError>),
     /// Startup found no saved credentials at all (no `auth.json`): connect-account state,
     /// not an error banner.
     AuthMissing,
@@ -360,6 +358,12 @@ pub enum WorkerEvent {
     ExtensionAuthReceived(String),
     /// A credential import failed; carries the full, secret-free reason for the Auth panel.
     AuthImportFailed(String),
+    ConnectProgress(ConnectStage),
+    /// A connect/import message, shown under `StatusCategory::Auth`.
+    AuthNotice {
+        ok: bool,
+        message: String,
+    },
     LocalScanFinished(String),
     LocalFavoritesLoaded(Vec<String>),
     /// Fresh runtime dependency probe result (see `WorkerCmd::DetectDeps`).

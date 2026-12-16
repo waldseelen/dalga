@@ -81,6 +81,8 @@ ytm-cli (`dalga-cli` + Ratatui TUI)                        ──┼──> ytm-
   - `worker.rs`: `Interactive` / `BackgroundJob` / `MutationSerial` dispatcher.
   - `worker_msgs.rs`: `WorkerCmd` & `WorkerEvent` contracts.
   - `ext_bridge.rs`: one-shot `127.0.0.1` listener for the `extension/` browser extension (random port, one-time key in the URL fragment, extension `Origin` only, 64 KiB body cap, 180 s window, `/import` and `/cancel` routes, no cap on rejected requests); received header text goes through the normal `ImportAuth` path.
+  - `account_state.rs`: `SessionError` classification and the `ConnectStage` / `ConnectFailure` progress types.
+  - `session_banner.rs`: the expired / unreachable / offline banner.
   - `worker_auth.rs`: `yt-dlp` `0700` temp-dir browser import (`browser_import.rs`: 90 s bound, process tree killed on timeout or abort) + off-thread Wayland clipboard import (`wl-paste`).
   - `worker_media.rs`, `worker_jobs.rs`, `worker_plans.rs`, `worker_exec.rs`, `worker_sync.rs`, `worker_sync_ops.rs`.
 - **Views (`views/`):**

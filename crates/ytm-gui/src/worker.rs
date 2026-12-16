@@ -12,6 +12,7 @@ use ytm_store::{AppPaths, EnrichmentCacheStore, SqliteStore};
 #[path = "worker_jobs.rs"]
 mod worker_jobs;
 
+use crate::account_state::{ConnectStage, send_notice, send_stage};
 use crate::auth_store::active_cookie_jar_path;
 use crate::state::{GuiAppConfig, JobId, WorkerCmd, WorkerEvent};
 use crate::worker_auth::{
@@ -203,7 +204,9 @@ async fn handle_cmd(
             };
             let _ = state.store.save_playback_session(&sess);
         }
+        WorkerCmd::RecheckSession => crate::worker_auth::handle_recheck(state, tx, ctx),
         WorkerCmd::ImportAuth(raw) => {
+            send_stage(tx, ConnectStage::Verifying);
             let res = import_auth_inner(&state.paths, &state.config, &raw).await;
             finish_auth_import(
                 state,
@@ -218,10 +221,8 @@ async fn handle_cmd(
         WorkerCmd::ImportAuthFile(path) => import_auth_file_cmd(state, path, tx).await,
         WorkerCmd::PickAuthFile => crate::worker_auth_finish::spawn_auth_file_picker(tx, ctx),
         WorkerCmd::ImportClipboardAuth => {
-            let _ = tx.send(WorkerEvent::StatusToast {
-                ok: true,
-                message: "Reading system clipboard & verifying session...".to_string(),
-            });
+            send_notice(tx, true, "Reading system clipboard & verifying session...");
+            send_stage(tx, ConnectStage::Verifying);
             let res = import_clipboard_auth_inner(&state.paths, &state.config).await;
             finish_auth_import(
                 state,
@@ -234,10 +235,9 @@ async fn handle_cmd(
             .await;
         }
         WorkerCmd::ImportBrowserAuth(browser) => {
-            let _ = tx.send(WorkerEvent::StatusToast {
-                ok: true,
-                message: format!("Importing cookies from {}...", browser.label()),
-            });
+            let importing = format!("Importing cookies from {}...", browser.label());
+            send_notice(tx, true, importing);
+            send_stage(tx, ConnectStage::Verifying);
             let res = import_browser_auth_inner(&state.paths, &state.config, browser).await;
             finish_auth_import(
                 state,

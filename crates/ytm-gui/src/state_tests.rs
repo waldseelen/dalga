@@ -39,12 +39,11 @@ fn v0_1_1_config_toml_fixture_loads_with_dalga_defaults() {
 }
 
 #[test]
-fn draft_revision_bump_and_session_state_default() {
+fn draft_revision_bumps_monotonically() {
     let mut rev = DraftRevision::default();
     assert_eq!(rev, DraftRevision(0));
     assert_eq!(rev.bump(), DraftRevision(1));
     assert_eq!(rev.bump(), DraftRevision(2));
-    assert_eq!(SessionState::default(), SessionState::Unauthenticated);
 }
 
 #[test]

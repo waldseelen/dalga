@@ -5,6 +5,7 @@ use ytm_core::{
 };
 use ytm_store::AppPaths;
 
+use crate::account_state::{SessionError, classify, classify_import, signed_out};
 use crate::auth_store::{
     mpv_cookie_jar_path, remove_mpv_cookie_jar_at, save_credentials_secure,
     sweep_stale_cookie_files, write_mpv_cookie_jar,
@@ -82,7 +83,8 @@ pub async fn import_auth_inner(
     let client = InnerTubeClient::new(transport, creds.clone(), cfg.innertube.clone());
     let status = client.verify_session().await?;
     if !status.authenticated {
-        anyhow::bail!("session canary returned unauthenticated");
+        return Err(anyhow::Error::new(ytm_core::CoreError::AuthExpired)
+            .context("session canary returned unauthenticated"));
     }
     paths.ensure_dirs()?;
     save_credentials_secure(paths, &creds)?;
@@ -154,6 +156,28 @@ async fn read_system_clipboard_async() -> Result<String> {
     )
 }
 
+/// Re-validate the stored session: no cache hydration, no import, no browser.
+pub(crate) fn handle_recheck(
+    state: &mut crate::worker::BackendState,
+    tx: &std::sync::mpsc::Sender<crate::state::WorkerEvent>,
+    ctx: &eframe::egui::Context,
+) {
+    if !crate::worker_exec::youtube_enabled(&state.config) {
+        let _ = tx.send(crate::state::WorkerEvent::YtStartupSkipped);
+        return;
+    }
+    let Some(client) = &state.client else {
+        let _ = tx.send(crate::state::WorkerEvent::AuthMissing);
+        return;
+    };
+    crate::worker_bootstrap::spawn_session_and_library(
+        std::sync::Arc::clone(client),
+        std::sync::Arc::clone(&state.store),
+        tx.clone(),
+        ctx.clone(),
+    );
+}
+
 pub(crate) async fn handle_bootstrap(
     state: &mut crate::worker::BackendState,
     tx: &std::sync::mpsc::Sender<crate::state::WorkerEvent>,
@@ -209,7 +233,7 @@ pub(crate) async fn handle_bootstrap(
         return;
     }
 
-    let mut verify_err: Option<String> = None;
+    let mut verify_err: Option<SessionError> = None;
     if let Some(client) = &state.client {
         match client.verify_session().await {
             Ok(status) if status.authenticated => {
@@ -225,10 +249,10 @@ pub(crate) async fn handle_bootstrap(
                 return;
             }
             Ok(_) => {
-                verify_err = Some("Saved session is unauthenticated or expired.".to_string());
+                verify_err = Some(signed_out());
             }
             Err(err) => {
-                verify_err = Some(err.to_string());
+                verify_err = Some(classify(&err));
             }
         }
     }
@@ -256,18 +280,19 @@ pub(crate) async fn handle_bootstrap(
                 return;
             }
             Err(err) => {
-                let msg = verify_err.map_or_else(
-                    || err.to_string(),
-                    |prev| format!("{prev}; browser refresh failed: {err}"),
-                );
-                let _ = tx.send(crate::state::WorkerEvent::SessionLoaded(Err(msg)));
+                // The saved session's verdict wins; the refresh error is only detail.
+                let failure = match verify_err {
+                    Some(prev) => prev.with_detail(&format!("browser refresh failed: {err}")),
+                    None => classify_import(&err),
+                };
+                let _ = tx.send(crate::state::WorkerEvent::SessionLoaded(Err(failure)));
                 return;
             }
         }
     }
 
-    if let Some(msg) = verify_err {
-        let _ = tx.send(crate::state::WorkerEvent::SessionLoaded(Err(msg)));
+    if let Some(failure) = verify_err {
+        let _ = tx.send(crate::state::WorkerEvent::SessionLoaded(Err(failure)));
     } else {
         // No client was ever built and auto-refresh was not requested: nothing to verify.
         let _ = tx.send(crate::state::WorkerEvent::AuthMissing);
