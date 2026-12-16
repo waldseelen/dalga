@@ -11,20 +11,34 @@ have to copy request headers by hand.
 
 The extension must be loaded in your **default** browser, because Dalga opens YouTube Music there.
 
+## Update
+
+After updating Dalga, press **Reload** on the Dalga Connect card in `chrome://extensions` /
+`edge://extensions`. Version 0.2.0 adds the `storage` permission, which needs that reload.
+
 ## Use
 
 1. In Dalga open **Auth** and press **Connect with Browser Extension**.
 2. Your browser opens YouTube Music and asks whether to send the session to Dalga.
-3. Confirm. Dalga verifies the session, saves it, and comes back to the front.
+3. Confirm. If you are not signed in yet, a banner says Dalga is waiting: sign in to YouTube Music
+   in the same browser, or press **Cancel** in the banner.
+4. The banner says the session was sent and Dalga is verifying it. Dalga reports the result.
 
 ## What it does and does not do
 
-- It acts only on a tab Dalga opened with a one-time key in the URL fragment. On every other visit
-  to YouTube Music it does nothing.
-- It reads the cookies YouTube Music would receive and posts them to `http://127.0.0.1:<port>` on
-  this computer. The port is open only while Dalga waits (at most three minutes) and closes after
+- A connect starts only on a tab Dalga opened with a one-time key in the URL fragment. On other
+  visits to YouTube Music it only asks its own background whether that tab has a connect you already
+  agreed to. The background also wakes on YouTube sign-in cookie changes and does nothing without
+  such a connect.
+- It asks for consent before it reads any cookie. Declining or cancelling tells Dalga to stop
+  waiting.
+- It reads the cookies YouTube Music would receive and posts them once to `http://127.0.0.1:<port>`
+  on this computer. The port is open only while Dalga waits (at most three minutes) and closes after
   the first valid answer.
-- It stores nothing and contacts no other host.
-- It always uses the first Google account of the browser (`x-goog-authuser: 0`).
+- While a connect is pending it keeps the port and one-time key in `chrome.storage.session`
+  (memory only, never written to disk), so signing in and coming back still works. It gives up after
+  170 seconds; press Connect in Dalga again. Cookies are never stored.
+- It contacts no host other than this computer.
+- It always uses the first Google account signed in to the browser (`x-goog-authuser: 0`).
 
 Firefox is not supported (it does not load this manifest as is).

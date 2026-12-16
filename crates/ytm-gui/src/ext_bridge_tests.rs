@@ -12,10 +12,13 @@ fn head(method: &str, path: &str, origin: &str, len: &str) -> String {
 fn only_a_keyed_extension_post_with_a_bounded_body_is_accepted() {
     let ext = "chrome-extension://abcdefghijklmnop";
     let good = format!("/import/{KEY}");
-    assert_eq!(check_head(&head("POST", &good, ext, "120"), KEY), Ok(120));
+    assert_eq!(
+        check_head(&head("POST", &good, ext, "120"), KEY),
+        Ok((Route::Import, 120))
+    );
     assert_eq!(
         check_head(&head("POST", &good, "moz-extension://x", "1"), KEY),
-        Ok(1)
+        Ok((Route::Import, 1))
     );
     assert_eq!(check_head(&head("GET", &good, ext, "120"), KEY), Err(405));
     assert_eq!(check_head(&head("OPTIONS", &good, ext, "0"), KEY), Err(405));
@@ -30,8 +33,15 @@ fn only_a_keyed_extension_post_with_a_bounded_body_is_accepted() {
     for origin in ["https://music.youtube.com", "https://evil.example", "null"] {
         assert_eq!(check_head(&head("POST", &good, origin, "1"), KEY), Err(403));
     }
-    let no_origin = format!("POST {good} HTTP/1.1\r\nContent-Length: 5");
-    assert_eq!(check_head(&no_origin, KEY), Err(403));
+    let cancel = format!("/cancel/{KEY}");
+    assert_eq!(
+        check_head(&head("POST", &cancel, ext, "17"), KEY),
+        Ok((Route::Cancel, 17))
+    );
+    for path in [&good, &cancel] {
+        let no_origin = format!("POST {path} HTTP/1.1\r\nContent-Length: 5");
+        assert_eq!(check_head(&no_origin, KEY), Err(403));
+    }
     let too_big = (MAX_BODY_BYTES + 1).to_string();
     assert_eq!(
         check_head(&head("POST", &good, ext, &too_big), KEY),
@@ -86,7 +96,61 @@ async fn listener_rejects_wrong_requests_then_hands_over_the_first_valid_body() 
     assert!(bad_key.contains("403"), "{bad_key}");
     let ok = send(addr.port(), post(&good_path, "chrome-extension://x")).await;
     assert!(ok.contains("204"), "{ok}");
-    assert_eq!(server.await.expect("join").as_deref(), Some(body));
+    assert_eq!(
+        server.await.expect("join"),
+        Received::Import(body.to_string())
+    );
     // One shot: the listener is gone after the first valid import.
     assert!(TcpStream::connect(addr).await.is_err());
+}
+
+fn request(path: &str, origin: &str, body: &str) -> String {
+    format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {origin}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+async fn serve() -> (u16, JoinHandle<Received>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    (port, tokio::spawn(receive(listener, KEY.to_string())))
+}
+
+#[tokio::test]
+async fn cancel_needs_the_key_the_extension_origin_and_a_known_reason() {
+    let ext = "chrome-extension://x";
+    let good = format!("/cancel/{KEY}");
+    let wrong = "/cancel/00112233445566778899aabbccddeef0";
+    for (body, expected) in [
+        ("reason: cancelled", Received::Cancelled),
+        ("reason: timeout", Received::TimedOut),
+    ] {
+        let (port, server) = serve().await;
+        let bad_key = send(port, request(wrong, ext, body)).await;
+        assert!(bad_key.contains("403"), "{bad_key}");
+        let page = send(port, request(&good, "https://music.youtube.com", body)).await;
+        assert!(page.contains("403"), "{page}");
+        let unknown = send(port, request(&good, ext, "reason: bored")).await;
+        assert!(unknown.contains("400"), "{unknown}");
+        let ok = send(port, request(&good, ext, body)).await;
+        assert!(ok.contains("204"), "{ok}");
+        assert_eq!(server.await.expect("join"), expected);
+    }
+}
+
+#[tokio::test]
+async fn many_rejected_requests_do_not_end_the_pending_connect() {
+    let (port, server) = serve().await;
+    let path = format!("/import/{KEY}");
+    for _ in 0..40 {
+        let refused = send(port, request(&path, "https://evil.example", "x")).await;
+        assert!(refused.contains("403"), "{refused}");
+    }
+    let ok = send(port, request(&path, "chrome-extension://x", "cookie: a=b")).await;
+    assert!(ok.contains("204"), "{ok}");
+    assert_eq!(
+        server.await.expect("join"),
+        Received::Import("cookie: a=b".to_string())
+    );
 }

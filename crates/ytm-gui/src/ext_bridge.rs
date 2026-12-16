@@ -2,8 +2,8 @@
 //!
 //! "Connect with the extension" binds `127.0.0.1` on a random port, opens YouTube Music with the
 //! port and a one-time key in the URL fragment, and waits for the extension to post the session
-//! cookies back. The listener exists only while a connect is pending: it accepts one valid
-//! request, times out, and never logs or echoes what it receives.
+//! cookies back (or a cancel). The listener exists only while a connect is pending: it accepts one
+//! valid request, times out, and never logs or echoes what it receives.
 
 use std::sync::Mutex;
 use std::sync::mpsc::Sender;
@@ -22,8 +22,26 @@ const MAX_HEAD_BYTES: usize = 8 * 1024;
 /// How long a connect stays open for the browser to answer.
 const CONNECT_WINDOW: Duration = Duration::from_secs(180);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
-/// Wrong requests tolerated before the listener gives up.
-const MAX_REJECTED: usize = 16;
+/// Pause after a failed `accept`, so a persistent socket error cannot spin the loop.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+
+/// Which endpoint a request head addressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Route {
+    Import,
+    Cancel,
+}
+
+/// The one valid answer a pending connect can receive from the extension.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Received {
+    /// Header text for `ImportAuth`.
+    Import(String),
+    /// The user refused or cancelled in the browser.
+    Cancelled,
+    /// The extension stopped waiting for a sign-in.
+    TimedOut,
+}
 
 /// The pending connect, so starting a new one cancels the old listener.
 static PENDING: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
@@ -49,9 +67,10 @@ fn same_key(a: &str, b: &str) -> bool {
             == 0
 }
 
-/// Validate a request head. `Ok(body_len)` only for `POST /import/<key>` sent by a browser
-/// extension with a bounded body; otherwise the HTTP status to answer with.
-pub(crate) fn check_head(head: &str, key: &str) -> Result<usize, u16> {
+/// Validate a request head. `Ok((route, body_len))` only for `POST /import/<key>` or
+/// `POST /cancel/<key>` sent by a browser extension with a bounded body; otherwise the HTTP status
+/// to answer with.
+pub(crate) fn check_head(head: &str, key: &str) -> Result<(Route, usize), u16> {
     let mut lines = head.split("\r\n");
     let mut request = lines.next().unwrap_or_default().split(' ');
     let (method, path) = (
@@ -61,7 +80,13 @@ pub(crate) fn check_head(head: &str, key: &str) -> Result<usize, u16> {
     if method != "POST" {
         return Err(405);
     }
-    let sent_key = path.strip_prefix("/import/").ok_or(404_u16)?;
+    let (route, sent_key) = if let Some(rest) = path.strip_prefix("/import/") {
+        (Route::Import, rest)
+    } else if let Some(rest) = path.strip_prefix("/cancel/") {
+        (Route::Cancel, rest)
+    } else {
+        return Err(404);
+    };
     if !same_key(sent_key, key) {
         return Err(403);
     }
@@ -82,7 +107,7 @@ pub(crate) fn check_head(head: &str, key: &str) -> Result<usize, u16> {
         return Err(403);
     }
     match length {
-        Some(len) if len > 0 && len <= MAX_BODY_BYTES => Ok(len),
+        Some(len) if len > 0 && len <= MAX_BODY_BYTES => Ok((route, len)),
         Some(_) => Err(413),
         None => Err(411),
     }
@@ -94,8 +119,8 @@ async fn respond(stream: &mut TcpStream, status: u16) {
     let _ = stream.shutdown().await;
 }
 
-/// Read one request; `Ok(body)` when it is the extension's import, else the status to answer.
-async fn read_request(stream: &mut TcpStream, key: &str) -> Result<String, u16> {
+/// Read one request; `Ok` when it is the extension's answer, else the status to answer.
+async fn read_request(stream: &mut TcpStream, key: &str) -> Result<Received, u16> {
     let mut buf = Vec::with_capacity(4096);
     let head_end = loop {
         if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -111,7 +136,7 @@ async fn read_request(stream: &mut TcpStream, key: &str) -> Result<String, u16> 
         }
     };
     let head = std::str::from_utf8(&buf[..head_end]).map_err(|_| 400_u16)?;
-    let len = check_head(head, key)?;
+    let (route, len) = check_head(head, key)?;
     let mut body = buf.split_off(head_end + 4);
     body.truncate(len);
     while body.len() < len {
@@ -121,13 +146,23 @@ async fn read_request(stream: &mut TcpStream, key: &str) -> Result<String, u16> 
             _ => return Err(400),
         }
     }
-    String::from_utf8(body).map_err(|_| 400)
+    let body = String::from_utf8(body).map_err(|_| 400_u16)?;
+    match route {
+        Route::Import => Ok(Received::Import(body)),
+        Route::Cancel => match body.as_str() {
+            "reason: cancelled" => Ok(Received::Cancelled),
+            "reason: timeout" => Ok(Received::TimedOut),
+            _ => Err(400),
+        },
+    }
 }
 
-/// Serve until one valid import arrives; `None` after too many wrong requests.
-pub(crate) async fn receive(listener: TcpListener, key: String) -> Option<String> {
-    for _ in 0..=MAX_REJECTED {
+/// Serve until one valid answer arrives. Wrong requests are answered and ignored; the caller
+/// bounds the wait with `CONNECT_WINDOW`.
+pub(crate) async fn receive(listener: TcpListener, key: String) -> Received {
+    loop {
         let Ok((mut stream, peer)) = listener.accept().await else {
+            tokio::time::sleep(ACCEPT_RETRY).await;
             continue;
         };
         if !peer.ip().is_loopback() {
@@ -135,15 +170,14 @@ pub(crate) async fn receive(listener: TcpListener, key: String) -> Option<String
         }
         let request = tokio::time::timeout(REQUEST_TIMEOUT, read_request(&mut stream, &key)).await;
         match request {
-            Ok(Ok(body)) => {
+            Ok(Ok(answer)) => {
                 respond(&mut stream, 204).await;
-                return Some(body);
+                return answer;
             }
             Ok(Err(status)) => respond(&mut stream, status).await,
             Err(_) => respond(&mut stream, 408).await,
         }
     }
-    None
 }
 
 fn toast(tx: &Sender<WorkerEvent>, ok: bool, message: &str) {
@@ -181,10 +215,16 @@ pub(crate) fn spawn_connect(
         toast(&tx, true, "Waiting for the Dalga browser extension...");
         ctx.request_repaint();
         match tokio::time::timeout(CONNECT_WINDOW, receive(listener, key)).await {
-            Ok(Some(body)) => {
+            Ok(Received::Import(body)) => {
                 let _ = tx.send(WorkerEvent::ExtensionAuthReceived(body));
             }
-            Ok(None) | Err(_) => toast(
+            Ok(Received::Cancelled) => toast(&tx, false, "Connect was cancelled in the browser."),
+            Ok(Received::TimedOut) => toast(
+                &tx,
+                false,
+                "The browser extension gave up waiting for sign-in. Press Connect again.",
+            ),
+            Err(_) => toast(
                 &tx,
                 false,
                 "No answer from the browser extension. Check that it is loaded, then try again.",

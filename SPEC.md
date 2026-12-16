@@ -141,7 +141,7 @@
 
 ### Session Governance & Dalga UI Contracts
 - `SessionState` (`Unauthenticated`, `Verifying`, `Authenticated(SessionStatus)`, `Expired { reason, last_known }`) tracks authentication without parallel loading booleans.
-- `auto_refresh_browser_cookies` defaults to `false`; startup never executes silent `yt-dlp --cookies-from-browser` extraction without explicit opt-in or user action.
+- `auto_refresh_browser_cookies` defaults to `false`; startup never executes silent `yt-dlp --cookies-from-browser` extraction without explicit opt-in or user action. An extraction that exceeds 90 s fails with `extraction_timed_out` and its process tree is killed.
 - `GuiAppConfig` persists `theme_mode: ThemeMode` (`System | Dark | Light`), `accent_palette: AccentPalette` (`Emerald | Gold | YtmPink`), `dynamic_accent: bool` (default `true`), `ui_lang: UiLang` (`System | En | Tr`), `greetings_enabled: bool` (default `true`), `ticker_speed: f32` (default `48.0`), `reduced_motion: bool`, `preferred_external_browser: Option<String>`, `recent_searches: Vec<String>`, `tray_enabled: bool` (default `true`), `close_to_tray: bool` (default `true`), `mini_player_opacity_on_idle: bool` (default `false`), and `mini_player_layouts: HashMap<String, MiniPlayerGeometry>` with `#[serde(default)]` backward compatibility for `v0.1.x` / `v0.2.x` `config.toml`.
 - `StatusMessage` and `StatusPriority` (`ErrorWarning > ActionResult > ContextualHint > Greeting`) drive the Status Ribbon message bus and 50-entry history ring.
 - `TrayBackend` (`LinuxKsniTray`, `WindowsTray`, `NoopTrayBackend`), `CloseAction` (`None | HideToTray | Quit`), `MiniPlayerMode` (`Compact | Expanded`), `ContextTarget` (`Track | Album | Artist | Playlist`), and `SHORTCUTS` drive desktop lifecycle, secondary Mini Player viewport, unified right-click menus, and keyboard navigation.
@@ -150,6 +150,19 @@
 - **Window close and quit (`window_lifecycle.rs`, `shutdown_guard.rs`):** a close request always has a visible outcome (quit, hide, or minimize; hide needs a working tray, otherwise minimize). Every hide also issues a direct `SW_HIDE` because `winit` caches its own visibility flag and a window revealed behind its back (second launch restoring the running instance) made `Visible(false)` a silent no-op. Quit hides the window first, then arms a 5 s watchdog (`EXIT_DEADLINE`) that terminates direct child processes by pid and exits the process if the normal teardown has not finished; repeated close requests do not re-arm it. `DALGA_DATA_ROOT=<dir>` makes `AppPaths` use `<dir>\config` and `<dir>\data` (portable / throwaway profile for diagnostics and tests).
 - **UI scale:** `GuiAppConfig.ui_scale` (default `1.0`, clamped to `0.8..=2.0`, Settings offers 90/100/110/125 %) is persisted; `GuiAppConfig.allow_lan_streams` defaults to `false`.
 - **Known limits (not claimed as protected):** mpv resolves the name again when it connects, so a DNS answer that changes between the check and the connect (rebinding) is not stopped; mpv follows HTTP redirects and fetches playlist/HLS segments from hosts that are never vetted; the actor re-validates only the URL text, not DNS, on reload/respawn.
+
+### Browser extension bridge contract
+
+`ext_bridge.rs` listens on `127.0.0.1:<random port>` while a connect is pending. The port and a one-time 128-bit key (32 lowercase hex) reach the extension in the URL fragment `#dalga-connect=<port>.<key>`.
+
+| Route | Body (`Content-Type: text/plain`) | Effect |
+| :--- | :--- | :--- |
+| `POST /import/<key>` | three `\n`-terminated lines: `cookie: <name=value; ...>`, `user-agent: <ua>`, `x-goog-authuser: 0` | text goes to `ImportAuth`, which verifies before saving |
+| `POST /cancel/<key>` | exactly `reason: cancelled` or `reason: timeout`, no newline | the connect ends with the matching toast |
+
+- **Required headers:** `Origin` starting with `chrome-extension://` (or `moz-extension://`) and `Content-Length` (1 byte to 64 KiB). Request head is capped at 8 KiB.
+- **Status codes:** `204` accepted (delivered, not yet verified); `400` malformed request or unknown cancel reason; `403` wrong key or `Origin`; `404` unknown path; `405` not `POST`; `408` request slower than 5 s; `411` missing length; `413` empty or oversized body; `431` oversized head.
+- **Lifetime:** the first accepted request closes the listener. Rejected requests do not. Dalga waits 180 s; the extension gives up after 170 s and posts `reason: timeout`. The extension sends the import at most once per connect.
 
 ---
 
