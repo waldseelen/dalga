@@ -19,6 +19,8 @@ pub struct PlayQueue {
     repeat: RepeatMode,
     liked_video_ids: std::collections::HashSet<String>,
     recently_played: Vec<PlayableItem>,
+    /// Bumped whenever a new list replaces the queue.
+    generation: u64,
 }
 
 fn into_items(tracks: Vec<Track>) -> Vec<PlayableItem> {
@@ -26,6 +28,11 @@ fn into_items(tracks: Vec<Track>) -> Vec<PlayableItem> {
 }
 
 impl PlayQueue {
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     #[must_use]
     pub fn tracks(&self) -> &[PlayableItem] {
         &self.tracks
@@ -143,6 +150,7 @@ impl PlayQueue {
         start_idx: usize,
         seed: u64,
     ) -> Option<&PlayableItem> {
+        self.generation = self.generation.wrapping_add(1);
         self.original = items;
         if self.original.is_empty() {
             self.tracks.clear();

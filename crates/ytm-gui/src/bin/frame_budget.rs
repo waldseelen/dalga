@@ -19,6 +19,8 @@ use std::time::Instant;
 
 use eframe::egui::{self, CentralPanel, RawInput, ScrollArea};
 use ytm_core::Track;
+use ytm_gui::local_state::AlbumRows;
+use ytm_store::LocalTrack;
 
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
 static BYTES: AtomicUsize = AtomicUsize::new(0);
@@ -60,6 +62,7 @@ const IDLE_FRAME_ALLOC_BUDGET: usize = 64;
 const LIST_ROWS: usize = 700;
 /// Visible rows a virtualized table materializes per frame.
 const VISIBLE_ROWS: usize = 32;
+const LIBRARY_TRACKS: usize = 5_000;
 
 struct Sample {
     ms_per_frame: f64,
@@ -120,6 +123,22 @@ fn base_tracks(n: usize) -> Vec<Track> {
         .collect()
 }
 
+fn local_tracks(n: usize) -> Arc<[LocalTrack]> {
+    (0..n)
+        .map(|i| LocalTrack {
+            path: format!("/music/{i}.flac"),
+            mtime: 1,
+            title: format!("Track {i}"),
+            artist: format!("Artist {}", i % 200),
+            album: format!("Album {}", i % 500),
+            duration_sec: Some(200),
+            track_number: Some(1),
+            cover_path: None,
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
 fn main() {
     let check = std::env::args().any(|a| a == "--check");
     let ctx = egui::Context::default();
@@ -143,6 +162,16 @@ fn main() {
         }
     });
 
+    let library = local_tracks(LIBRARY_TRACKS);
+    // Albums view rows: cold rebuild (runs once per library change) vs the cached frame.
+    let rebuild = measure(200, || {
+        black_box(AlbumRows::default().rows(&library).len());
+    });
+    let mut albums = AlbumRows::default();
+    let cached = measure(200, || {
+        black_box(albums.rows(&library).len());
+    });
+
     println!("frame_budget baseline (headless egui, counting allocator)");
     println!(
         "  700-row list : {:>8.3} ms/frame | {:>8.1} allocs/frame | {:>10.1} bytes/frame",
@@ -159,6 +188,15 @@ fn main() {
     println!(
         "  ctx queue_list (after) : {:>8.1} allocs/frame | {:>10.1} bytes/frame",
         ctx_after.allocs_per_frame, ctx_after.bytes_per_frame
+    );
+
+    println!(
+        "  albums rows (rebuild): {:>8.3} ms/frame | {:>8.1} allocs/frame | {:>10.1} bytes/frame",
+        rebuild.ms_per_frame, rebuild.allocs_per_frame, rebuild.bytes_per_frame
+    );
+    println!(
+        "  albums rows (cached) : {:>8.3} ms/frame | {:>8.1} allocs/frame | {:>10.1} bytes/frame",
+        cached.ms_per_frame, cached.allocs_per_frame, cached.bytes_per_frame
     );
 
     if check {
@@ -181,6 +219,13 @@ fn main() {
             eprintln!(
                 "BUDGET FAIL: ctx queue_list after {:.1} not < before {:.1}",
                 ctx_after.allocs_per_frame, ctx_before.allocs_per_frame
+            );
+            failed = true;
+        }
+        if cached.allocs_per_frame >= 1.0 {
+            eprintln!(
+                "BUDGET FAIL: cached albums rows allocate {:.1}/frame",
+                cached.allocs_per_frame
             );
             failed = true;
         }

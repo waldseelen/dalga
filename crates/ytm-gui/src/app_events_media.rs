@@ -1,6 +1,20 @@
 use crate::app::YtmGuiApp;
 use crate::state::{AsyncState, WorkerCmd, WorkerEvent};
 
+/// Play the walked drag-and-drop files (Task 28.4), unless a newer choice replaced them.
+fn open_dropped(app: &mut YtmGuiApp, seq: u64, items: Vec<crate::media_source::PlayableItem>) {
+    if !app.local_lib.drops.accept(seq, app.play_queue.generation()) {
+        return;
+    }
+    let count = items.len();
+    if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
+        crate::playback_ops::start_playing_item(&cur, app);
+        let now = app.now_ms();
+        app.status_bus
+            .push_info(true, format!("Opened {count} dropped media file(s)."), now);
+    }
+}
+
 /// Apply multi-source worker events (Radio, Local Library) without growing `app_events.rs` past 400 lines.
 pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
     match ev {
@@ -47,6 +61,7 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
             app.local_lib.playlists = playlists;
             app.local_lib.scanning = false;
         }
+        WorkerEvent::DropExpanded { seq, items } => open_dropped(app, seq, items),
         WorkerEvent::AuthFilePicked(path) => {
             app.auth_import_error = None;
             let _ = app.cmd_tx.send(WorkerCmd::ImportAuthFile(

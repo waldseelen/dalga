@@ -152,6 +152,11 @@ pub enum WorkerCmd {
     IndexAllPlaylists {
         missing_only: bool,
     },
+    /// Walk dropped files/folders off the UI thread (answer: `DropExpanded` with the same `seq`).
+    ExpandDrop {
+        seq: u64,
+        paths: Vec<PathBuf>,
+    },
     /// Resolve a radio stream host and reject it when any address is off limits (item `token`).
     VetRadioStream {
         token: u64,
@@ -352,6 +357,10 @@ pub enum WorkerEvent {
         playlists: Vec<LocalPlaylist>,
     },
     LocalFolderPicked(PathBuf),
+    DropExpanded {
+        seq: u64,
+        items: Vec<crate::media_source::PlayableItem>,
+    },
     /// A credentials file was chosen in the native picker; the UI re-issues it as `ImportAuthFile`.
     AuthFilePicked(PathBuf),
     /// The browser extension delivered credentials; the UI re-issues them as `ImportAuth`.

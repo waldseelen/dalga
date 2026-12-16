@@ -42,6 +42,19 @@ pub(crate) fn handle_local_cmd(
             });
             None
         }
+        WorkerCmd::ExpandDrop { seq, paths } => {
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            tokio::task::spawn_blocking(move || {
+                let items = ytm_store::expand_drop_paths(&paths)
+                    .iter()
+                    .map(|p| crate::media_source::PlayableItem::from_local_path(p))
+                    .collect();
+                let _ = tx.send(WorkerEvent::DropExpanded { seq, items });
+                ctx.request_repaint();
+            });
+            None
+        }
         WorkerCmd::LocalScanFolders(folders) => {
             state.config.watched_folders = folders
                 .iter()

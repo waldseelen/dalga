@@ -6,7 +6,7 @@ use ytm_store::LocalTrack;
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, icon_button};
-use crate::local_state::{group_by_album, group_by_artist, search_local_cached};
+use crate::local_state::{AlbumRow, group_by_artist, search_local_cached};
 use crate::media_source::PlayableItem;
 use crate::play_intent::{
     ClickIntent, click_intent, is_current_file, is_current_group, row_activated,
@@ -138,8 +138,7 @@ pub(crate) fn show_favorites_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &m
 pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
     let pal = app.theme_state.palette;
     let all_tracks = std::sync::Arc::clone(&app.local_lib.tracks);
-    let albums = group_by_album(&all_tracks);
-    let rows: Vec<_> = albums.into_iter().collect();
+    let rows = app.local_lib.album_rows.rows(&all_tracks);
     let suffix = tr(lang, Key::LocalTracksSuffix);
     let mut play_list: Option<Vec<LocalTrack>> = None;
 
@@ -150,7 +149,11 @@ pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut 
         .show_rows(ui, ROW_H, rows.len(), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for idx in range {
-                let ((album, artist), tracks) = &rows[idx];
+                let AlbumRow {
+                    album,
+                    artist,
+                    tracks,
+                } = &rows[idx];
                 let (rect, resp) = ui.allocate_exact_size(
                     egui::vec2(ui.available_width(), ROW_H),
                     egui::Sense::click(),
@@ -166,7 +169,7 @@ pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut 
                     .clicked()
                     || row_activated(&row, &resp)
                 {
-                    play_list = Some(tracks.iter().map(|t| (*t).clone()).collect());
+                    play_list = Some(tracks.iter().map(|&i| all_tracks[i].clone()).collect());
                 }
                 row.add(
                     egui::Label::new(RichText::new(album).strong().color(pal.text_primary))

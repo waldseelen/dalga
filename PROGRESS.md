@@ -4,6 +4,13 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-16 — Drop Walk Off the UI Thread, Cached Album Rows (local commit on `master`, unpushed)
+
+- **Perf (drop):** dropping files/folders walked them synchronously inside the frame (`app_frame.rs`). Now `WorkerCmd::ExpandDrop` walks on `spawn_blocking` and answers `DropExpanded`; a result is ignored if a newer drop or another list started meanwhile (queue generation). Measured by the orchestrator: `expand_drop_paths` on a 5,000-file tree (50 folders × 100), release, warm cache, n=20: p50 107.75 ms, max 160.43 ms — that was the frame freeze; the frame now only sends a command. Cold-disk cost not measured.
+- **Perf (Albums view):** rows were regrouped (with string clones) every frame. `AlbumRows` caches them per library `Arc` (weak pointer identity). `frame_budget` (release, 5,000 tracks, 200 frames, run by the orchestrator): rebuild 0.508 ms / 4,158 allocs per frame → cached 0.000 ms / 0 allocs; budget check added (cached must not allocate). The old clone-based grouping cost more than the measured rebuild.
+- **Dropped:** radio `demuxer-lavf-analyzeduration` trimming (no reproducible before/after; risk of misprobing streams) and mpv audio↔video no-respawn (not reached). The implementation subagent was stopped after its local mpv runs kept spawning players for about an hour.
+- **Gates (re-run by the orchestrator):** fmt exit 0, check exit 0, clippy `-D warnings` exit 0, `cargo test --workspace` 529 passed / 0 failed; `frame_budget --check` BUDGET OK (700-row list 0.185 ms/frame).
+
 ## 2026-12-16 — Inter SemiBold for Headings and Emphasis (local commit on `master`, unpushed)
 
 - **Added:** `assets/fonts/Inter-SemiBold.ttf` (static, Inter 4.1 from `github.com/rsms/inter` release `Inter-4.1.zip`, SHA-256 `78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3`, verified by the orchestrator; same release as the bundled Regular; OFL 1.1, existing license file covers it). `fonts.rs` adds a `semibold` family and helper; Heading style, card/section headers, now-playing title and the account state label use it.

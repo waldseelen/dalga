@@ -244,22 +244,11 @@ pub(crate) fn finish_frame(
             .collect()
     });
     if !dropped.is_empty() {
-        let expanded = ytm_store::expand_drop_paths(&dropped);
-        if !expanded.is_empty() {
-            let items: Vec<crate::media_source::PlayableItem> = expanded
-                .iter()
-                .map(|p| crate::media_source::PlayableItem::from_local_path(p))
-                .collect();
-            let count = items.len();
-            if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
-                crate::playback_ops::start_playing_item(&cur, app);
-                app.status_bus.push_info(
-                    true,
-                    format!("Opened {count} dropped media file(s)."),
-                    now_ms,
-                );
-            }
-        }
+        let seq = app.local_lib.drops.begin(app.play_queue.generation());
+        let _ = app.cmd_tx.send(WorkerCmd::ExpandDrop {
+            seq,
+            paths: dropped,
+        });
     }
 
     app.drain_toast_to_bus();
