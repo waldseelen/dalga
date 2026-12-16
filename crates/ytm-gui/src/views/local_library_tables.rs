@@ -8,6 +8,9 @@ use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, icon_button};
 use crate::local_state::{group_by_album, group_by_artist, search_local_cached};
 use crate::media_source::PlayableItem;
+use crate::play_intent::{
+    ClickIntent, click_intent, is_current_file, is_current_group, row_activated,
+};
 use crate::playback_ops::start_playing_item;
 use crate::state::WorkerCmd;
 use crate::theme::Palette;
@@ -65,7 +68,9 @@ pub(crate) fn show_songs_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut Y
     if let Some(path) = fav_toggle {
         let _ = app.cmd_tx.send(WorkerCmd::LocalToggleFavorite { path });
     }
-    if let Some(idx) = play_idx {
+    if let Some(idx) = play_idx
+        && starts_file(app, &filtered[idx].path)
+    {
         let items: Vec<PlayableItem> = filtered
             .iter()
             .map(|t| PlayableItem::from_local_track(t))
@@ -117,7 +122,9 @@ pub(crate) fn show_favorites_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &m
     if let Some(path) = fav_toggle {
         let _ = app.cmd_tx.send(WorkerCmd::LocalToggleFavorite { path });
     }
-    if let Some(idx) = play_idx {
+    if let Some(idx) = play_idx
+        && starts_file(app, &favorites[idx].path)
+    {
         let items: Vec<PlayableItem> = favorites
             .iter()
             .map(|t| PlayableItem::from_local_track(t))
@@ -154,15 +161,17 @@ pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut 
                         .max_rect(rect.shrink2(egui::vec2(6.0, 2.0)))
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 );
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 if icon_button(&mut row, Icon::Play, 12.0, true, tr(lang, Key::PlayerPlay))
                     .clicked()
-                    || resp.double_clicked()
+                    || row_activated(&row, &resp)
                 {
                     play_list = Some(tracks.iter().map(|t| (*t).clone()).collect());
                 }
                 row.add(
                     egui::Label::new(RichText::new(album).strong().color(pal.text_primary))
-                        .truncate(),
+                        .truncate()
+                        .selectable(false),
                 );
                 row.add(
                     egui::Label::new(
@@ -170,11 +179,14 @@ pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut 
                             .small()
                             .color(pal.text_muted),
                     )
-                    .truncate(),
+                    .truncate()
+                    .selectable(false),
                 );
             }
         });
-    if let Some(list) = play_list {
+    if let Some(list) = play_list
+        && starts_group(app, &list)
+    {
         let items: Vec<PlayableItem> = list.iter().map(PlayableItem::from_local_track).collect();
         if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
             start_playing_item(&cur, app);
@@ -208,15 +220,17 @@ pub(crate) fn show_artists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut
                         .max_rect(rect.shrink2(egui::vec2(6.0, 2.0)))
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 );
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 if icon_button(&mut row, Icon::Play, 12.0, true, tr(lang, Key::PlayerPlay))
                     .clicked()
-                    || resp.double_clicked()
+                    || row_activated(&row, &resp)
                 {
                     play_list = Some(tracks.iter().map(|t| (*t).clone()).collect());
                 }
                 row.add(
                     egui::Label::new(RichText::new(artist).strong().color(pal.text_primary))
-                        .truncate(),
+                        .truncate()
+                        .selectable(false),
                 );
                 row.add(
                     egui::Label::new(
@@ -224,16 +238,38 @@ pub(crate) fn show_artists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut
                             .small()
                             .color(pal.text_muted),
                     )
-                    .truncate(),
+                    .truncate()
+                    .selectable(false),
                 );
             }
         });
-    if let Some(list) = play_list {
+    if let Some(list) = play_list
+        && starts_group(app, &list)
+    {
         let items: Vec<PlayableItem> = list.iter().map(PlayableItem::from_local_track).collect();
         if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
             start_playing_item(&cur, app);
         }
     }
+}
+
+/// Whether a click on this file row (or its play icon) should start it.
+fn starts_file(app: &YtmGuiApp, path: &str) -> bool {
+    let snap = app.player.snapshot();
+    let current = is_current_file(snap.current_source.as_ref(), path);
+    click_intent(current, &snap.state) == ClickIntent::Play
+}
+
+/// Same rule for an album or artist row.
+fn starts_group(app: &YtmGuiApp, tracks: &[LocalTrack]) -> bool {
+    let snap = app.player.snapshot();
+    let paths: Vec<&str> = tracks.iter().map(|t| t.path.as_str()).collect();
+    let current = is_current_group(
+        snap.current_source.as_ref(),
+        &paths,
+        app.play_queue.tracks(),
+    );
+    click_intent(current, &snap.state) == ClickIntent::Play
 }
 
 fn col_widths(total_w: f32) -> (f32, f32, f32, f32) {
@@ -282,8 +318,9 @@ fn render_track_row(
     let (title_w, artist_w, album_w, _actions_w) = col_widths(total_w);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(total_w, ROW_H), egui::Sense::click());
     paint_list_row_chrome(ui, rect, is_playing, resp.hovered(), pal);
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
 
-    let mut clicked_play = resp.double_clicked();
+    let mut clicked_play = row_activated(ui, &resp);
     let mut clicked_fav = false;
 
     let mut row = ui.new_child(
@@ -303,7 +340,8 @@ fn render_track_row(
             if icon_button(ui, Icon::Play, 12.0, true, tr(lang, Key::PlayerPlay)).clicked() {
                 clicked_play = true;
             }
-            ui.add(egui::Label::new(RichText::new(&t.title).strong().color(title_col)).truncate());
+            let title = RichText::new(&t.title).strong().color(title_col);
+            ui.add(egui::Label::new(title).truncate().selectable(false));
         },
     );
     row.allocate_ui_with_layout(
@@ -311,7 +349,9 @@ fn render_track_row(
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.add(
-                egui::Label::new(RichText::new(&t.artist).small().color(pal.text_muted)).truncate(),
+                egui::Label::new(RichText::new(&t.artist).small().color(pal.text_muted))
+                    .truncate()
+                    .selectable(false),
             );
         },
     );
@@ -320,7 +360,9 @@ fn render_track_row(
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.add(
-                egui::Label::new(RichText::new(&t.album).small().color(pal.text_muted)).truncate(),
+                egui::Label::new(RichText::new(&t.album).small().color(pal.text_muted))
+                    .truncate()
+                    .selectable(false),
             );
         },
     );
@@ -340,7 +382,8 @@ fn render_track_row(
             .duration_sec
             .map(|d| format!("{}:{:02}", d / 60, d % 60))
             .unwrap_or_else(|| "—".to_string());
-        ui.label(RichText::new(dur).small().monospace().color(pal.text_muted));
+        let dur = RichText::new(dur).small().monospace().color(pal.text_muted);
+        ui.add(egui::Label::new(dur).selectable(false));
     });
 
     (clicked_play, clicked_fav)

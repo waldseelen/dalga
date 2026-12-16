@@ -1,7 +1,7 @@
 use super::Key;
 
 /// Second TR catalog file (the first one reached the 400-line cap); new keys go here.
-/// ASCII-only like the rest of the catalog.
+/// Older entries are ASCII-only; new ones use proper Turkish characters.
 pub(super) const fn lookup(key: Key) -> &'static str {
     match key {
         Key::BrowseHome => "Ana Sayfa",
@@ -88,6 +88,8 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::LyricsSourceCaptions => "YouTube altyazilari",
         Key::LyricsSourceLocal => "Yerel dosya",
         Key::LyricsSourceCycleHint => "Bu parca icin soz kaynagini degistir",
+        Key::PlayerConnecting => "Bağlanıyor…",
+        Key::PlayerBuffering => "Arabelleğe alınıyor…",
         _ => "",
     }
 }

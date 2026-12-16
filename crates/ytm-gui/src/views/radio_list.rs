@@ -7,6 +7,7 @@ use crate::artwork::ArtworkCache;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, paint_icon};
 use crate::media_source::MediaSource;
+use crate::play_intent::{ClickIntent, StatusLabel, click_intent, row_activated, status_label};
 use crate::player::{PlayerSnapshot, PlayerState};
 use crate::radio_state::RadioState;
 use crate::state::WorkerCmd;
@@ -24,9 +25,9 @@ pub enum RadioListAction {
 
 /// Virtualized station list (`ScrollArea::show_rows`).
 ///
-/// One play affordance per row: the artwork is the play button (hover shows ▶), the row body
-/// selects the station, and double-click plays. The favourite star lives in a fixed right column
-/// so it can never overflow the viewport.
+/// A single click anywhere on a row plays the station (hover shows ▶ on the artwork); on the
+/// station that is already current it only selects it for the detail panel. The favourite star
+/// lives in a fixed right column so it can never overflow the viewport and keeps its own click.
 pub fn show_station_rows(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
@@ -83,6 +84,22 @@ pub fn show_station_rows(
                     Color32::TRANSPARENT
                 };
 
+                // Registered before the row's widgets, so the star on top keeps its own click.
+                let row_resp = ui
+                    .interact(
+                        row_rect,
+                        ui.id().with(("station_row", idx)),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if row_activated(ui, &row_resp) {
+                    action = Some(match click_intent(is_active, &player_snap.state) {
+                        ClickIntent::Play => RadioListAction::Play(st.clone()),
+                        ClickIntent::NoOp => RadioListAction::Select(st.clone()),
+                    });
+                }
+                let state = is_active.then_some(&player_snap.state);
+
                 egui::Frame::NONE
                     .fill(fill)
                     .corner_radius(6.0)
@@ -97,9 +114,7 @@ pub fn show_station_rows(
                                 Vec2::new(text_w, ROW_HEIGHT - 12.0),
                                 egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
-                                    if station_avatar(ui, st, artwork, is_active).clicked() {
-                                        action = Some(RadioListAction::Play(st.clone()));
-                                    }
+                                    station_avatar(ui, st, artwork, state, hovered);
                                     ui.add_space(8.0);
                                     ui.vertical(|ui| {
                                         // Two text lines must fit inside the fixed row height or
@@ -107,23 +122,13 @@ pub fn show_station_rows(
                                         ui.spacing_mut().item_spacing.y = 0.0;
                                         ui.set_max_width((text_w - AVATAR - 8.0).max(40.0));
                                         ui.horizontal(|ui| {
-                                            let title_resp = ui.add(
+                                            ui.add(
                                                 egui::Label::new(RichText::new(&st.name).strong())
                                                     .truncate()
-                                                    .sense(egui::Sense::click()),
+                                                    .selectable(false),
                                             );
-                                            if title_resp.clicked() {
-                                                action = Some(RadioListAction::Select(st.clone()));
-                                            }
-                                            if title_resp.double_clicked() {
-                                                action = Some(RadioListAction::Play(st.clone()));
-                                            }
-                                            if is_active {
-                                                paint_active_stream_badge(
-                                                    ui,
-                                                    lang,
-                                                    &player_snap.state,
-                                                );
+                                            if let Some(state) = state {
+                                                paint_active_stream_badge(ui, lang, state);
                                             }
                                         });
                                         let meta = format_station_meta(st);
@@ -133,7 +138,8 @@ pub fn show_station_rows(
                                                     .small()
                                                     .color(ui.visuals().weak_text_color()),
                                             )
-                                            .truncate(),
+                                            .truncate()
+                                            .selectable(false),
                                         );
                                     });
                                 },
@@ -183,46 +189,36 @@ pub fn show_station_rows(
 }
 
 fn paint_active_stream_badge(ui: &mut egui::Ui, lang: ResolvedLang, state: &PlayerState) {
-    match state {
-        PlayerState::Offline => {
-            ui.label(
-                RichText::new(tr(lang, Key::RadioOfflineBadge))
-                    .small()
-                    .strong()
-                    .color(Color32::from_rgb(239, 68, 68)),
-            );
-        }
-        PlayerState::Retrying { attempt, .. } => {
-            ui.label(
-                RichText::new(format!(
-                    "{} ({attempt}/2)",
-                    tr(lang, Key::RadioRetryingBadge)
-                ))
-                .small()
-                .color(Color32::from_rgb(245, 158, 11)),
-            );
-        }
-        PlayerState::Playing { .. } => {
-            ui.label(
-                RichText::new("LIVE")
-                    .small()
-                    .strong()
-                    .color(Color32::from_rgb(34, 197, 94)),
-            );
-        }
-        _ => {}
-    }
+    let badge = match (state, status_label(state)) {
+        (PlayerState::Offline, _) => RichText::new(tr(lang, Key::RadioOfflineBadge))
+            .strong()
+            .color(Color32::from_rgb(239, 68, 68)),
+        (PlayerState::Retrying { attempt, .. }, _) => RichText::new(format!(
+            "{} ({attempt}/2)",
+            tr(lang, Key::RadioRetryingBadge)
+        ))
+        .color(Color32::from_rgb(245, 158, 11)),
+        (_, StatusLabel::Live) => RichText::new("LIVE")
+            .strong()
+            .color(Color32::from_rgb(34, 197, 94)),
+        (_, label) => match label.key() {
+            Some(key) => RichText::new(tr(lang, key)).color(ui.visuals().weak_text_color()),
+            None => return,
+        },
+    };
+    ui.add(egui::Label::new(badge.small()).selectable(false));
 }
 
-/// Artwork-as-play-button: favicon or deterministic letter avatar, with a ▶/❚❚ overlay on
-/// hover (or permanently while this station is the active stream).
+/// Station artwork: favicon or deterministic letter avatar. ❚❚ marks the station that is audibly
+/// current, ▶ shows on row hover when a click would start it, nothing while connecting.
 fn station_avatar(
     ui: &mut egui::Ui,
     st: &RadioStation,
     artwork: &mut ArtworkCache,
-    is_active: bool,
-) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(AVATAR), egui::Sense::click());
+    state: Option<&PlayerState>,
+    row_hovered: bool,
+) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(AVATAR), egui::Sense::hover());
     let favicon = st.favicon.trim();
     let texture = if !favicon.is_empty() && validate_public_http_url(favicon).is_ok() {
         artwork.texture_for(ui.ctx(), favicon)
@@ -253,16 +249,18 @@ fn station_avatar(
         );
     }
 
-    if is_active || resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, 6.0, Color32::from_black_alpha(150));
-        let icon = if is_active { Icon::Pause } else { Icon::Play };
-        icon.image(14.0, Color32::WHITE).paint_at(
-            ui,
-            egui::Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
-        );
-    }
-    resp
+    let icon = match state {
+        Some(s) if s.is_connecting() => return,
+        Some(s) if s.is_active() => Icon::Pause,
+        _ if row_hovered => Icon::Play,
+        _ => return,
+    };
+    ui.painter()
+        .rect_filled(rect, 6.0, Color32::from_black_alpha(150));
+    icon.image(14.0, Color32::WHITE).paint_at(
+        ui,
+        egui::Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
+    );
 }
 
 fn letter_avatar_color(name: &str) -> Color32 {

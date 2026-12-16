@@ -349,6 +349,8 @@ pub enum Key {
     LyricsSourceCaptions,
     LyricsSourceLocal,
     LyricsSourceCycleHint,
+    PlayerConnecting,
+    PlayerBuffering,
 }
 
 #[path = "i18n_keys_list.rs"]

@@ -2,6 +2,7 @@ use eframe::egui;
 
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::Icon;
+use crate::play_intent::{StatusLabel, status_label};
 use crate::play_queue::{PlayQueue, RepeatMode};
 use crate::player::{PlayerSnapshot, PlayerState};
 use crate::views::inspect_helpers::{format_duration, format_elapsed_hms};
@@ -171,7 +172,7 @@ pub(super) fn render_center_transport(
         ui.horizontal(|ui| {
             // Live radio: no seek slider, no duration — fixed-width elapsed + LIVE badge (H-D3).
             if snap.is_live {
-                render_live_elapsed_badge(ui, snap.position_sec);
+                render_live_elapsed_badge(ui, lang, &snap.state, snap.position_sec);
                 return;
             }
             let pos_str = format_duration(snap.position_sec.max(0.0) as u64);
@@ -191,8 +192,27 @@ pub(super) fn render_center_transport(
     });
 }
 
+fn status_text(ui: &mut egui::Ui, text: &str) {
+    let muted = ui.visuals().weak_text_color();
+    ui.label(egui::RichText::new(text).small().color(muted));
+}
+
 /// Fixed-width live-stream elapsed clock + `LIVE` badge (zero-allocation width measurement, H-D3).
-pub(crate) fn render_live_elapsed_badge(ui: &mut egui::Ui, position_sec: f64) {
+/// Shows only a status text until audio has started, and nothing when there is no stream.
+pub(crate) fn render_live_elapsed_badge(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    state: &PlayerState,
+    position_sec: f64,
+) {
+    let label = status_label(state);
+    if let Some(key) = label.key() {
+        status_text(ui, tr(lang, key));
+        return;
+    }
+    if label != StatusLabel::Live && !matches!(state, PlayerState::Paused { .. }) {
+        return;
+    }
     let mono = egui::TextStyle::Monospace.resolve(ui.style());
     let w = ui.fonts(|f| f.glyph_width(&mono, '0')) * 8.0 + 4.0;
     ui.allocate_ui_with_layout(

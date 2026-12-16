@@ -236,3 +236,53 @@ fn youtube_transient_error_retries_twice_before_terminal_error() {
     assert!(apply_ipc_event(&err_evt, &snap));
     assert!(matches!(snap.lock().unwrap().state, PlayerState::Error(_)));
 }
+
+#[test]
+fn unpause_report_while_connecting_is_not_playback() {
+    let unpaused = json!({ "event": "property-change", "name": "pause", "data": false });
+    let connecting = [
+        PlayerState::Loading {
+            video_id: "vid1".into(),
+            title: "Song".into(),
+        },
+        PlayerState::Retrying {
+            video_id: "vid1".into(),
+            attempt: 1,
+        },
+    ];
+    for state in connecting {
+        let snap = Arc::new(Mutex::new(PlayerSnapshot {
+            state: state.clone(),
+            ..PlayerSnapshot::default()
+        }));
+        assert!(!apply_ipc_event(&unpaused, &snap));
+        assert_eq!(snap.lock().expect("lock").state, state);
+    }
+}
+
+#[test]
+fn previous_item_events_cannot_start_an_item_whose_loadfile_is_not_sent() {
+    let loading = PlayerState::Loading {
+        video_id: String::new(),
+        title: "Station B".into(),
+    };
+    let snap = Arc::new(Mutex::new(PlayerSnapshot {
+        state: loading.clone(),
+        awaiting_loadfile: true,
+        ..PlayerSnapshot::default()
+    }));
+    for event in [
+        json!({ "event": "file-loaded" }),
+        json!({ "event": "playback-restart" }),
+        json!({ "event": "end-file", "reason": "eof" }),
+        json!({ "event": "end-file", "reason": "error" }),
+    ] {
+        assert!(!apply_ipc_event(&event, &snap), "{event}");
+        let held = snap.lock().expect("lock");
+        assert_eq!(held.state, loading, "{event}");
+        assert_eq!(held.ended_counter, 0, "{event}");
+    }
+
+    snap.lock().expect("lock").awaiting_loadfile = false;
+    assert!(apply_ipc_event(&json!({ "event": "file-loaded" }), &snap));
+}

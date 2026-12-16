@@ -383,13 +383,13 @@ fn render_mini_contents(
     // Seekable progress row + resize grip
     mini_player_progress::render_mini_progress(
         ui,
+        lang,
         &snap,
         has_current,
         &mut bar_out,
         native_chrome,
         mini_ctx,
     );
-
     // Expanded search reusing app.search_controller
     if app.mini_player.mode == MiniPlayerMode::Expanded {
         ui.separator();

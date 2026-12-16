@@ -1,5 +1,6 @@
 use eframe::egui;
 
+use crate::i18n::ResolvedLang;
 use crate::player::PlayerSnapshot;
 use crate::views::inspect_helpers::format_duration;
 use crate::views::player_bar::PlayerBarOutcome;
@@ -7,6 +8,7 @@ use crate::views::player_bar::PlayerBarOutcome;
 /// Mini player seek/progress row (live radio shows elapsed + LIVE, no slider) + resize grip.
 pub(super) fn render_mini_progress(
     ui: &mut egui::Ui,
+    lang: ResolvedLang,
     snap: &PlayerSnapshot,
     has_current: bool,
     bar_out: &mut PlayerBarOutcome,
@@ -15,7 +17,12 @@ pub(super) fn render_mini_progress(
 ) {
     ui.horizontal(|ui| {
         if snap.is_live {
-            crate::views::player_bar::render_live_elapsed_badge(ui, snap.position_sec);
+            crate::views::player_bar::render_live_elapsed_badge(
+                ui,
+                lang,
+                &snap.state,
+                snap.position_sec,
+            );
         } else {
             let max_dur = snap.duration_sec.max(1.0) as f32;
             let mut pos = (snap.position_sec as f32).clamp(0.0, max_dur);

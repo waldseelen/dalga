@@ -4,7 +4,15 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
-## 2026-12-16 — Extension Session Readiness, Bridge Cancel, Bounded Browser Import (uncommitted on `master`)
+## 2026-12-16 — Click-to-Play, Honest Loading State, Click-to-Audio Log (local commit on `master`, unpushed)
+
+- **Changed:** a single click on a local track or radio station plays it (local replaces the queue); clicking the item already playing does not restart it; a second click on the same spot within the double-click window is ignored.
+- **Fixed:** `pause=false` from mpv no longer flips Loading/Retrying to Playing, so the bar shows Connecting/Buffering until audio starts (radio shows the text in place of the clock); `end-file`/`file-loaded` from the previous item no longer touch a newly requested one (`awaiting_loadfile`).
+- **Measure:** `info` log `click to audio` with `source_kind`, `elapsed_ms`, `mpv_spawned` only (no URL, path or title), covering clicks, next/prev and media keys. No real-run numbers yet.
+- **Gates (re-run by the orchestrator):** fmt exit 0, check exit 0, clippy `-D warnings` exit 0, `cargo test --workspace` 499 passed / 0 failed.
+- **Not changed:** Browse, Inspector and Queue rows still need a double-click; the radio detail "Play" button still restarts the station.
+
+## 2026-12-16 — Extension Session Readiness, Bridge Cancel, Bounded Browser Import (local commits on `master`, unpushed)
 
 - **Reproduced:** with mocked browser APIs, the 0.1.0 extension read cookies once right after consent and reported "not signed in" when the session appeared 10 ms or 100 ms later; a sign-in detour to accounts.google.com lost the port and key because the fragment is stripped on load.
 - **Fixed (extension 0.2.0):** pending connect kept in `chrome.storage.session` per tab (170 s deadline); consent before any cookie read; non-blocking in-page banner with Cancel; import sent once, after a 1.5 s cookie settle delay, from a cookie event or a later page load; cancel and timeout reported to Dalga; success text now says "sent, Dalga is verifying". New `storage` permission: existing installs must press Reload.

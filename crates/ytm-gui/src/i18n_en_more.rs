@@ -85,6 +85,8 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::LyricsSourceCaptions => "YouTube captions",
         Key::LyricsSourceLocal => "Local file",
         Key::LyricsSourceCycleHint => "Switch lyrics source for this track",
+        Key::PlayerConnecting => "Connecting…",
+        Key::PlayerBuffering => "Buffering…",
         _ => "",
     }
 }

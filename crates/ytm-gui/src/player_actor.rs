@@ -90,6 +90,7 @@ fn set_spawn_error(
     if let Ok(mut snap) = snapshot.lock() {
         snap.state = PlayerState::Error(kind.user_message());
         snap.last_error_kind = Some(kind);
+        snap.awaiting_loadfile = false;
     }
     request_repaint(ctx);
 }
@@ -191,6 +192,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
             ActorCmd::Play { source } => {
                 // Skipping: a lookahead resolve for the old queue position is now wasted work.
                 cfg.preload_cache.cancel_in_flight();
+                let requested = source.clone();
                 // The vetted (normalised) source replaces the original, so mpv, Reload and
                 // respawn all use exactly the string that passed the SSRF guard.
                 let source = match crate::player_target::vet_radio_source(source) {
@@ -221,6 +223,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                         continue;
                     }
                     let vol = snapshot.lock().expect("lock").volume;
+                    let spawn_started = Instant::now();
                     if let Err(kind) =
                         runtime.spawn(vol, cfg.cookie_jar.as_deref(), cfg.quality, video_mode)
                     {
@@ -229,6 +232,13 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                         continue;
                     }
                     cfg.spawn_gate.succeeded();
+                    tracing::debug!(
+                        elapsed_ms = spawn_started.elapsed().as_millis(),
+                        "mpv spawned"
+                    );
+                    if let Ok(mut snap) = snapshot.lock() {
+                        snap.latency.mark_spawned();
+                    }
                 }
                 cfg.prefetched_video_id = None;
                 let target = match &source {
@@ -238,7 +248,17 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                         .unwrap_or_else(|| load_target(&source)),
                     _ => load_target(&source),
                 };
+                tracing::debug!(
+                    source_kind = crate::play_latency::source_kind(&source),
+                    "mpv loadfile"
+                );
                 current_source = Some(source);
+                // Events from here on belong to the new file, unless a newer item was marked.
+                if let Ok(mut snap) = snapshot.lock()
+                    && snap.current_source.as_ref() == Some(&requested)
+                {
+                    snap.awaiting_loadfile = false;
+                }
                 let ok = runtime.send(&json!({ "command": ["set_property", "start", "none"] }))
                     && runtime.send(&json!({ "command": ["set_property", "pause", false] }))
                     && runtime.send(&json!({ "command": ["loadfile", target, "replace"] }));

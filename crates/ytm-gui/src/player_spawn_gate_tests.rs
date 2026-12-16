@@ -65,3 +65,48 @@ fn repeated_play_requests_do_not_relaunch_a_missing_mpv_in_a_tight_loop() {
         other => panic!("expected an error state, got {other:?}"),
     }
 }
+
+#[test]
+fn only_the_marked_source_ends_the_wait_for_its_loadfile() {
+    let snapshot = Arc::new(Mutex::new(PlayerSnapshot {
+        current_source: Some(MediaSource::YouTube {
+            video_id: "b".into(),
+        }),
+        awaiting_loadfile: true,
+        ..PlayerSnapshot::default()
+    }));
+    let waiting_after = |id: &str| {
+        let (tx, rx) = mpsc::channel();
+        tx.send(play(id)).unwrap();
+        tx.send(ActorCmd::Shutdown).unwrap();
+        run_mpv_actor_with(rx, Arc::clone(&snapshot), None, &mut Accepts);
+        snapshot.lock().unwrap().awaiting_loadfile
+    };
+    assert!(waiting_after("a"), "an older request is still ahead of `b`");
+    assert!(!waiting_after("b"));
+}
+
+/// mpv that is already running and takes every command.
+struct Accepts;
+
+impl MpvRuntime for Accepts {
+    fn is_alive(&mut self) -> bool {
+        true
+    }
+
+    fn spawn(
+        &mut self,
+        _vol: f64,
+        _cookie_jar: Option<&Path>,
+        _quality: AudioQuality,
+        _video_mode: bool,
+    ) -> Result<(), PlaybackErrorKind> {
+        Ok(())
+    }
+
+    fn send(&mut self, _value: &Value) -> bool {
+        true
+    }
+
+    fn shutdown(&mut self) {}
+}

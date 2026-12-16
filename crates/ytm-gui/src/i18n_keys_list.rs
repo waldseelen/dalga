@@ -350,5 +350,7 @@ impl Key {
         Self::LyricsSourceCaptions,
         Self::LyricsSourceLocal,
         Self::LyricsSourceCycleHint,
+        Self::PlayerConnecting,
+        Self::PlayerBuffering,
     ];
 }

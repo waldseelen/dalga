@@ -111,7 +111,7 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::NavCollapse => "Kenar cubugunu daralt",
         Key::NavExpand => "Kenar cubugunu genislet",
         Key::PlayerNotPlaying => "Calinan parca yok",
-        Key::PlayerPlayHint => "Calmak icin bir parcaya cift tiklayin veya Oynat'a basin",
+        Key::PlayerPlayHint => "Bir parça seçin veya Oynat'a basın",
         Key::PlayerPlay => "Oynat",
         Key::PlayerPause => "Duraklat",
         Key::PlayerPrev => "Onceki parca",

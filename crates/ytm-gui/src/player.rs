@@ -9,6 +9,7 @@ use serde_json::json;
 
 use crate::auth_store::AudioQuality;
 use crate::media_source::{MediaSource, PlayableItem};
+use crate::play_latency::PlayLatency;
 use crate::playback_retry::RetryState;
 pub use crate::player_ipc::PlaybackErrorKind;
 
@@ -61,6 +62,12 @@ impl PlayerState {
         )
     }
 
+    /// Waiting for a load or reload to deliver audio.
+    #[must_use]
+    pub(crate) const fn is_connecting(&self) -> bool {
+        matches!(self, Self::Loading { .. } | Self::Retrying { .. })
+    }
+
     #[must_use]
     pub fn video_id(&self) -> Option<&str> {
         match self {
@@ -99,6 +106,11 @@ pub struct PlayerSnapshot {
     pub video_mode: bool,
     /// Whether the loaded source is a live stream (radio): no seek slider, no duration (H-D3).
     pub is_live: bool,
+    /// Play request still waiting for audio (click-to-audio timing).
+    pub latency: PlayLatency,
+    /// A new source is marked but its `loadfile` has not been written yet, so file events
+    /// still belong to the previous item.
+    pub awaiting_loadfile: bool,
 }
 
 impl Default for PlayerSnapshot {
@@ -120,6 +132,8 @@ impl Default for PlayerSnapshot {
             current_source: None,
             video_mode: false,
             is_live: false,
+            latency: PlayLatency::default(),
+            awaiting_loadfile: false,
         }
     }
 }
@@ -181,6 +195,8 @@ impl PlayerController {
             snap.retry.reset();
             snap.retry_at = None;
             snap.current_source = Some(item.source.clone());
+            snap.latency.begin(&item.source, Instant::now());
+            snap.awaiting_loadfile = true;
             snap.reset_media();
         }
     }
@@ -207,6 +223,7 @@ impl PlayerController {
             let kind = PlaybackErrorKind::Other(message);
             snap.state = PlayerState::Error(kind.user_message());
             snap.last_error_kind = Some(kind);
+            snap.awaiting_loadfile = false;
         }
     }
 
@@ -228,7 +245,12 @@ impl PlayerController {
     }
 
     pub fn toggle_pause(&self) {
-        let state = self.snapshot.lock().expect("lock").state.clone();
+        let state = {
+            let mut snap = self.snapshot.lock().expect("lock");
+            // Pausing or manually retrying ends the click being timed.
+            snap.latency.clear();
+            snap.state.clone()
+        };
         if matches!(state, PlayerState::Error(_) | PlayerState::Offline) {
             self.reload();
             return;
@@ -314,6 +336,8 @@ impl PlayerController {
     pub fn stop(&self) {
         if let Ok(mut snap) = self.snapshot.lock() {
             snap.state = PlayerState::Stopped;
+            snap.latency.clear();
+            snap.awaiting_loadfile = false;
             snap.reset_media();
         }
         let _ = self.cmd_tx.send(ActorCmd::Stop);

@@ -10,6 +10,10 @@ use crate::media_source::MediaSource;
 use crate::playback_retry::RetryDecision;
 use crate::player::{PlayerSnapshot, PlayerState};
 
+#[path = "player_log_tail.rs"]
+mod log_tail;
+pub(crate) use log_tail::read_mpv_log_tail;
+
 const TIME_POS_REPAINT_MIN_INTERVAL: Duration = Duration::from_millis(200);
 const TIME_POS_BACKGROUND_REPAINT_INTERVAL: Duration = Duration::from_millis(1500);
 
@@ -188,14 +192,6 @@ pub fn classify_mpv_log_error(log_tail: &str, fallback: &str) -> PlaybackErrorKi
     PlaybackErrorKind::Other(detail.to_string())
 }
 
-pub(crate) fn read_mpv_log_tail(log_path: &Path) -> String {
-    let Ok(bytes) = std::fs::read(log_path) else {
-        return String::new();
-    };
-    let start = bytes.len().saturating_sub(4096);
-    String::from_utf8_lossy(&bytes[start..]).into_owned()
-}
-
 /// Apply an `mpv` JSON IPC event line while throttling `time-pos` repaints to `>= 200ms`.
 pub(crate) fn apply_ipc_event_throttled(
     event: &Value,
@@ -216,7 +212,7 @@ pub(crate) fn apply_ipc_event_throttled(
             }
             false
         }
-        "file-loaded" | "playback-restart" => {
+        "file-loaded" | "playback-restart" if !snap.awaiting_loadfile => {
             let next_vid = match &snap.state {
                 PlayerState::Loading { video_id, .. }
                 | PlayerState::Buffering { video_id }
@@ -228,59 +224,63 @@ pub(crate) fn apply_ipc_event_throttled(
                 snap.last_error_kind = None;
                 snap.retry.reset();
                 snap.retry_at = None;
+                snap.log_play_latency(now);
                 return true;
             }
             false
         }
-        "end-file" => match event.get("reason").and_then(Value::as_str).unwrap_or("") {
-            "eof" => {
-                snap.ended_counter = snap.ended_counter.saturating_add(1);
-                snap.position_sec = 0.0;
-                true
-            }
-            "error" => {
-                let err_txt = event
-                    .get("file_error")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Stream playback failed");
-                let tail = log_path.map(read_mpv_log_tail).unwrap_or_default();
-                let err_kind = classify_mpv_log_error(&tail, err_txt);
-                let retryable = matches!(
-                    err_kind,
-                    PlaybackErrorKind::Network | PlaybackErrorKind::Other(_)
-                );
-                let is_radio = matches!(snap.current_source, Some(MediaSource::Radio { .. }));
-                snap.last_error_kind = Some(err_kind);
-                if is_radio || retryable {
-                    let vid = snap.state.video_id().unwrap_or_default().to_string();
-                    match snap.retry.on_error() {
-                        RetryDecision::Retry { attempt, delay } => {
-                            snap.state = PlayerState::Retrying {
-                                video_id: vid,
-                                attempt,
-                            };
-                            snap.retry_at = Some(now + delay);
-                            return true;
-                        }
-                        RetryDecision::Offline if is_radio => {
-                            snap.state = PlayerState::Offline;
-                            snap.retry_at = None;
-                            return true;
-                        }
-                        RetryDecision::Offline => {
-                            snap.retry_at = None;
+        "end-file" if !snap.awaiting_loadfile => {
+            match event.get("reason").and_then(Value::as_str).unwrap_or("") {
+                "eof" => {
+                    snap.ended_counter = snap.ended_counter.saturating_add(1);
+                    snap.latency.skip_next();
+                    snap.position_sec = 0.0;
+                    true
+                }
+                "error" => {
+                    let err_txt = event
+                        .get("file_error")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Stream playback failed");
+                    let tail = log_path.map(read_mpv_log_tail).unwrap_or_default();
+                    let err_kind = classify_mpv_log_error(&tail, err_txt);
+                    let retryable = matches!(
+                        err_kind,
+                        PlaybackErrorKind::Network | PlaybackErrorKind::Other(_)
+                    );
+                    let is_radio = matches!(snap.current_source, Some(MediaSource::Radio { .. }));
+                    snap.last_error_kind = Some(err_kind);
+                    if is_radio || retryable {
+                        let vid = snap.state.video_id().unwrap_or_default().to_string();
+                        match snap.retry.on_error() {
+                            RetryDecision::Retry { attempt, delay } => {
+                                snap.state = PlayerState::Retrying {
+                                    video_id: vid,
+                                    attempt,
+                                };
+                                snap.retry_at = Some(now + delay);
+                                return true;
+                            }
+                            RetryDecision::Offline if is_radio => {
+                                snap.state = PlayerState::Offline;
+                                snap.retry_at = None;
+                                return true;
+                            }
+                            RetryDecision::Offline => {
+                                snap.retry_at = None;
+                            }
                         }
                     }
+                    let msg = snap.last_error_kind.as_ref().map_or_else(
+                        || "Stream playback failed".to_string(),
+                        PlaybackErrorKind::user_message,
+                    );
+                    snap.state = PlayerState::Error(msg);
+                    true
                 }
-                let msg = snap.last_error_kind.as_ref().map_or_else(
-                    || "Stream playback failed".to_string(),
-                    PlaybackErrorKind::user_message,
-                );
-                snap.state = PlayerState::Error(msg);
-                true
+                _ => false,
             }
-            _ => false,
-        },
+        }
         _ => false,
     }
 }
@@ -325,6 +325,7 @@ fn apply_property_change(
         }
         "pause" => {
             if let Some(paused) = data.as_bool()
+                && (paused || !snap.state.is_connecting()) // `pause=false` is not audio yet
                 && let Some(vid) = snap.state.video_id().map(str::to_string)
             {
                 snap.state = if paused {

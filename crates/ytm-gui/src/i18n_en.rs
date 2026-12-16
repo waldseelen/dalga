@@ -111,7 +111,7 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::NavCollapse => "Collapse sidebar",
         Key::NavExpand => "Expand sidebar",
         Key::PlayerNotPlaying => "Not playing",
-        Key::PlayerPlayHint => "Double-click any track or press Play",
+        Key::PlayerPlayHint => "Pick a track or press Play",
         Key::PlayerPlay => "Play",
         Key::PlayerPause => "Pause",
         Key::PlayerPrev => "Previous track",

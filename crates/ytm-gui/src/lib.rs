@@ -41,6 +41,8 @@ pub mod mini_player;
 pub mod navigation;
 pub mod notifications;
 pub mod overlays;
+mod play_intent;
+pub mod play_latency;
 pub mod play_queue;
 pub mod play_queue_types;
 pub mod playback_favorites;
