@@ -111,22 +111,19 @@ pub(crate) fn load_saved_client(
     ))
 }
 
+/// Radio/Local modes never read credentials or touch YouTube.
+pub(crate) fn youtube_enabled(cfg: &GuiAppConfig) -> bool {
+    cfg.app_mode.is_none_or(|mode| mode.yt_enabled())
+}
+
 pub(crate) fn hydrate_gui_startup_state(
     store: &SqliteStore,
     policy: MutationPolicy,
     tx: &Sender<WorkerEvent>,
 ) {
     let _ = tx.send(WorkerEvent::MutationPolicyLoaded(policy));
-    if let Ok(records) = store.load_all_cached_playlist_records() {
-        for rec in records {
-            if let Some(manifest) = rec.manifest {
-                let _ = tx.send(WorkerEvent::PlaylistManifestLoaded {
-                    playlist_id: rec.playlist.id,
-                    manifest,
-                });
-            }
-        }
-    }
+    // Playlist manifests come from `handle_bootstrap` with the playlist cache. Radio/Local skip
+    // them; the mode picker sends `Bootstrap` again on a switch to YouTube.
     if let Ok(entries) = load_persisted_staged_entries(store)
         && !entries.is_empty()
     {

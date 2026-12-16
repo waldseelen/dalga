@@ -20,7 +20,7 @@ use crate::worker_auth::{
 use crate::worker_auth_finish::{finish_auth_import, import_auth_file_cmd};
 use crate::worker_exec::{
     cache_fetched_playlist, hydrate_gui_startup_state, load_playlist_with_manifest,
-    load_saved_client, persist_staged_entries, sync_library_cache,
+    load_saved_client, persist_staged_entries, sync_library_cache, youtube_enabled,
 };
 use crate::worker_index::spawn_index_all_job;
 use crate::worker_media::{handle_interactive_cmd, spawn_backup_job};
@@ -119,7 +119,7 @@ async fn worker_loop(
         }
     };
     // Radio/Local modes never read credentials: no auth.json, no keyring, no network.
-    let yt_enabled = config.app_mode.is_none_or(|mode| mode.yt_enabled());
+    let yt_enabled = youtube_enabled(&config);
     let client = if yt_enabled {
         load_saved_client(&paths, &config).ok()
     } else {
@@ -377,3 +377,7 @@ async fn handle_cmd(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "worker_startup_tests.rs"]
+mod startup_tests;

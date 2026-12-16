@@ -163,7 +163,7 @@ pub(crate) async fn handle_bootstrap(
     use ytm_store::SnapshotStore;
 
     // Radio/Local modes: zero credential reads, zero cache hydration, zero network.
-    if state.config.app_mode.is_some_and(|mode| !mode.yt_enabled()) {
+    if !crate::worker_exec::youtube_enabled(&state.config) {
         let _ = tx.send(crate::state::WorkerEvent::YtStartupSkipped);
         return;
     }
