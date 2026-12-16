@@ -50,22 +50,20 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::DlTorrentBadFolder => "İndirme klasörü yok. Var olan bir klasör seçin.",
         Key::AuthBrowserTitle => "Tarayıcıdan içeri aktar",
         Key::AuthBrowserNote => {
-            "Yerel bir profildeki oturum açık YouTube çerezlerini okur. En iyi Firefox çalışır; Chrome, Edge ve Brave reddedebilir (uygulamaya bağlı şifreleme). Olmazsa aşağıdaki elle aktarmayı kullan."
+            "Yerel bir tarayıcıda kayıtlı YouTube Music oturumunu kullanır. En iyi Firefox çalışır; Chrome, Edge ve Brave reddedebilir. Olmazsa aşağıdaki elle adımları kullan."
         }
         Key::AuthManualTitle => "Elle aktar (her tarayıcıda çalışır)",
         Key::AuthHowStep1 => {
             "1. music.youtube.com'da oturum aç, F12'ye bas, Network sekmesini aç ve F5'e bas."
         }
         Key::AuthHowStep2 => {
-            "2. Bir 'youtubei/v1' isteğine tıkla, sağ tık -> Copy -> Copy as cURL (veya Copy request headers)."
+            "2. Adı 'browse' ile başlayan bir isteğe sağ tıkla -> Copy -> Copy as cURL (veya Copy request headers)."
         }
         Key::AuthHowStep3 => "3. Aşağıya yapıştır (Ctrl+V) ve Doğrula ve Kaydet'e bas.",
         Key::AuthHowFile => {
             "Ya da oturum açıkken bir tarayıcı eklentisiyle cookies.txt dışa aktar, sonra Dosyadan İçeri Aktar...'a basıp seç."
         }
-        Key::AuthPasteHint => {
-            "İstek başlıklarını, bir cURL komutunu, Cookie metnini veya dosya yolunu buraya yapıştır"
-        }
+        Key::AuthPasteHint => "Kopyaladığını veya bir dosya yolunu buraya yapıştır",
         Key::AuthFileHover => {
             "cookies.txt, başlıklar veya browser.json için dosya seçici açar. Kutuya yazılan dosya yolu doğrudan kullanılır."
         }
@@ -94,6 +92,20 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::AuthCheckFailed => "YouTube oturumun denetlenemedi.",
         Key::AuthTryAgain => "Yeniden dene",
         Key::AuthChecking => "Oturumun denetleniyor…",
+        Key::AccountConnect => "Bağlan",
+        Key::AccountReconnect => "Yeniden bağlan",
+        Key::AccountCancel => "Vazgeç",
+        Key::AccountConnected => "Bağlı",
+        Key::AccountNotConnected => "Bağlı değil",
+        Key::AccountExpired => "Oturum sona erdi",
+        Key::AccountUnreachable => "YouTube'a ulaşılamıyor",
+        Key::AccountConnecting => "Bağlanıyor…",
+        Key::AccountOpeningBrowser => "Tarayıcın açılıyor…",
+        Key::AccountWaitingBrowser => {
+            "Tarayıcı bekleniyor… Orada Dalga'ya izin ver ve istenirse YouTube Music'e giriş yap."
+        }
+        Key::AccountVerifying => "Doğrulanıyor…",
+        Key::AccountOtherWays => "Diğer giriş yolları",
         _ => "",
     }
 }

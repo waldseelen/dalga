@@ -68,22 +68,18 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::CloseActionMinimize => "Minimize to taskbar",
         Key::CloseActionHideWindow => "Hide window (keep running)",
         Key::SettingsShortcutsHeading => "Keyboard & Media Shortcuts",
-        Key::AuthTitle => "InnerTube Authentication",
-        Key::AuthNotSignedIn => "Not authenticated",
-        Key::AuthRefreshSession => "Refresh Session",
-        Key::AuthRefreshingWait => "Waiting for browser session before importing cookies...",
-        Key::AuthImportBrowser => "Import Session from Browser",
-        Key::AuthImportClipboard => "Import from Clipboard (Wayland-safe)",
+        Key::AuthTitle => "Account",
+        Key::AuthImportBrowser => "Use this browser",
+        Key::AuthImportClipboard => "Use clipboard",
         Key::AuthVerifySave => "Verify & Save Credentials",
         Key::AuthClear => "Clear",
         Key::AuthImportFile => "Import from File...",
-        Key::AuthExtConnect => "Connect with Browser Extension",
         Key::AuthExtHint => {
-            "Opens YouTube Music; the Dalga extension (extension folder, loaded unpacked) sends your session back to this app only"
+            "Opens YouTube Music in your browser. The Dalga extension (load the 'extension' folder once) hands your sign-in to this app only."
         }
         Key::AuthAudioQuality => "Audio Stream Quality:",
         Key::AuthBannerExpired => {
-            "Session expired or unauthenticated. Browsing local cache; click Refresh Session to sign in."
+            "Your YouTube Music sign-in ended. Your saved library is still here."
         }
         Key::SidebarLibrary => "Library",
         Key::SidebarLists => "Lists",
@@ -103,7 +99,7 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::SidebarGenreSplit => "Genre Split",
         Key::SidebarSnapshots => "Snapshots",
         Key::SidebarSync => "Sync",
-        Key::SidebarAuth => "Auth",
+        Key::SidebarAuth => "Account",
         Key::SidebarSettings => "Settings",
         Key::NavLibrary => "Library",
         Key::NavStudio => "Studio",
@@ -234,7 +230,6 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::NoAccountBody => {
             "Radio and local files work without an account. Connect one to use YouTube Music."
         }
-        Key::NoAccountConnect => "Connect account",
         Key::NoAccountUseRadio => "Use Radio",
         Key::DlTitle => "Download",
         Key::DlUrlHint => "Paste a video, audio, or playlist URL...",
@@ -295,24 +290,20 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::SysPath => "Path:",
         Key::SysCopy => "Copy",
         Key::SysUnknown => "unknown",
-        Key::AuthActiveSession => "Active Session:",
         Key::AuthAutoImport => "Auto-Import from Browser:",
-        Key::AuthImporting => "Importing cookies...",
-        Key::AuthBridgeActive => "Cookie Bridge: Active (0600 -> web_music/tv)",
-        Key::AuthBridgeAnon => "Cookie Bridge: Anonymous (android fallback)",
-        Key::AuthPendingFmt => "Pending stream config ({}) — applies on next track.",
+        Key::AuthBridgeActive => "Audio streams use your account.",
+        Key::AuthBridgeAnon => "Audio streams play without an account.",
+        Key::AuthPendingFmt => "New audio quality ({}) applies from the next track.",
         Key::AuthApplyNow => "Apply Now",
         Key::AuthDevtools => {
             "DevTools Fallback: On music.youtube.com press F12 -> Network -> click Home or F5 -> filter 'youtubei/v1' -> Copy Request Headers:"
         }
-        Key::AuthClipboardHover => {
-            "Reads system clipboard off the UI thread via wl-paste/xclip (Linux) or the Windows clipboard API without freezing the window."
-        }
+        Key::AuthClipboardHover => "Reads the clipboard and checks the sign-in it holds.",
         Key::AuthNeedPath => {
             "Enter a file path in the box above before clicking 'Import from File...'."
         }
         Key::AuthTip => {
-            "Tip: To avoid clipboard freezes on Wayland, you can also paste a file path (e.g. /tmp/headers.txt) above and click 'Import from File...'."
+            "Tip: you can also paste a file path above and press 'Import from File...'."
         }
         _ => super::en_more::lookup(key),
     }

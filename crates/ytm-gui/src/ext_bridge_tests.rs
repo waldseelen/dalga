@@ -233,3 +233,78 @@ async fn an_unanswered_or_unopened_connect_reports_why() {
         assert_eq!(stages(&events).last(), Some(&last));
     }
 }
+
+/// An opener that reports what it was asked to open instead of launching a browser.
+fn recording_opener(
+    seen: tokio::sync::mpsc::UnboundedSender<(String, Option<String>)>,
+) -> impl FnOnce(&str, Option<&str>) -> bool + Send + 'static {
+    move |url, preferred| {
+        seen.send((url.to_string(), preferred.map(str::to_string)))
+            .is_ok()
+    }
+}
+
+#[tokio::test]
+async fn one_connect_at_a_time_with_the_preferred_browser_until_cancelled() {
+    let pending = Pending::new();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (seen_tx, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let ctx = egui::Context::default();
+    let start = |browser: &str| {
+        let open = recording_opener(seen_tx.clone());
+        start_connect(&pending, Some(browser.to_string()), open, &tx, &ctx)
+    };
+
+    assert!(start("firefox"));
+    let (url, preferred) = seen.recv().await.expect("opened");
+    assert_eq!(preferred.as_deref(), Some("firefox"));
+    assert!(!start("brave"), "a second listener must not be opened");
+
+    pending.cancel(&tx);
+    let events: Vec<WorkerEvent> = rx.try_iter().collect();
+    assert_eq!(stages(&events).last(), Some(&ConnectStage::Cancelled));
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, WorkerEvent::AuthNotice { .. })),
+        "cancelling in the app is not an error"
+    );
+    let port: u16 = url
+        .split_once("#dalga-connect=")
+        .and_then(|(_, rest)| rest.split_once('.'))
+        .and_then(|(port, _)| port.parse().ok())
+        .expect("port in url");
+    let closed = async {
+        while TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), closed)
+        .await
+        .expect("cancel closes the listener");
+
+    pending.cancel(&tx);
+    assert!(rx.try_iter().next().is_none(), "nothing left to cancel");
+    assert!(start("brave"), "a new connect is allowed after a cancel");
+    assert_eq!(
+        seen.recv().await.expect("opened").1.as_deref(),
+        Some("brave")
+    );
+    pending.cancel(&tx);
+}
+
+#[tokio::test]
+async fn a_finished_connect_does_not_block_the_next_one() {
+    let pending = Pending::new();
+    assert!(pending.start(async {}));
+    while !pending.start(async {}) {
+        tokio::task::yield_now().await;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    pending.cancel(&tx);
+    assert!(
+        rx.try_iter().next().is_none(),
+        "a finished connect cannot be cancelled"
+    );
+}

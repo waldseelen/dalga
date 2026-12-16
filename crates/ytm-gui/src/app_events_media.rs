@@ -59,7 +59,7 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
             // Bring Dalga back in front of the browser tab the user was just in.
             crate::win_reveal::force_show_and_focus_main_window("extension connect");
         }
-        WorkerEvent::ConnectProgress(stage) => tracing::debug!(?stage, "connect progress"),
+        WorkerEvent::ConnectProgress(stage) => app.on_connect_progress(stage),
         WorkerEvent::AuthImportFailed(message) => app.auth_import_error = Some(message),
         WorkerEvent::LocalFolderPicked(path) => {
             let folder = path.to_string_lossy().into_owned();

@@ -68,23 +68,17 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::CloseActionMinimize => "Görev çubuğuna küçült",
         Key::CloseActionHideWindow => "Pencereyi gizle (arkada çalış)",
         Key::SettingsShortcutsHeading => "Klavye ve Medya Kısayolları",
-        Key::AuthTitle => "InnerTube Kimlik Doğrulama",
-        Key::AuthNotSignedIn => "Oturum açık değil",
-        Key::AuthRefreshSession => "Oturumu Yenile",
-        Key::AuthRefreshingWait => "Tarayıcı oturumu bekleniyor, çerezler içeri aktarılacak...",
-        Key::AuthImportBrowser => "Tarayıcıdan Oturum Al",
-        Key::AuthImportClipboard => "Panodan İçeri Aktar (Wayland güvenli)",
+        Key::AuthTitle => "Hesap",
+        Key::AuthImportBrowser => "Bu tarayıcıyı kullan",
+        Key::AuthImportClipboard => "Panodan al",
         Key::AuthVerifySave => "Doğrula ve Kaydet",
         Key::AuthClear => "Temizle",
         Key::AuthImportFile => "Dosyadan İçeri Aktar...",
-        Key::AuthExtConnect => "Tarayıcı Eklentisiyle Bağlan",
         Key::AuthExtHint => {
-            "YouTube Music'i açar; Dalga eklentisi (extension klasörü, paketlenmemiş yüklenir) oturumu yalnızca bu uygulamaya gönderir"
+            "YouTube Music'i tarayıcında açar. Dalga eklentisi ('extension' klasörünü bir kez yükle) oturumunu yalnızca bu uygulamaya verir."
         }
         Key::AuthAudioQuality => "Ses Akış Kalitesi:",
-        Key::AuthBannerExpired => {
-            "Oturum süresi dolmuş veya giriş yapılmamış. Yerel önbellek gösteriliyor; yenilemek için Oturumu Yenile'ye tıklayın."
-        }
+        Key::AuthBannerExpired => "YouTube Music oturumun sona erdi. Kayıtlı kitaplığın duruyor.",
         Key::SidebarLibrary => "Kitaplık",
         Key::SidebarLists => "Listeler",
         Key::SidebarAllTracks => "Tüm Şarkılar",
@@ -103,7 +97,7 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::SidebarGenreSplit => "Türe Böl",
         Key::SidebarSnapshots => "Anlık Görüntüler",
         Key::SidebarSync => "Eşitleme",
-        Key::SidebarAuth => "Oturum",
+        Key::SidebarAuth => "Hesap",
         Key::SidebarSettings => "Ayarlar",
         Key::NavLibrary => "Kütüphane",
         Key::NavStudio => "Studio",
@@ -236,7 +230,6 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::NoAccountBody => {
             "Radyo ve yerel dosyalar hesapsız çalışır. YouTube Music için hesap bağla."
         }
-        Key::NoAccountConnect => "Hesap bağla",
         Key::NoAccountUseRadio => "Radyoyu kullan",
         Key::DlTitle => "İndir",
         Key::DlUrlHint => "Video, ses veya çalma listesi URL'si yapıştır...",
@@ -297,24 +290,20 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::SysPath => "Yol:",
         Key::SysCopy => "Kopyala",
         Key::SysUnknown => "bilinmiyor",
-        Key::AuthActiveSession => "Etkin Oturum:",
         Key::AuthAutoImport => "Tarayıcıdan Otomatik İçeri Aktar:",
-        Key::AuthImporting => "Çerezler içe aktarılıyor...",
-        Key::AuthBridgeActive => "Çerez Köprüsü: Etkin (0600 -> web_music/tv)",
-        Key::AuthBridgeAnon => "Çerez Köprüsü: Anonim (android yedeği)",
-        Key::AuthPendingFmt => "Bekleyen akış ayarı ({}) - sonraki parçada uygulanır.",
+        Key::AuthBridgeActive => "Ses akışları hesabını kullanıyor.",
+        Key::AuthBridgeAnon => "Ses akışları hesapsız çalıyor.",
+        Key::AuthPendingFmt => "Yeni ses kalitesi ({}) sonraki parçadan itibaren geçerli.",
         Key::AuthApplyNow => "Şimdi Uygula",
         Key::AuthDevtools => {
             "Alternatif (DevTools): music.youtube.com'da F12 -> Network -> Home'a tıkla veya F5 -> 'youtubei/v1' filtrele -> Copy Request Headers:"
         }
-        Key::AuthClipboardHover => {
-            "Sistem panosunu arayüz iş parçacığının dışında wl-paste/xclip (Linux) veya Windows pano API ile okur; pencere donmaz."
-        }
+        Key::AuthClipboardHover => "Panoyu okur ve içindeki oturumu doğrular.",
         Key::AuthNeedPath => {
             "'Dosyadan İçeri Aktar...' düğmesine basmadan önce yukarıdaki kutuya bir dosya yolu gir."
         }
         Key::AuthTip => {
-            "İpucu: Wayland'de pano donmalarını önlemek için yukarıya bir dosya yolu (örn. /tmp/headers.txt) yapıştırıp 'Dosyadan İçeri Aktar...' düğmesine basabilirsin."
+            "İpucu: yukarıya bir dosya yolu yapıştırıp 'Dosyadan İçeri Aktar...' düğmesine de basabilirsin."
         }
         _ => super::tr_more::lookup(key),
     }

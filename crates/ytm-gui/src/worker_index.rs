@@ -118,7 +118,7 @@ pub(crate) fn spawn_index_all_job(
     let Some(client) = state.client.as_ref().map(Arc::clone) else {
         let _ = tx.send(WorkerEvent::StatusToast {
             ok: false,
-            message: "Not authenticated: sign in under Settings & Auth first.".to_string(),
+            message: "Not signed in: sign in to YouTube Music first.".to_string(),
         });
         return;
     };

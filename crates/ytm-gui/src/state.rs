@@ -177,7 +177,7 @@ impl GuiTab {
             Self::GenreSplit => "Genre Split",
             Self::Snapshots => "Snapshots",
             Self::Sync => "Sync",
-            Self::Auth => "Auth",
+            Self::Auth => "Account",
             Self::Settings => "Settings",
         }
     }

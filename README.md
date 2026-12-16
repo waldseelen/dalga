@@ -31,7 +31,7 @@ Instead of wrapping YouTube Music in Electron or a heavy browser process, **Dalg
 
 - **Zero Electron / WebView Overhead:** Native `eframe`/`egui` desktop studio (`dalga`), terminal dashboard (`dalga-cli tui`), and scriptable CLI (`dalga-cli`).
 - **Offline-First Resilience:** SQLite-backed library, playlists, Home shelves, and lyrics cache (`schema v4`) hydrate instantly on launch and remain browsable even when your network or session goes offline.
-- **No Unattended Background Scraping:** Uses your existing YouTube Music browser cookies explicitly on demand—plus a one-click **Refresh Session** flow that opens YouTube Music and imports the renewed session once ready.
+- **No Unattended Background Scraping:** Uses your existing YouTube Music browser sign-in explicitly on demand, with one **Connect / Reconnect** button that hands the session over through the Dalga browser extension.
 - **Safety-Locked Playlist Engineering:** `FetchManifest` completeness checks, `PlanFingerprint` staleness guards, chunked verified writes, SQLite pre-mutation snapshots with restore diffs, and `StrictLock` / `QuickLike` controls.
 
 ---
@@ -162,10 +162,10 @@ windowrulev2 = float, title:^(Dalga Mini)$
 
 ---
 
-## Authentication & Session Refresh
+## Signing In
 
 1. Sign in to `https://music.youtube.com` in Chrome, Brave, Edge, or Firefox.
-2. When an existing session expires, click **Refresh Session** on the warning banner or in **Settings & Auth** to launch YouTube Music in your browser and re-import automatically, **or** paste DevTools request headers manually / via CLI:
+2. Press **Connect** (or **Reconnect** when the sign-in ended) in the top bar. It uses the browser extension below. Other ways to sign in are on the **Settings → Account** page, or use the CLI:
 
 ```bash
 # Linux
@@ -185,8 +185,8 @@ Get-Content headers.txt -Raw | .\dalga-cli.exe auth import
 
 ### Connect with the browser extension (Chrome, Edge, Brave)
 
-Load the `extension/` folder once as an unpacked extension in your default browser (steps in
-[`extension/README.md`](extension/README.md)). After that, **Auth → Connect with Browser Extension**
+Load the `extension/` folder once as an unpacked extension in your browser (the preferred external browser from Settings, otherwise the system default; steps in
+[`extension/README.md`](extension/README.md)). After that, **Connect**
 opens YouTube Music, the extension asks for confirmation and hands the session to Dalga over
 `127.0.0.1`. The local port is open only while Dalga waits and accepts one answer.
 

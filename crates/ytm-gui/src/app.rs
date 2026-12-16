@@ -12,7 +12,6 @@ use ytm_ops::{DedupePlan, DiffPlan, HealthReport, SortPlan};
 use ytm_store::{AppPaths, ExportFormat, Snapshot, SnapshotMetadata};
 
 use crate::artwork::ArtworkCache;
-use crate::browser_launch::SessionRefreshState;
 use crate::command_palette::FocusPane;
 use crate::draft_cache::DraftCache;
 use crate::greetings::GreetingScheduler;
@@ -79,7 +78,7 @@ pub struct YtmGuiApp {
     pub(crate) start_instant: Instant,
     pub(crate) search_controller: SearchController,
     pub(crate) search_bar_rect: egui::Rect,
-    pub(crate) session_refresh: SessionRefreshState,
+    pub(crate) connect_stage: Option<crate::account_state::ConnectStage>,
     pub(crate) offline_mode: bool,
     pub(crate) pending_copy_url: Option<String>,
     pub(crate) right_drawer: RightDrawerTab,
@@ -241,14 +240,16 @@ impl eframe::App for YtmGuiApp {
 
         let now_ms = self.now_ms();
         let palette = self.theme_state.palette;
+        let mut account_click = None;
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             self.search_bar_rect = show_top_bar(
                 ui,
                 TopBarCtx {
                     lang,
                     palette: &palette,
+                    account: self.account_view(),
+                    account_click: &mut account_click,
                     session: &self.session,
-                    auth_browser: self.auth_browser,
                     active_tab: &mut self.active_tab,
                     selected_playlist_id: &mut self.selected_playlist_id,
                     nav_history: &mut self.nav_history,
@@ -268,7 +269,7 @@ impl eframe::App for YtmGuiApp {
                 },
             );
         });
-
+        self.on_account_click(account_click);
         crate::studio_menu::show_top_workspace_nav(
             ctx,
             &palette,
@@ -276,7 +277,6 @@ impl eframe::App for YtmGuiApp {
             &mut self.active_tab,
             self.sync_queue.len(),
         );
-        crate::session_banner::show_session_offline_banner(ctx, self, &palette, lang);
 
         if self.batch_progress.is_some() {
             egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {

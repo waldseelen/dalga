@@ -14,7 +14,6 @@ use ytm_store::{ExportFormat, LocalPlaylist, LocalTrack, Snapshot, SnapshotMetad
 
 use crate::account_state::{ConnectStage, SessionError};
 use crate::auth_store::AudioQuality;
-use crate::browser_launch::SessionRefreshState;
 use crate::state::{ConfirmedMutation, DispatchEntryOutcome, GuiAppConfig, JobId, MutationPolicy};
 use crate::sync_queue::StagedEntry;
 use crate::worker_auth::BrowserKind;
@@ -33,6 +32,8 @@ pub enum WorkerCmd {
     ImportClipboardAuth,
     /// Open YouTube Music and wait for the Dalga browser extension to hand over the session.
     ConnectWithExtension,
+    /// Stop waiting for the extension.
+    CancelConnect,
     /// Open the native file picker for a cookies.txt / headers file, then import it.
     PickAuthFile,
     LoadPlaylist(String),
@@ -245,7 +246,6 @@ pub enum WorkerEvent {
         req_id: u64,
         result: Result<SearchPage, String>,
     },
-    SessionRefreshProgress(SessionRefreshState),
     LibraryCacheHydrated(Vec<PlaylistSummary>),
     CatalogSearchResults {
         query: String,

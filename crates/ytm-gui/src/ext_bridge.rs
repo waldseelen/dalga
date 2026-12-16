@@ -44,8 +44,39 @@ pub(crate) enum Received {
     TimedOut,
 }
 
-/// The pending connect, so starting a new one cancels the old listener.
-static PENDING: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+/// The one connect that may be pending.
+struct Pending(Mutex<Option<JoinHandle<()>>>);
+
+impl Pending {
+    const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    /// Spawn `connect` unless one is still running; `false` when it was not started.
+    fn start(&self, connect: impl Future<Output = ()> + Send + 'static) -> bool {
+        let Ok(mut slot) = self.0.lock() else {
+            return false;
+        };
+        if slot.as_ref().is_some_and(|task| !task.is_finished()) {
+            return false;
+        }
+        *slot = Some(tokio::spawn(connect));
+        true
+    }
+
+    /// Stop a running connect and report `Cancelled`; a finished one is left alone.
+    fn cancel(&self, tx: &Sender<WorkerEvent>) {
+        let task = self.0.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(task) = task
+            && !task.is_finished()
+        {
+            task.abort();
+            send_stage(tx, ConnectStage::Cancelled);
+        }
+    }
+}
+
+static PENDING: Pending = Pending::new();
 
 /// 128-bit one-time key from the OS random source, hex encoded.
 fn new_key() -> String {
@@ -205,7 +236,6 @@ async fn run_connect(
         return;
     }
     send_stage(tx, ConnectStage::WaitingForBrowser);
-    send_notice(tx, true, "Waiting for the Dalga browser extension...");
     ctx.request_repaint();
     match tokio::time::timeout(window, receive(listener, key)).await {
         Ok(Received::Import(body)) => {
@@ -240,14 +270,34 @@ fn fail(tx: &Sender<WorkerEvent>, reason: ConnectFailure, message: &str) {
     send_notice(tx, false, message);
 }
 
-/// Start a connect: open the browser and wait for the extension. Replaces a pending connect.
+/// Launch `url` with the preferred browser; `false` when it could not.
+fn open_in_browser(url: &str, preferred: Option<&str>) -> bool {
+    crate::browser_launch::open_url_in_browser(url, preferred).is_ok()
+}
+
+/// Start a connect: open the browser and wait for the extension. Ignored while one is pending.
 pub(crate) fn spawn_connect(
     preferred_browser: Option<String>,
     tx: &Sender<WorkerEvent>,
     ctx: &egui::Context,
 ) {
+    start_connect(&PENDING, preferred_browser, open_in_browser, tx, ctx);
+}
+
+/// End the pending connect, if any, closing its listener.
+pub(crate) fn cancel_connect(tx: &Sender<WorkerEvent>) {
+    PENDING.cancel(tx);
+}
+
+fn start_connect(
+    pending: &Pending,
+    preferred_browser: Option<String>,
+    opener: impl FnOnce(&str, Option<&str>) -> bool + Send + 'static,
+    tx: &Sender<WorkerEvent>,
+    ctx: &egui::Context,
+) -> bool {
     let (tx, ctx) = (tx.clone(), ctx.clone());
-    let task = tokio::spawn(async move {
+    pending.start(async move {
         let Ok(listener) = TcpListener::bind(("127.0.0.1", 0)).await else {
             fail(
                 &tx,
@@ -257,17 +307,10 @@ pub(crate) fn spawn_connect(
             ctx.request_repaint();
             return;
         };
-        let open = |url: &str| {
-            crate::browser_launch::open_url_in_browser(url, preferred_browser.as_deref()).is_ok()
-        };
+        let open = |url: &str| opener(url, preferred_browser.as_deref());
         run_connect(listener, new_key(), CONNECT_WINDOW, open, &tx, &ctx).await;
         ctx.request_repaint();
-    });
-    if let Ok(mut pending) = PENDING.lock()
-        && let Some(old) = pending.replace(task)
-    {
-        old.abort();
-    }
+    })
 }
 
 #[cfg(test)]

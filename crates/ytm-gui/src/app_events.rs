@@ -117,9 +117,6 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                 app.search_controller.apply_live_results(req_id, page);
             }
         }
-        WorkerEvent::SessionRefreshProgress(st) => {
-            app.session_refresh = st;
-        }
         WorkerEvent::Progress {
             done,
             total,

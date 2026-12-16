@@ -19,14 +19,29 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             None => {}
         }
     } else {
-        show_tab_bar(ui, &mut app.active_tab, sync_len);
+        let lang = app.lang();
+        show_tab_bar(ui, lang, &mut app.active_tab, sync_len);
     }
 
     // No credentials: YouTube-backed tabs show a connect card instead of error banners.
-    if app.no_account && app.active_tab.requires_account() {
+    // Any other account problem, or a running connect, shows as a slim strip above the content.
+    if app.active_tab.requires_account() {
         let lang = app.lang();
-        views::connect_account::show(ui, lang, &mut app.active_tab);
-        return;
+        let view = app.account_view();
+        if app.no_account {
+            let action = views::connect_account::show(ui, lang, view, &mut app.active_tab);
+            if let Some(action) = action {
+                app.run_account_action(action);
+            }
+            return;
+        }
+        if view.needs_strip() {
+            let palette = app.theme_state.palette;
+            if let Some(action) = views::account_strip::status_row(ui, lang, &palette, view) {
+                app.run_account_action(action);
+            }
+            ui.separator();
+        }
     }
 
     let sel_id = app.selected_playlist_id.as_deref();
@@ -48,7 +63,6 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 });
             }
             let lang = app.lang();
-            let mut open_auth = false;
             pending_actions = views::browse::show(
                 ui,
                 views::browse::BrowseCtx {
@@ -57,9 +71,6 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     browse_target: &mut app.browse_target,
                     browse_state: &app.browse_state,
                     browse_from_cache: app.browse_from_cache,
-                    session_expired: matches!(&app.session, AsyncState::Failed(e) if e.is_expired()),
-                    auth_browser: app.auth_browser,
-                    open_auth: &mut open_auth,
                     play_queue: &app.play_queue,
                     playlists,
                     sync_queue: &mut app.sync_queue,
@@ -68,9 +79,6 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     cmd_tx: &app.cmd_tx,
                 },
             );
-            if open_auth {
-                app.active_tab = GuiTab::Auth;
-            }
         }
         GuiTab::Radio => {
             views::radio::show(ui, app);
@@ -280,10 +288,11 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 .is_active()
                 .then_some(snap.pending_configure)
                 .flatten();
-            let (apply_now, trigger_refresh) = views::auth::show(
+            let view = app.account_view();
+            let (apply_now, account_action) = views::auth::show(
                 ui,
                 lang,
-                &app.session,
+                (&app.session, view),
                 views::auth::ImportFields {
                     raw_input: &mut app.auth_raw_input,
                     browser: &mut app.auth_browser,
@@ -293,7 +302,6 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     quality: &mut app.audio_quality,
                     cookie_bridge_active: app.cookie_bridge_active,
                     pending_quality,
-                    refresh_state: &app.session_refresh,
                     pal: app.theme_state.palette,
                 },
                 &app.cmd_tx,
@@ -301,8 +309,8 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             if apply_now {
                 app.player.apply_pending_configure();
             }
-            if trigger_refresh {
-                app.trigger_session_refresh();
+            if let Some(action) = account_action {
+                app.run_account_action(action);
             }
         }
         GuiTab::Settings => {

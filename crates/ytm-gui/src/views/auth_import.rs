@@ -4,9 +4,7 @@ use std::sync::mpsc::Sender;
 
 use eframe::egui;
 
-use crate::browser_launch::SessionRefreshState;
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, icon_text_button};
 use crate::state::{BrowserKind, WorkerCmd};
 use crate::theme::Palette;
 use crate::views::layout_helpers::section_card;
@@ -22,7 +20,6 @@ pub struct ImportPanel<'a> {
     pub lang: ResolvedLang,
     pub pal: Palette,
     pub fields: ImportFields<'a>,
-    pub refresh_state: &'a SessionRefreshState,
 }
 
 /// `true` when the pasted text is a lone file path rather than headers/cookies to import.
@@ -31,8 +28,8 @@ pub(crate) fn looks_like_path(text: &str) -> bool {
     !t.is_empty() && !t.contains('\n') && !t.contains('=') && !t.contains(": ") && t.len() < 400
 }
 
-/// Draw both import paths; returns `true` when the guided session refresh was requested.
-pub fn show(ui: &mut egui::Ui, panel: ImportPanel<'_>, cmd_tx: &Sender<WorkerCmd>) -> bool {
+/// The other ways to sign in, collapsed: browser import, paste, file, clipboard.
+pub fn show(ui: &mut egui::Ui, panel: ImportPanel<'_>, cmd_tx: &Sender<WorkerCmd>) {
     let ImportPanel {
         lang,
         pal,
@@ -42,11 +39,28 @@ pub fn show(ui: &mut egui::Ui, panel: ImportPanel<'_>, cmd_tx: &Sender<WorkerCmd
                 browser,
                 import_error,
             },
-        refresh_state,
     } = panel;
-    let mut trigger_refresh = false;
+    egui::CollapsingHeader::new(tr(lang, Key::AccountOtherWays))
+        .id_salt("account_other_ways")
+        .default_open(false)
+        .show(ui, |ui| {
+            browser_card(ui, lang, &pal, browser, import_error, cmd_tx);
+            ui.add_space(8.0);
+            manual_card(ui, lang, &pal, raw_input, import_error, cmd_tx);
+        });
+    // Outside the fold, so a failure is never hidden.
+    show_import_error(ui, lang, import_error);
+}
 
-    section_card(ui, Some(tr(lang, Key::AuthBrowserTitle)), &pal, |ui| {
+fn browser_card(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
+    browser: &mut BrowserKind,
+    import_error: &mut Option<String>,
+    cmd_tx: &Sender<WorkerCmd>,
+) {
+    section_card(ui, Some(tr(lang, Key::AuthBrowserTitle)), pal, |ui| {
         ui.label(tr(lang, Key::AuthBrowserNote));
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt("auth_browser_combo")
@@ -60,40 +74,19 @@ pub fn show(ui: &mut egui::Ui, panel: ImportPanel<'_>, cmd_tx: &Sender<WorkerCmd
                 *import_error = None;
                 let _ = cmd_tx.send(WorkerCmd::ImportBrowserAuth(*browser));
             }
-            if icon_text_button(
-                ui,
-                Icon::Refresh,
-                tr(lang, Key::AuthRefreshSession),
-                13.0,
-                !refresh_state.is_busy(),
-            )
-            .clicked()
-            {
-                trigger_refresh = true;
-            }
         });
-        match refresh_state {
-            SessionRefreshState::WaitingToImport { .. } | SessionRefreshState::Opening => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tr(lang, Key::AuthRefreshingWait));
-                });
-            }
-            SessionRefreshState::Importing => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tr(lang, Key::AuthImporting));
-                });
-            }
-            SessionRefreshState::Failed(err) => {
-                ui.colored_label(ui.visuals().error_fg_color, err);
-            }
-            _ => {}
-        }
     });
+}
 
-    ui.add_space(8.0);
-    section_card(ui, Some(tr(lang, Key::AuthManualTitle)), &pal, |ui| {
+fn manual_card(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
+    raw_input: &mut String,
+    import_error: &mut Option<String>,
+    cmd_tx: &Sender<WorkerCmd>,
+) {
+    section_card(ui, Some(tr(lang, Key::AuthManualTitle)), pal, |ui| {
         ui.label(tr(lang, Key::AuthHowStep1));
         ui.label(tr(lang, Key::AuthHowStep2));
         ui.label(tr(lang, Key::AuthHowStep3));
@@ -122,14 +115,6 @@ pub fn show(ui: &mut egui::Ui, panel: ImportPanel<'_>, cmd_tx: &Sender<WorkerCmd
                 let _ = cmd_tx.send(WorkerCmd::ImportAuth(raw_input.clone()));
             }
             if ui
-                .button(tr(lang, Key::AuthExtConnect))
-                .on_hover_text(tr(lang, Key::AuthExtHint))
-                .clicked()
-            {
-                *import_error = None;
-                let _ = cmd_tx.send(WorkerCmd::ConnectWithExtension);
-            }
-            if ui
                 .button(tr(lang, Key::AuthImportFile))
                 .on_hover_text(tr(lang, Key::AuthFileHover))
                 .clicked()
@@ -156,9 +141,6 @@ pub fn show(ui: &mut egui::Ui, panel: ImportPanel<'_>, cmd_tx: &Sender<WorkerCmd
         });
         ui.small(tr(lang, Key::AuthTip));
     });
-
-    show_import_error(ui, lang, import_error);
-    trigger_refresh
 }
 
 /// Selectable, copyable error text (read-only `TextEdit`) with copy/dismiss actions.

@@ -1,3 +1,4 @@
+pub(crate) mod account_strip;
 pub mod artist_harvest;
 pub mod auth;
 pub mod auth_import;

@@ -5,6 +5,7 @@ use eframe::egui;
 use ytm_core::{SearchFilter, SessionStatus};
 
 use crate::account_state::SessionError;
+use crate::account_view::AccountView;
 use crate::bar_layout::TopBarLayout;
 use crate::contracts::ThemeMode;
 use crate::i18n::{Key, ResolvedLang, tr};
@@ -12,17 +13,19 @@ use crate::icons::{Icon, icon_button, paint_icon};
 use crate::interaction::search_box_with_clear;
 use crate::navigation::NavHistory;
 use crate::search_controller::SearchController;
-use crate::state::{AsyncState, BrowserKind, GuiAppConfig, GuiTab, WorkerCmd};
+use crate::state::{AsyncState, GuiAppConfig, GuiTab, WorkerCmd};
 use crate::status_bus::StatusBus;
 use crate::status_ribbon::{RibbonTiming, show_status_ribbon};
 use crate::sync_queue::SyncQueue;
 use crate::theme::Palette;
+use crate::views::account_strip::{AccountClick, top_button};
 
 pub struct TopBarCtx<'a> {
     pub lang: ResolvedLang,
     pub palette: &'a Palette,
+    pub(crate) account: AccountView,
+    pub(crate) account_click: &'a mut Option<AccountClick>,
     pub session: &'a AsyncState<SessionStatus, SessionError>,
-    pub auth_browser: BrowserKind,
     pub active_tab: &'a mut GuiTab,
     pub selected_playlist_id: &'a mut Option<String>,
     pub nav_history: &'a mut NavHistory,
@@ -182,34 +185,17 @@ fn render_search_slot(
 }
 
 fn render_right_controls(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &TopBarLayout) {
-    let (profile_icon, profile_tip) = match ctx.session {
-        AsyncState::Ready(s) => (
-            Icon::Settings,
-            format!(
-                "{} ({}) — {}",
-                s.account_name.as_deref().unwrap_or("Signed in"),
-                s.channel_handle.as_deref().unwrap_or("-"),
-                tr(ctx.lang, Key::SidebarSettings)
-            ),
+    let tooltip = match ctx.session {
+        AsyncState::Ready(s) if ctx.account == AccountView::Connected => format!(
+            "{} ({})",
+            s.account_name
+                .as_deref()
+                .unwrap_or(tr(ctx.lang, Key::AccountConnected)),
+            s.channel_handle.as_deref().unwrap_or("-"),
         ),
-        AsyncState::Failed(err) if err.is_expired() => (
-            Icon::User,
-            format!("{} — Auth Settings", tr(ctx.lang, Key::AuthNotSignedIn)),
-        ),
-        AsyncState::Failed(err) => (Icon::User, tr(ctx.lang, err.key()).to_string()),
-        _ => (
-            Icon::Settings,
-            tr(ctx.lang, Key::SidebarSettings).to_string(),
-        ),
+        _ => tr(ctx.lang, ctx.account.message()).to_string(),
     };
-    if icon_button(ui, profile_icon, 15.0, true, &profile_tip).clicked() {
-        *ctx.active_tab = if matches!(ctx.session, AsyncState::Failed(_)) {
-            GuiTab::Auth
-        } else {
-            GuiTab::Settings
-        };
-    }
-
+    *ctx.account_click = top_button(ui, ctx.lang, ctx.account, &tooltip);
     let sync_len = ctx.sync_queue.entries().len();
     let drawer_label = if !layout.show_brand_title {
         if sync_len > 0 {
@@ -256,17 +242,6 @@ fn render_right_controls(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &To
         .clicked()
     {
         *ctx.sync_drawer_open = !*ctx.sync_drawer_open;
-    }
-
-    if matches!(ctx.session, AsyncState::Failed(err) if err.is_expired())
-        && ui
-            .small_button("Import Session")
-            .on_hover_text("One-click browser cookie import")
-            .clicked()
-    {
-        let _ = ctx
-            .cmd_tx
-            .send(WorkerCmd::ImportBrowserAuth(ctx.auth_browser));
     }
 
     if icon_button(

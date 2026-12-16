@@ -95,7 +95,7 @@ pub fn show_command_palette(
                         ("Studio Tool: Health Scanner", GuiTab::Health),
                         ("Studio Tool: Genre Split", GuiTab::GenreSplit),
                         ("Safety & History: Snapshots", GuiTab::Snapshots),
-                        ("Settings & Auth: Application Settings", GuiTab::Settings),
+                        ("Settings: Application Settings", GuiTab::Settings),
                     ];
 
                     for (label, tab) in commands {
@@ -118,9 +118,9 @@ pub fn show_command_palette(
                         *sync_drawer_open = !*sync_drawer_open;
                         close_now = true;
                     }
-                    if (needle.is_empty() || "settings auth config".contains(&needle))
+                    if (needle.is_empty() || "settings account sign in auth config".contains(&needle))
                         && ui
-                            .selectable_label(false, "Workspace: Settings & Auth")
+                            .selectable_label(false, "Workspace: Account")
                             .clicked()
                     {
                         *active_tab = GuiTab::Auth;

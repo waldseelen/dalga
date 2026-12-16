@@ -6,6 +6,7 @@ pub const HISTORY_CAP: usize = 50;
 pub const ACTION_RESULT_TTL_MS: u64 = 5_000;
 pub const CONTEXT_HINT_TTL_MS: u64 = 8_000;
 pub const GREETING_TTL_MS: u64 = 10_000;
+pub const PASSING_ERROR_TTL_MS: u64 = 30_000;
 
 /// Priority-ordered status message bus with sticky errors and a 50-item history ring.
 #[derive(Debug, Clone, Default)]
@@ -113,6 +114,29 @@ impl StatusBus {
                 undo_entry_id: None,
                 offer_sync_link: false,
             }
+        };
+        self.push_spec(msg)
+    }
+
+    /// An error that expires by itself, for results the UI also shows as state elsewhere.
+    pub fn push_passing_error(
+        &mut self,
+        category: StatusCategory,
+        text: impl Into<String>,
+        now_ms: u64,
+    ) -> u64 {
+        self.next_id = self.next_id.saturating_add(1);
+        let msg = StatusMessage {
+            id: self.next_id,
+            priority: StatusPriority::ErrorWarning,
+            category,
+            text: text.into(),
+            is_error: true,
+            sticky: false,
+            ttl_ms: Some(PASSING_ERROR_TTL_MS),
+            created_at_ms: now_ms,
+            undo_entry_id: None,
+            offer_sync_link: false,
         };
         self.push_spec(msg)
     }

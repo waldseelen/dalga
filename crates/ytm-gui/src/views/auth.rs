@@ -4,13 +4,12 @@ use eframe::egui;
 use ytm_core::SessionStatus;
 
 use crate::account_state::SessionError;
+use crate::account_view::{AccountAction, AccountView};
 use crate::auth_store::AudioQuality;
-use crate::browser_launch::SessionRefreshState;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::Icon;
 use crate::state::{AsyncState, WorkerCmd};
 use crate::theme::Palette;
-use crate::views::async_banner;
 pub use crate::views::auth_import::ImportFields;
 use crate::views::layout_helpers::{centered_container, page_header};
 
@@ -18,24 +17,23 @@ pub struct AuthAudioConfig<'a> {
     pub quality: &'a mut AudioQuality,
     pub cookie_bridge_active: bool,
     pub pending_quality: Option<AudioQuality>,
-    pub refresh_state: &'a SessionRefreshState,
     pub pal: Palette,
 }
 
-pub fn show(
+pub(crate) fn show(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
-    session: &AsyncState<SessionStatus, SessionError>,
+    account: (&AsyncState<SessionStatus, SessionError>, AccountView),
     fields: ImportFields<'_>,
     audio: AuthAudioConfig<'_>,
     cmd_tx: &Sender<WorkerCmd>,
-) -> (bool, bool) {
+) -> (bool, Option<AccountAction>) {
     centered_container(ui, crate::tokens::CONTENT_MAX_NARROW, |ui| {
         egui::ScrollArea::vertical()
             .id_salt("auth_panel_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                show_inner(ui, lang, session, fields, audio, cmd_tx)
+                show_inner(ui, lang, account, fields, audio, cmd_tx)
             })
             .inner
     })
@@ -44,11 +42,11 @@ pub fn show(
 fn show_inner(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
-    session: &AsyncState<SessionStatus, SessionError>,
+    (session, view): (&AsyncState<SessionStatus, SessionError>, AccountView),
     fields: ImportFields<'_>,
     audio: AuthAudioConfig<'_>,
     cmd_tx: &Sender<WorkerCmd>,
-) -> (bool, bool) {
+) -> (bool, Option<AccountAction>) {
     page_header(
         ui,
         &audio.pal,
@@ -56,38 +54,15 @@ fn show_inner(
         tr(lang, Key::AuthTitle),
         |_| {},
     );
-    match session {
-        AsyncState::Ready(s) => {
-            ui.colored_label(
-                ui.visuals().selection.stroke.color,
-                format!(
-                    "{} {} ({}) | authuser={} | page_id={}",
-                    tr(lang, Key::AuthActiveSession),
-                    s.account_name
-                        .as_deref()
-                        .unwrap_or(tr(lang, Key::SysUnknown)),
-                    s.channel_handle.as_deref().unwrap_or("-"),
-                    s.auth_user,
-                    s.brand_page_id.as_deref().unwrap_or("-")
-                ),
-            );
-        }
-        AsyncState::Failed(err) => {
-            let text = format!("{} ({})", tr(lang, err.key()), err.detail());
-            async_banner(ui, None, Some(&text));
-        }
-        AsyncState::Loading(msg) => async_banner(ui, Some(msg), None),
-        AsyncState::Idle => {}
-    }
+    let action = account_status(ui, lang, &audio.pal, session, view);
 
     ui.add_space(8.0);
-    let trigger_refresh = crate::views::auth_import::show(
+    crate::views::auth_import::show(
         ui,
         crate::views::auth_import::ImportPanel {
             lang,
             pal: audio.pal,
             fields,
-            refresh_state: audio.refresh_state,
         },
         cmd_tx,
     );
@@ -128,5 +103,45 @@ fn show_inner(
         });
     }
 
-    (apply_now, trigger_refresh)
+    (apply_now, action)
+}
+
+/// Who is signed in, or what is wrong, with the same action the strip offers. A working
+/// account can still connect again, to switch accounts.
+fn account_status(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
+    session: &AsyncState<SessionStatus, SessionError>,
+    view: AccountView,
+) -> Option<AccountAction> {
+    match (view, session) {
+        (AccountView::Connected, AsyncState::Ready(s)) => {
+            let name = s
+                .account_name
+                .as_deref()
+                .unwrap_or(tr(lang, Key::SysUnknown));
+            let text = match s.channel_handle.as_deref() {
+                Some(handle) => format!("{}: {name} ({handle})", tr(lang, view.label())),
+                None => format!("{}: {name}", tr(lang, view.label())),
+            };
+            ui.colored_label(pal.accent_primary, text);
+            connect_button(ui, lang)
+        }
+        (AccountView::Unknown, _) => connect_button(ui, lang),
+        _ => {
+            let action = crate::views::account_strip::status_row(ui, lang, pal, view);
+            if let AsyncState::Failed(err) = session {
+                ui.weak(err.detail());
+            }
+            action
+        }
+    }
+}
+
+fn connect_button(ui: &mut egui::Ui, lang: ResolvedLang) -> Option<AccountAction> {
+    ui.button(tr(lang, Key::AccountConnect))
+        .on_hover_text(tr(lang, Key::AuthExtHint))
+        .clicked()
+        .then_some(AccountAction::Connect)
 }

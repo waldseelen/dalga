@@ -6,7 +6,6 @@ use eframe::egui;
 
 use crate::app::YtmGuiApp;
 use crate::artwork::ArtworkCache;
-use crate::browser_launch::SessionRefreshState;
 use crate::command_palette::FocusPane;
 use crate::draft_cache::DraftCache;
 use crate::greetings::GreetingScheduler;
@@ -65,7 +64,7 @@ impl YtmGuiApp {
             start_instant: Instant::now(),
             search_controller: SearchController::default(),
             search_bar_rect: egui::Rect::NOTHING,
-            session_refresh: SessionRefreshState::Idle,
+            connect_stage: None,
             offline_mode: false,
             pending_copy_url: None,
             right_drawer: RightDrawerTab::Closed,

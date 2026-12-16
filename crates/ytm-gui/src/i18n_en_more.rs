@@ -47,22 +47,20 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::DlTorrentBadFolder => "The download folder does not exist. Pick an existing folder.",
         Key::AuthBrowserTitle => "Import from a browser",
         Key::AuthBrowserNote => {
-            "Reads the signed-in YouTube cookies of a local profile. Firefox works best; Chrome, Edge and Brave may refuse (app-bound encryption). If it fails, use the manual import below."
+            "Uses the YouTube Music sign-in already saved in a local browser. Firefox works best; Chrome, Edge and Brave may refuse. If it fails, use the manual steps below."
         }
         Key::AuthManualTitle => "Manual import (works with any browser)",
         Key::AuthHowStep1 => {
             "1. Sign in at music.youtube.com, press F12, open the Network tab and press F5."
         }
         Key::AuthHowStep2 => {
-            "2. Click a 'youtubei/v1' request, then right-click -> Copy -> Copy as cURL (or Copy request headers)."
+            "2. Right-click a request whose name starts with 'browse' -> Copy -> Copy as cURL (or Copy request headers)."
         }
         Key::AuthHowStep3 => "3. Paste it below (Ctrl+V) and press Verify & Save Credentials.",
         Key::AuthHowFile => {
             "Or export cookies.txt with a browser extension while signed in, then press Import from File... and pick it."
         }
-        Key::AuthPasteHint => {
-            "Paste request headers, a cURL command, a Cookie string, or a file path here"
-        }
+        Key::AuthPasteHint => "Paste what you copied, or a file path, here",
         Key::AuthFileHover => {
             "Opens a file picker for cookies.txt, headers or browser.json. A file path typed in the box is used directly."
         }
@@ -91,6 +89,20 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::AuthCheckFailed => "Couldn't check your YouTube sign-in.",
         Key::AuthTryAgain => "Try again",
         Key::AuthChecking => "Checking your sign-in…",
+        Key::AccountConnect => "Connect",
+        Key::AccountReconnect => "Reconnect",
+        Key::AccountCancel => "Cancel",
+        Key::AccountConnected => "Connected",
+        Key::AccountNotConnected => "Not connected",
+        Key::AccountExpired => "Sign-in ended",
+        Key::AccountUnreachable => "Can't reach YouTube",
+        Key::AccountConnecting => "Connecting…",
+        Key::AccountOpeningBrowser => "Opening your browser…",
+        Key::AccountWaitingBrowser => {
+            "Waiting for the browser… Allow Dalga there, and sign in to YouTube Music if asked."
+        }
+        Key::AccountVerifying => "Verifying…",
+        Key::AccountOtherWays => "Other ways to sign in",
         _ => "",
     }
 }

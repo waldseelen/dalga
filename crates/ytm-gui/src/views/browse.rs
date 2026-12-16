@@ -9,14 +9,14 @@ use crate::icons::{Icon, icon_text_button};
 use crate::navigation::ToastState;
 use crate::play_queue::PlayQueue;
 use crate::playback_ops::PlayAction;
-use crate::state::{AsyncState, BrowserKind, WorkerCmd};
+use crate::state::{AsyncState, WorkerCmd};
 use crate::sync_queue::{StagedOp, SyncQueue};
 use crate::theme::Palette;
 use crate::views::async_banner;
 use crate::views::browse_rows::render_track_row;
 use crate::views::home_cards::{
     ShelfUiEnv, paint_art_box_rounded, render_collapsible_subtitle, render_continue_card,
-    render_import_session_prompt, render_shelf_card, render_skeleton_shelves,
+    render_shelf_card, render_skeleton_shelves,
 };
 use crate::views::layout_helpers::{empty_note, page_header};
 
@@ -26,9 +26,6 @@ pub struct BrowseCtx<'a> {
     pub browse_target: &'a mut String,
     pub browse_state: &'a AsyncState<BrowsePage>,
     pub browse_from_cache: bool,
-    pub session_expired: bool,
-    pub auth_browser: BrowserKind,
-    pub open_auth: &'a mut bool,
     pub play_queue: &'a PlayQueue,
     pub playlists: &'a [PlaylistSummary],
     pub sync_queue: &'a mut SyncQueue,
@@ -45,9 +42,6 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
         browse_target,
         browse_state,
         browse_from_cache,
-        session_expired,
-        auth_browser,
-        open_auth,
         play_queue,
         playlists,
         sync_queue,
@@ -68,21 +62,17 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
     match browse_state {
         AsyncState::Idle => {
             render_continue_card(ui, play_queue, &mut env);
-            if session_expired {
-                render_import_session_prompt(ui, lang, auth_browser, open_auth, cmd_tx);
-            } else {
-                page_header(
-                    ui,
-                    &pal,
-                    Some(Icon::Globe),
-                    tr(lang, Key::BrowseKindHome),
-                    |_| {},
-                );
-                empty_note(ui, &pal, tr(lang, Key::BrowseIntro));
-                if ui.button(tr(lang, Key::BrowseLoadHome)).clicked() {
-                    env.actions
-                        .push(PlayAction::OpenBrowse(BROWSE_HOME.to_string()));
-                }
+            page_header(
+                ui,
+                &pal,
+                Some(Icon::Globe),
+                tr(lang, Key::BrowseKindHome),
+                |_| {},
+            );
+            empty_note(ui, &pal, tr(lang, Key::BrowseIntro));
+            if ui.button(tr(lang, Key::BrowseLoadHome)).clicked() {
+                env.actions
+                    .push(PlayAction::OpenBrowse(BROWSE_HOME.to_string()));
             }
             return actions;
         }
@@ -100,11 +90,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
         }
         AsyncState::Failed(err) => {
             async_banner(ui, None, Some(err.as_str()));
-            if session_expired {
-                render_import_session_prompt(ui, lang, auth_browser, open_auth, cmd_tx);
-            } else if ui.button(tr(lang, Key::BrowseRetry)).clicked()
-                && !browse_target.trim().is_empty()
-            {
+            if ui.button(tr(lang, Key::BrowseRetry)).clicked() && !browse_target.trim().is_empty() {
                 env.actions
                     .push(PlayAction::OpenBrowse(browse_target.trim().to_string()));
             }

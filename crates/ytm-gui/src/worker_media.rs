@@ -44,7 +44,7 @@ pub(crate) fn handle_interactive_cmd(
     }
 
     let Some(client) = state.client.as_ref().map(Arc::clone) else {
-        let msg = "Not authenticated: sign in under Settings & Auth first.".to_string();
+        let msg = "Not signed in: sign in to YouTube Music first.".to_string();
         match cmd {
             WorkerCmd::LoadBrowse {
                 browse_id,

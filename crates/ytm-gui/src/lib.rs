@@ -1,4 +1,5 @@
 pub mod account_state;
+mod account_view;
 pub mod app;
 pub mod app_events;
 pub mod app_events_browse;
@@ -64,7 +65,6 @@ pub mod screenshot_scenes;
 #[cfg(feature = "screenshot-harness")]
 pub mod screenshot_seed;
 pub mod search_controller;
-mod session_banner;
 pub mod shortcuts;
 pub mod shutdown_guard;
 pub mod sidebar;

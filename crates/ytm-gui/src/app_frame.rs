@@ -2,8 +2,8 @@ use chrono::Timelike;
 use eframe::egui;
 
 use crate::app::YtmGuiApp;
-use crate::browser_launch::{build_watch_url, open_url_in_browser};
-use crate::i18n::{Key, ResolvedLang, tr};
+use crate::browser_launch::open_url_in_browser;
+use crate::i18n::ResolvedLang;
 use crate::navigation::apply_global_input;
 use crate::playback_ops::{dispatch_play_actions, toggle_mute_state};
 use crate::state::WorkerCmd;
@@ -124,27 +124,6 @@ impl YtmGuiApp {
         }
     }
 
-    pub(crate) fn trigger_session_refresh(&mut self) {
-        let vid = self.play_queue.current_track().and_then(|t| t.video_id());
-        let url = build_watch_url(vid);
-        self.session_refresh.begin();
-        let browser = self.gui_config.preferred_external_browser.as_deref();
-        match open_url_in_browser(&url, browser) {
-            Ok(()) => {
-                let now = self.now_ms();
-                self.session_refresh.mark_waiting(now);
-                self.status_bus
-                    .push_hint(tr(self.lang(), Key::AuthRefreshingWait), now);
-            }
-            Err(err) => {
-                let msg = format!("Open browser failed: {err}");
-                let now = self.now_ms();
-                self.session_refresh.finish_err(&msg);
-                self.status_bus.push_info(false, msg, now);
-            }
-        }
-    }
-
     pub(crate) fn open_current_track_in_youtube(&mut self, with_timestamp: bool) {
         let Some(track) = self.play_queue.current_track() else {
             return;
@@ -163,7 +142,7 @@ impl YtmGuiApp {
     }
 }
 
-/// Renders dropdowns, modals, command palette, session-refresh timer, and schedules repaints.
+/// Renders dropdowns, modals, command palette, and schedules repaints.
 pub(crate) fn finish_frame(
     app: &mut YtmGuiApp,
     ctx: &eframe::egui::Context,
@@ -199,13 +178,6 @@ pub(crate) fn finish_frame(
     }
     if !dd_actions.is_empty() {
         dispatch_play_actions(dd_actions, app);
-    }
-
-    if app.session_refresh.should_import(now_ms) {
-        app.session_refresh.mark_importing();
-        let _ = app
-            .cmd_tx
-            .send(WorkerCmd::ImportBrowserAuth(app.auth_browser));
     }
 
     let playlists_slice = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
@@ -335,7 +307,7 @@ pub(crate) fn finish_frame(
         || app.batch_progress.is_some()
         || app.session.is_loading()
         || app.library.is_loading()
-        || app.session_refresh.is_busy()
+        || crate::account_view::in_progress(app.connect_stage)
         || !app.loading_playlists.is_empty()
         || app.mini_player.open
         || (!app.main_window_visible && app.player.snapshot().state.is_active())

@@ -4,6 +4,15 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-16 — One Account Surface, App-Side Cancel, Non-Sticky Connect Errors (local commit on `master`, unpushed)
+
+- **Changed:** sign-in has one entry point: a top-bar account control (state plus Connect / Reconnect / Try again / Cancel) and an account strip on YouTube tabs only when the account is not OK or a connect is running. Connect starts the extension directly and opens the browser chosen in Settings (`preferred_external_browser`, saved value), else the default. Unreachable offers "Try again", never Reconnect. Settings "Auth" is now "Account / Hesap": state plus one button, other methods under a collapsed "Other ways to sign in".
+- **Removed:** global session banner, top-bar "Import Session", Browse sign-in prompt, the refresh path (`SessionRefreshState`, `SessionRefreshProgress`, `trigger_session_refresh`) and 7 i18n keys.
+- **Added:** `WorkerCmd::CancelConnect` (aborts the pending listener, emits `Cancelled`; offered only while waiting for the browser); one connect at a time; starting another import method cancels a pending extension wait. Auth errors in the ribbon clear on a new attempt, on success, or after 30 s.
+- **Docs:** `TASKS.md` U2 amended (account strip on YouTube tabs; auth errors also in the ribbon); SPEC, ARCHITECTURE, README and `extension/README.md` updated.
+- **Gates (re-run by the orchestrator):** fmt exit 0, check exit 0, clippy `-D warnings` exit 0, `cargo test --workspace` 519 passed / 0 failed.
+- **Not verified:** no rendered UI check (top-bar overflow at 900×600 unknown); below 820 px the ribbon is hidden, so a failed connect shows only in the strip/control; browser names like `brave` / `msedge` may not launch if not on `PATH`; the `worker.rs` line passing the browser preference is untested; extension "no answer" detection (hello route) is not built yet, so a missing extension still surfaces only at the 180 s timeout.
+
 ## 2026-12-16 — Typed Account State: Expired vs Unreachable, Recheck, Connect Progress (local commit on `master`, unpushed)
 
 - **Changed:** session validation errors are classified before formatting into `SessionError { Expired, Unreachable, Other }` (`account_state.rs`): `AuthExpired`/`MissingCookie`/401/403/"not signed in" → Expired; no response/408/429/`RateLimited`/5xx → Unreachable. Only Expired offers reconnect/import; Unreachable and Other offer "Try again" (`WorkerCmd::RecheckSession`, re-validates the stored session, no import, nothing when YouTube is off).

@@ -1,3 +1,4 @@
+use crate::i18n::{Key, ResolvedLang, tr};
 use crate::state::GuiTab;
 use eframe::egui::{self, Color32};
 
@@ -39,7 +40,7 @@ impl Workspace {
             Self::LibraryPlaylist => "Library & Playlist",
             Self::StudioTools => "Studio Tools",
             Self::SafetyHistory => "Safety & History",
-            Self::SettingsAuth => "Settings & Auth",
+            Self::SettingsAuth => "Settings",
         }
     }
 
@@ -168,15 +169,18 @@ pub const fn tab_tooltip(tab: GuiTab) -> &'static str {
             "Inspect local pre-mutation SQLite backups, visual diffs, and restore any snapshot."
         }
         GuiTab::Sync => "Full-page staged mutation preview & verified POST dispatch.",
-        GuiTab::Auth => {
-            "Manage browser cookie import, Secret Service auth, and audio stream quality."
-        }
+        GuiTab::Auth => "Connect your YouTube Music account and choose the audio quality.",
         GuiTab::Settings => "Configure MutationPolicy, InnerTube pacing, and enrichment options.",
     }
 }
 
 /// Renders Apple-style contextual sub-tabs when the active workspace has multiple views.
-pub fn show_tab_bar(ui: &mut egui::Ui, active_tab: &mut GuiTab, sync_len: usize) {
+pub fn show_tab_bar(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    active_tab: &mut GuiTab,
+    sync_len: usize,
+) {
     let active_ws = workspace_of(*active_tab);
     let subs = active_ws.sub_tabs();
     if subs.len() <= 1 {
@@ -196,6 +200,8 @@ pub fn show_tab_bar(ui: &mut egui::Ui, active_tab: &mut GuiTab, sync_len: usize)
             let selected = *active_tab == sub;
             let label = if sub == GuiTab::Sync && sync_len > 0 {
                 format!("Sync ({sync_len})")
+            } else if sub == GuiTab::Auth {
+                tr(lang, Key::AuthTitle).to_string()
             } else {
                 sub.label().to_string()
             };

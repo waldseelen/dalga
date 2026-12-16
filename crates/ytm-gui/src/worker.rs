@@ -153,6 +153,16 @@ async fn handle_cmd(
     tx: &Sender<WorkerEvent>,
     ctx: &egui::Context,
 ) {
+    // Signing in another way ends a wait for the extension.
+    if matches!(
+        cmd,
+        WorkerCmd::ImportAuthFile(_)
+            | WorkerCmd::ImportBrowserAuth(_)
+            | WorkerCmd::ImportClipboardAuth
+            | WorkerCmd::ImportAuth(_)
+    ) {
+        crate::ext_bridge::cancel_connect(tx);
+    }
     match cmd {
         WorkerCmd::Bootstrap => {
             emit_audio_config(state, tx);
@@ -359,7 +369,11 @@ async fn handle_cmd(
         } => {
             crate::worker_lyrics::spawn_account_free_lookup(state, video_id, query, force, tx, ctx);
         }
-        WorkerCmd::ConnectWithExtension => crate::ext_bridge::spawn_connect(None, tx, ctx),
+        WorkerCmd::ConnectWithExtension => {
+            let browser = state.config.preferred_external_browser.clone();
+            crate::ext_bridge::spawn_connect(browser, tx, ctx);
+        }
+        WorkerCmd::CancelConnect => crate::ext_bridge::cancel_connect(tx),
         WorkerCmd::SetLyricsPin { video_id, pin } => {
             crate::worker_lyrics::save_pin(state, &video_id, pin, tx);
         }

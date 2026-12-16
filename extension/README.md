@@ -18,7 +18,7 @@ After updating Dalga, press **Reload** on the Dalga Connect card in `chrome://ex
 
 ## Use
 
-1. In Dalga open **Auth** and press **Connect with Browser Extension**.
+1. In Dalga press **Connect** (top bar, or **Settings → Account**). Dalga opens your preferred browser (Settings), or the default one.
 2. Your browser opens YouTube Music and asks whether to send the session to Dalga.
 3. Confirm. If you are not signed in yet, a banner says Dalga is waiting: sign in to YouTube Music
    in the same browser, or press **Cancel** in the banner.

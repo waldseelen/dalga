@@ -93,7 +93,6 @@ pub(crate) fn session_loaded(app: &mut YtmGuiApp, res: Result<SessionStatus, Ses
     if res.is_ok() {
         app.offline_mode = false;
         app.no_account = false;
-        app.session_refresh.finish_ok();
         app.auth_import_error = None;
         app.status_bus
             .clear_category(crate::contracts::StatusCategory::Auth);
@@ -109,11 +108,10 @@ pub(crate) fn status_message(
     category: Option<crate::contracts::StatusCategory>,
 ) {
     app.batch_progress = None;
-    if !ok && app.session_refresh.is_busy() {
-        app.session_refresh.finish_err(&message);
-    }
     let now = app.now_ms();
     match category {
+        // A failed connect is a result, not a state: it expires instead of staying up.
+        Some(category) if !ok => app.status_bus.push_passing_error(category, message, now),
         Some(category) => app.status_bus.push_info_in(category, ok, message, now),
         None => app.status_bus.push_info(ok, message, now),
     };

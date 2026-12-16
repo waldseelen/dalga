@@ -11,7 +11,7 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 | ID | Decision |
 | :--- | :--- |
 | T3 | **Icons:** emoji and font-dependent Unicode glyphs are banned in UI. All icons are embedded Lucide SVGs rendered through `egui_extras` and tinted by theme. Flags follow the same rule: SVG only, never emoji. |
-| U2 | **Status Ribbon:** the single surface for errors and action results. Radio, local, video, and download failures route through it; sticky errors until dismissed. |
+| U2 | **Status Ribbon:** the single surface for errors and action results. Radio, local, video, and download failures route through it; sticky errors until dismissed. Account connection state may also show in its own strip on YouTube tabs; auth errors also go to the ribbon (connect/import failures expire after 30 s, since the strip keeps the state). |
 | K1 | **Multi-source player:** YouTube Music, Radio, Local Files, Video are *sources*; YouTube Music is one of them. |
 | K2 | **Radio:** Radio Browser API is the single source of truth. SQLite cache is a speed layer (24 h country, 7 d directory). Local M3U/M3U8/XSPF import/export stays. |
 | K3 | **Video:** mpv in a separate borderless video window (YT Music video version, local video files, Watch URLs); single mpv instance, no double playback. Embedded libmpv render is deferred. |
