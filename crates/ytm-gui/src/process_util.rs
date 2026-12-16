@@ -144,6 +144,15 @@ impl WinJobObject {
     /// Attach `child` to a fresh Job Object that kills the child whenever this guard or Dalga exits.
     pub fn attach_child(child: &std::process::Child) -> Option<Self> {
         use std::os::windows::io::AsRawHandle;
+        Self::attach_handle(child.as_raw_handle())
+    }
+
+    /// Same guard for a tokio child; `None` also when it has already been reaped.
+    pub fn attach_tokio_child(child: &tokio::process::Child) -> Option<Self> {
+        Self::attach_handle(child.raw_handle()?)
+    }
+
+    fn attach_handle(proc_handle: std::os::windows::io::RawHandle) -> Option<Self> {
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -169,7 +178,6 @@ impl WinJobObject {
             unsafe { CloseHandle(job) };
             return None;
         }
-        let proc_handle = child.as_raw_handle();
         let ok_assign = unsafe { AssignProcessToJobObject(job, proc_handle) };
         if ok_assign == 0 {
             unsafe { CloseHandle(job) };

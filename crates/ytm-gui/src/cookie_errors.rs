@@ -59,6 +59,7 @@ pub(crate) enum BrowserImportCode {
     NotSignedIn,
     ProfileNotFound,
     ToolMissing,
+    ExtractionTimedOut,
     ExtractionFailed,
 }
 
@@ -70,6 +71,7 @@ impl BrowserImportCode {
             Self::NotSignedIn => "not_signed_in",
             Self::ProfileNotFound => "profile_not_found",
             Self::ToolMissing => "tool_missing",
+            Self::ExtractionTimedOut => "extraction_timed_out",
             Self::ExtractionFailed => "extraction_failed",
         }
     }
@@ -138,6 +140,18 @@ pub(crate) fn not_signed_in_error(browser_label: &str, profile: &str) -> Browser
             "{browser_label} ({profile}): no signed-in YouTube cookies were found. Sign in at \
              music.youtube.com in that browser and retry, or {}.",
             MANUAL.to_ascii_lowercase()
+        ),
+    )
+}
+
+/// yt-dlp was killed because it did not finish in time (locked database, unanswered keyring prompt).
+pub(crate) fn timed_out_error(browser_label: &str) -> BrowserImportError {
+    BrowserImportError::new(
+        BrowserImportCode::ExtractionTimedOut,
+        format!(
+            "{browser_label}: reading its cookies took too long and was stopped. Close the browser \
+             (and answer any keyring prompt) and retry, or connect with the Dalga browser extension. \
+             {MANUAL}."
         ),
     )
 }
@@ -220,7 +234,28 @@ pub(crate) fn explain_cookie_failure(browser_label: &str, stderr: &str) -> Strin
 
 #[cfg(test)]
 mod tests {
-    use super::{FailureCollector, explain_cookie_failure};
+    use super::{BrowserImportCode, FailureCollector, explain_cookie_failure, timed_out_error};
+
+    #[test]
+    fn timeout_error_has_its_own_code_names_the_browser_and_offers_fallbacks() {
+        let err = timed_out_error("Brave");
+        assert_eq!(err.code, BrowserImportCode::ExtractionTimedOut);
+        assert_eq!(err.code.as_str(), "extraction_timed_out");
+        let msg = err.to_string();
+        for needle in [
+            "Brave",
+            "too long",
+            "Close the browser",
+            "extension",
+            "cookies.txt",
+        ] {
+            assert!(msg.contains(needle), "missing {needle}: {msg}");
+        }
+        assert!(
+            !msg.contains("SAPISID") && !msg.contains("Cookie:"),
+            "{msg}"
+        );
+    }
 
     #[test]
     fn first_known_cause_beats_later_generic_candidate_noise() {
