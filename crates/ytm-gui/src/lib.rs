@@ -107,6 +107,7 @@ pub mod worker_auth;
 mod worker_auth_finish;
 mod worker_bootstrap;
 mod worker_config;
+pub mod worker_events;
 pub mod worker_exec;
 pub mod worker_index;
 pub mod worker_local;

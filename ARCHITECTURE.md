@@ -79,7 +79,7 @@ ytm-cli (`dalga-cli` + Ratatui TUI)                        ──┼──> ytm-
 - **State & Sync:** `state.rs`, `state_forms.rs`, `sync_queue.rs`, `sync_ops.rs`, `sync_draft.rs`, `draft_cache.rs`, `playlist_meta_modal.rs`.
 - **3-Lane Async Worker (`worker*.rs`):**
   - `worker.rs`: `Interactive` / `BackgroundJob` / `MutationSerial` dispatcher.
-  - `worker_msgs.rs`: `WorkerCmd` & `WorkerEvent` contracts.
+  - `worker_msgs.rs` (commands), `worker_events.rs` (events): `WorkerCmd` & `WorkerEvent` contracts.
   - `ext_bridge.rs`: one-shot `127.0.0.1` listener for the `extension/` browser extension (random port, one-time key in the URL fragment, extension `Origin` only, 64 KiB body cap, 180 s window, one pending connect at a time, app-side cancel, `/import` and `/cancel` routes, non-terminal `/hello` capped at 4, 8 s no-answer report, no cap on rejected requests); received header text goes through the normal `ImportAuth` path.
   - `window_attention.rs`: taskbar attention on sign-in delivery; restores only a minimized or hidden window.
   - `account_state.rs`: `SessionError` classification and the `ConnectStage` / `ConnectFailure` progress types.
