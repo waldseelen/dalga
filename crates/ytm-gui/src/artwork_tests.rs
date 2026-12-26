@@ -80,3 +80,35 @@ fn disk_cache_path_uses_sha256_hex_digest() {
     );
     assert_eq!(name, expected);
 }
+
+#[test]
+fn a_local_cover_is_read_from_the_covers_folder_and_nowhere_else() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let covers = temp.path().join("artwork");
+    fs::create_dir_all(&covers).expect("covers dir");
+    let img = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 200, 30, 255]));
+    let cover = covers.join("local_test.img");
+    let outside = temp.path().join("outside.img");
+    for path in [&cover, &outside] {
+        img.save_with_format(path, image::ImageFormat::Png)
+            .expect("write png");
+    }
+
+    let ctx = egui::Context::default();
+    let mut cache = ArtworkCache::with_covers_dir(None, Some(covers));
+    let loaded = |cache: &mut ArtworkCache, path: &Path| {
+        let key = path.to_string_lossy().into_owned();
+        for _ in 0..500 {
+            if cache.texture_for(&ctx, &key).is_some() {
+                return true;
+            }
+            if cache.failed.contains_key(&key) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    };
+    assert!(loaded(&mut cache, &cover));
+    assert!(!loaded(&mut cache, &outside));
+}

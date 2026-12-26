@@ -9,8 +9,11 @@ use directories::ProjectDirs;
 use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureOptions};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Semaphore, mpsc as tokio_mpsc};
+use ytm_store::AppPaths;
 
-use crate::artwork_hires::{decode_image_with_max_dim, upgrade_artwork_url_hires};
+use crate::artwork_hires::{
+    decode_image_with_max_dim, read_local_cover, upgrade_artwork_url_hires,
+};
 
 const MAX_CACHED_TEXTURES: usize = 160;
 const MAX_IN_FLIGHT: usize = 48;
@@ -35,7 +38,7 @@ enum ArtMsg {
     },
 }
 
-/// Asynchronous HTTP thumbnail fetcher + bounded disk & GPU texture LRU cache.
+/// Asynchronous thumbnail loader (HTTP and local covers) + bounded disk & GPU texture LRU cache.
 pub struct ArtworkCache {
     req_tx: tokio_mpsc::UnboundedSender<(String, u32)>,
     res_rx: Receiver<ArtMsg>,
@@ -49,6 +52,12 @@ pub struct ArtworkCache {
 impl ArtworkCache {
     #[must_use]
     pub fn new(ctx: Option<egui::Context>) -> Self {
+        // Where the library scan writes embedded covers (`worker_local`).
+        let covers = AppPaths::from_project_dirs().ok();
+        Self::with_covers_dir(ctx, covers.map(|p| p.data_dir().join("artwork")))
+    }
+
+    fn with_covers_dir(ctx: Option<egui::Context>, covers_dir: Option<PathBuf>) -> Self {
         let cache_dir = resolve_artwork_cache_dir();
         let (req_tx, mut req_rx) = tokio_mpsc::unbounded_channel::<(String, u32)>();
         let (res_tx, res_rx) = mpsc::channel::<ArtMsg>();
@@ -75,9 +84,10 @@ impl ArtworkCache {
                     let res_tx = res_tx.clone();
                     let ctx = ctx.clone();
                     let cache_dir = cache_dir.clone();
+                    let covers_dir = covers_dir.clone();
                     tokio::spawn(async move {
                         let msg = match fetch_cached_or_remote(
-                            &client, &downloads, cache_dir, &url, max_dim,
+                            &client, &downloads, cache_dir, covers_dir, &url, max_dim,
                         )
                         .await
                         {
@@ -321,10 +331,19 @@ async fn fetch_cached_or_remote(
     client: &reqwest::Client,
     downloads: &Semaphore,
     cache_dir: Option<PathBuf>,
+    covers_dir: Option<PathBuf>,
     key: &str,
     max_dim: u32,
 ) -> Option<(ColorImage, Option<Color32>)> {
     let url = key.strip_suffix(CARD_KEY_SUFFIX).unwrap_or(key);
+    // Only files directly in our covers folder are read, so a remote artwork "URL" can never
+    // name another local or network file.
+    if covers_dir.is_some_and(|dir| Path::new(url).parent() == Some(dir.as_path())) {
+        let path = PathBuf::from(url);
+        return tokio::task::spawn_blocking(move || read_local_cover(&path, max_dim))
+            .await
+            .ok()?;
+    }
     if let Some(dir) = cache_dir.clone() {
         let u = url.to_string();
         if let Ok(Some(img)) =

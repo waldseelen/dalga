@@ -20,11 +20,19 @@ pub struct MprisMetadataOwned {
 pub fn build_mpris_metadata(item: &PlayableItem, media_title: Option<&str>) -> MprisMetadataOwned {
     match &item.source {
         MediaSource::YouTube { .. } | MediaSource::LocalFile { .. } | MediaSource::Video { .. } => {
+            // A scanned cover is a plain path; the OS only reads it as a `file://` URL.
+            let local = matches!(item.source, MediaSource::LocalFile { .. });
             MprisMetadataOwned {
                 title: item.title.clone(),
                 artist: item.primary_artist_name().map(str::to_string),
                 album: item.album.as_ref().map(|a| a.name.clone()),
-                cover_url: item.artwork.clone(),
+                cover_url: item.artwork.as_ref().map(|art| {
+                    if local {
+                        format!("file://{art}")
+                    } else {
+                        art.clone()
+                    }
+                }),
                 duration: item.duration_sec.map(|s| Duration::from_secs(u64::from(s))),
             }
         }
@@ -262,5 +270,13 @@ mod tests {
         assert_eq!(radio_icy.title, "Sezen Aksu - Gulumse");
         assert_eq!(radio_icy.artist.as_deref(), Some("TRT FM"));
         assert_eq!(radio_icy.album.as_deref(), Some("Radio"));
+    }
+
+    #[test]
+    fn a_local_cover_reaches_the_os_as_a_file_url() {
+        let mut item = PlayableItem::from_local_path(std::path::Path::new("song.mp3"));
+        item.artwork = Some("covers/local_a.img".to_string());
+        let meta = build_mpris_metadata(&item, None);
+        assert_eq!(meta.cover_url.as_deref(), Some("file://covers/local_a.img"));
     }
 }

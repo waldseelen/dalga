@@ -48,6 +48,20 @@ pub fn cover_crop_uv(tex_size: Vec2, target_size: Vec2) -> Rect {
     }
 }
 
+/// Largest embedded cover worth decoding; real ones are well under this.
+const MAX_LOCAL_COVER_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Read and decode a cover the library scan extracted. Blocking: worker threads only.
+pub(crate) fn read_local_cover(
+    path: &std::path::Path,
+    max_dim: u32,
+) -> Option<(ColorImage, Option<Color32>)> {
+    if std::fs::metadata(path).ok()?.len() > MAX_LOCAL_COVER_BYTES {
+        return None;
+    }
+    decode_image_with_max_dim(&std::fs::read(path).ok()?, max_dim)
+}
+
 pub(crate) fn decode_image_with_max_dim(
     bytes: &[u8],
     max_dim: u32,
