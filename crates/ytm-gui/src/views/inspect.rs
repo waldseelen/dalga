@@ -60,6 +60,7 @@ pub fn show(
     artwork: &mut ArtworkCache,
     toast: &mut Option<ToastState>,
     focus_search: bool,
+    reveal: &mut crate::reveal::RevealState,
     gui_config: &mut crate::gui_config::GuiAppConfig,
     cmd_tx: &Sender<WorkerCmd>,
 ) -> Vec<PlayAction> {
@@ -144,6 +145,13 @@ pub fn show(
     let needle = search.trim().to_ascii_lowercase();
     let rows = visible_rows(ui.ctx(), pl, &needle, *sort_state);
     let visible: Vec<&Track> = rows.iter().map(|&i| &pl.tracks[i]).collect();
+    let reveal_eff = reveal.consume_for_playlist(&pl.id, &visible, std::time::Instant::now());
+    if scroll_target_row.is_none() {
+        scroll_target_row = reveal_eff.scroll_to;
+    }
+    if let Some(after) = reveal_eff.repaint_after {
+        ui.ctx().request_repaint_after(after);
+    }
     if let Some(act) = handle_table_keyboard(
         ui.ctx(),
         pl,
@@ -193,6 +201,9 @@ pub fn show(
             .resizable(true)
             .column(Column::exact(24.0))
             .column(Column::exact(26.0));
+        if let Some(row_idx) = scroll_target_row {
+            builder = builder.scroll_to_row(row_idx, Some(egui::Align::Center));
+        }
         for &col in &visible_cols {
             let (min_w, max_w) = col.width_bounds();
             let saved_w = gui_config.inspect_columns.width_for(col);
@@ -270,6 +281,7 @@ pub fn show(
                     last_clicked,
                     focused_row,
                     scroll_target_row,
+                    reveal_eff.highlight_row,
                     sync_queue,
                     artwork,
                     toast,

@@ -45,6 +45,7 @@ pub fn render_inspect_rows(
     last_clicked: &mut Option<usize>,
     focused_row: &mut Option<usize>,
     scroll_target_row: Option<usize>,
+    highlight_row: Option<usize>,
     sync_queue: &mut SyncQueue,
     artwork: &mut ArtworkCache,
     toast: &mut Option<ToastState>,
@@ -80,7 +81,7 @@ pub fn render_inspect_rows(
         let t = visible[idx];
         let mut checked = selected_positions.contains(&t.position);
         let is_focused = *focused_row == Some(idx);
-        row.set_selected(checked || is_focused);
+        row.set_selected(checked || is_focused || highlight_row == Some(idx));
 
         // A drag or batch menu action covers the whole selection when it starts on a selected row.
         // Its tracks are only copied once one starts, never per visible row per frame.
@@ -193,8 +194,11 @@ pub fn render_inspect_rows(
                         let r = title_resp.response.interact(egui::Sense::click());
                         crate::play_ahead::mark(&r, &t.video_id);
                         if r.double_clicked() {
-                            out.play_actions.push(PlayAction::PlayFromList {
+                            out.play_actions.push(PlayAction::PlayFromOrigin {
                                 tracks: visible.iter().copied().cloned().collect(),
+                                origin: crate::play_origin::ListOrigin::YouTubePlaylist {
+                                    playlist_id: pl.id.clone(),
+                                },
                                 start_idx: idx,
                             });
                         } else if r.clicked() {

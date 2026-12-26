@@ -6,6 +6,10 @@ use crate::interaction::poll_global_input;
 use crate::state::{ConfirmedMutation, GuiTab, PendingMutation};
 use crate::sync_queue::SyncQueue;
 
+pub use crate::nav_history::{
+    NavEntry, NavHistory, apply_nav_entry, record_current_view, snapshot_nav_entry,
+};
+
 const TOAST_TTL: Duration = Duration::from_secs(6);
 
 /// User notification toast supporting auto-expiry, one-click undo, and Sync navigation.
@@ -57,71 +61,6 @@ impl ToastState {
     }
 }
 
-/// Snapshot of current navigation target for Back/Forward mouse and keyboard gestures.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NavEntry {
-    pub tab: GuiTab,
-    pub playlist_id: Option<String>,
-}
-
-/// Bounded browser-style Back/Forward navigation history.
-#[derive(Debug, Clone)]
-pub struct NavHistory {
-    current: NavEntry,
-    back_stack: Vec<NavEntry>,
-    forward_stack: Vec<NavEntry>,
-    max_len: usize,
-}
-
-impl NavHistory {
-    #[must_use]
-    pub fn new(tab: GuiTab, playlist_id: Option<String>) -> Self {
-        Self {
-            current: NavEntry { tab, playlist_id },
-            back_stack: Vec::new(),
-            forward_stack: Vec::new(),
-            max_len: 64,
-        }
-    }
-
-    pub fn record(&mut self, tab: GuiTab, playlist_id: Option<String>) {
-        let next = NavEntry { tab, playlist_id };
-        if next == self.current {
-            return;
-        }
-        let prev = std::mem::replace(&mut self.current, next);
-        self.back_stack.push(prev);
-        if self.back_stack.len() > self.max_len {
-            self.back_stack.remove(0);
-        }
-        self.forward_stack.clear();
-    }
-
-    pub fn go_back(&mut self) -> Option<NavEntry> {
-        let prev = self.back_stack.pop()?;
-        let cur = std::mem::replace(&mut self.current, prev.clone());
-        self.forward_stack.push(cur);
-        Some(prev)
-    }
-
-    pub fn go_forward(&mut self) -> Option<NavEntry> {
-        let next = self.forward_stack.pop()?;
-        let cur = std::mem::replace(&mut self.current, next.clone());
-        self.back_stack.push(cur);
-        Some(next)
-    }
-
-    #[must_use]
-    pub fn can_back(&self) -> bool {
-        !self.back_stack.is_empty()
-    }
-
-    #[must_use]
-    pub fn can_forward(&self) -> bool {
-        !self.forward_stack.is_empty()
-    }
-}
-
 /// Render active background job progress bar + Cancel button when a job is running.
 pub fn show_status_bar(
     ui: &mut egui::Ui,
@@ -147,9 +86,10 @@ pub fn show_status_bar(
 }
 
 /// Outcome flags returned by `apply_global_input` for `YtmGuiApp` orchestration.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub struct GlobalInputOutcome {
     pub navigated_via_history: bool,
+    pub nav_entry: Option<NavEntry>,
     pub toggle_palette: bool,
     pub toggle_sync_drawer: bool,
     pub toggle_play_pause: bool,
@@ -176,6 +116,7 @@ pub fn apply_global_input(
     let g = poll_global_input(ctx);
     let mut out = GlobalInputOutcome {
         navigated_via_history: false,
+        nav_entry: None,
         toggle_palette: g.toggle_palette,
         toggle_sync_drawer: g.toggle_sync_drawer,
         toggle_play_pause: g.toggle_play_pause,
@@ -229,13 +170,15 @@ pub fn apply_global_input(
         && let Some(entry) = nav_history.go_back()
     {
         *active_tab = entry.tab;
-        *selected_playlist_id = entry.playlist_id;
+        *selected_playlist_id = entry.playlist_id.clone();
+        out.nav_entry = Some(entry);
         out.navigated_via_history = true;
     } else if g.nav_delta > 0
         && let Some(entry) = nav_history.go_forward()
     {
         *active_tab = entry.tab;
-        *selected_playlist_id = entry.playlist_id;
+        *selected_playlist_id = entry.playlist_id.clone();
+        out.nav_entry = Some(entry);
         out.navigated_via_history = true;
     }
     out
@@ -244,27 +187,6 @@ pub fn apply_global_input(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn nav_history_records_back_and_forward_and_resets_forward_on_branch() {
-        let mut nav = NavHistory::new(GuiTab::Inspector, None);
-        nav.record(GuiTab::Inspector, Some("PL1".to_string()));
-        nav.record(GuiTab::Dedupe, Some("PL1".to_string()));
-        assert!(nav.can_back());
-        assert!(!nav.can_forward());
-
-        let b1 = nav.go_back().expect("back 1");
-        assert_eq!(b1.tab, GuiTab::Inspector);
-        assert_eq!(b1.playlist_id.as_deref(), Some("PL1"));
-        assert!(nav.can_forward());
-
-        let f1 = nav.go_forward().expect("forward 1");
-        assert_eq!(f1.tab, GuiTab::Dedupe);
-
-        let _ = nav.go_back();
-        nav.record(GuiTab::Sync, Some("PL1".to_string()));
-        assert!(!nav.can_forward());
-    }
 
     #[test]
     fn toast_state_expires_after_ttl() {

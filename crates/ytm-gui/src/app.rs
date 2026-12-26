@@ -123,6 +123,7 @@ pub struct YtmGuiApp {
     pub(crate) drop_prompt: Option<DropPrompt>,
     pub(crate) toast: Option<ToastState>,
     pub(crate) nav_history: NavHistory,
+    pub(crate) reveal: crate::reveal::RevealState,
     pub(crate) ui_scale: f32,
     pub(crate) base_pixels_per_point: Option<f32>,
     pub(crate) focus_search_once: bool,
@@ -241,6 +242,7 @@ impl eframe::App for YtmGuiApp {
         let now_ms = self.now_ms();
         let palette = self.theme_state.palette;
         let mut account_click = None;
+        let mut pending_nav = None;
         let system = crate::system_status::for_frame(self, ctx);
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             self.search_bar_rect = show_top_bar(
@@ -254,6 +256,7 @@ impl eframe::App for YtmGuiApp {
                     active_tab: &mut self.active_tab,
                     selected_playlist_id: &mut self.selected_playlist_id,
                     nav_history: &mut self.nav_history,
+                    pending_nav: &mut pending_nav,
                     ui_scale: &mut self.ui_scale,
                     gui_config: &mut self.gui_config,
                     search_controller: &mut self.search_controller,
@@ -271,6 +274,8 @@ impl eframe::App for YtmGuiApp {
             );
         });
         self.on_account_click(account_click);
+        let nav_hit =
+            crate::nav_history::finish_top_bar_nav(self, pending_nav, navigated_via_history);
         crate::studio_menu::show_top_workspace_nav(
             ctx,
             &palette,
@@ -385,7 +390,7 @@ impl eframe::App for YtmGuiApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             show_central_panel(ui, self);
         });
-        crate::app_events::finish_frame(self, ctx, navigated_via_history);
+        crate::app_events::finish_frame(self, ctx, nav_hit);
     }
 }
 
