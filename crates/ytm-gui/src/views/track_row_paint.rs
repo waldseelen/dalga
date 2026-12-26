@@ -183,22 +183,24 @@ fn paint_inline_meta(
         }
         return TrackRowAction::None;
     }
-    let opt_text = if input.fields.media_type {
-        input.media_type
-    } else if input.fields.availability {
-        Some(if input.unavailable {
-            txt(lang, "Kullanılamıyor", "Unavailable")
-        } else {
-            txt(lang, "Uygun", "Available")
-        })
-    } else if input.fields.track_id {
-        input.track_id
+    let avail_label = if input.unavailable {
+        txt(lang, "Kullanılamıyor", "Unavailable")
     } else {
-        None
+        txt(lang, "Uygun", "Available")
     };
-    if let Some(label) = opt_text
-        && rect.right() - x > 32.0
-    {
+    let opt_fields = [
+        input
+            .fields
+            .media_type
+            .then_some(input.media_type)
+            .flatten(),
+        input.fields.availability.then_some(avail_label),
+        input.fields.track_id.then_some(input.track_id).flatten(),
+    ];
+    for label in opt_fields.into_iter().flatten() {
+        if label.is_empty() || rect.right() - x <= 32.0 {
+            break;
+        }
         x += paint_sep(ui, Pos2::new(x, cy), &link_style.font_id, pal.text_subtle);
         let g = layout_one_line(
             ui,
@@ -207,8 +209,10 @@ fn paint_inline_meta(
             &link_style.font_id,
             pal.text_subtle,
         );
+        let w = g.size().x;
         ui.painter()
             .galley(Pos2::new(x, cy - g.size().y * 0.5), g, pal.text_subtle);
+        x += w;
     }
     TrackRowAction::None
 }

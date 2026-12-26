@@ -44,6 +44,10 @@ pub enum PlayAction {
         item: PlayableItem,
         target: MetadataLinkTarget,
     },
+    /// Toggle play/pause on the currently active track without restarting it.
+    TogglePause,
+    /// Navigate directly to another workspace tab (used by per-playlist tools in `…`).
+    OpenTab(GuiTab),
     PlayNext(Track),
     AppendQueue(Track),
     ToggleLike(Track),
@@ -84,6 +88,8 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
             }
             PlayAction::RevealCurrent => reveal_playing_entry(app),
             PlayAction::OpenTrackLink { item, target } => open_track_link(&item, target, app),
+            PlayAction::TogglePause => crate::transport::play_pause(app),
+            PlayAction::OpenTab(tab) => app.active_tab = tab,
             PlayAction::PlayNext(track) => {
                 let title = track.title.clone();
                 let item = PlayableItem::from(&track);

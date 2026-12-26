@@ -154,6 +154,12 @@ impl ArtworkCache {
         self.accents.get(url).copied().flatten()
     }
 
+    /// Return a texture already in GPU memory without touching disk or queueing network work.
+    #[must_use]
+    pub fn cached_texture_for(&self, url: &str) -> Option<&TextureHandle> {
+        self.textures.get(url)
+    }
+
     /// Return cached texture for `url` or queue async download if unseen or past retry TTL.
     pub fn texture_for(&mut self, ctx: &egui::Context, url: &str) -> Option<&TextureHandle> {
         self.texture_for_dim(ctx, url, THUMB_MAX_DIM)

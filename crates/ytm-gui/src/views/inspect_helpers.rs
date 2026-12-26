@@ -5,13 +5,23 @@ use eframe::egui;
 use ytm_core::{Playlist, Track};
 use ytm_ops::compute_minimal_moves;
 
-use crate::icons::{Icon, icon_button, paint_icon};
+use crate::i18n::{ResolvedLang, txt};
 use crate::navigation::ToastState;
-use crate::playback_ops::PlayAction;
-use crate::state::{AsyncState, DraftRevision, DragTrackPayload, InspectColumn, InspectSortState};
+use crate::state::{DraftRevision, InspectColumn, InspectSortState};
 use crate::sync_queue::{StagedOp, SyncQueue};
+use crate::theme::Palette;
+use crate::tokens;
+use crate::views::buttons;
 use crate::views::inspect_sort::sort_column_label;
-pub use crate::views::inspect_sort::{sort_header, sort_tracks_slice};
+pub use crate::views::inspect_sort::sort_tracks_slice;
+
+#[path = "inspect_stage.rs"]
+mod stage;
+pub(crate) use stage::fmt_duration_buf;
+pub use stage::{format_duration, format_elapsed_hms, show_quick_search_results};
+
+/// Fixed height reserved for the quiet selection action line so showing/hiding it never jumps.
+pub(crate) const SELECTION_LINE_H: f32 = 24.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SortStageComputed {
@@ -122,47 +132,103 @@ pub(crate) fn stage_selected_removals(
     Some((cnt, Some(eid), false))
 }
 
-pub fn show_selection_bar(
+/// Reserved quiet action line shown from 2 selected rows on, or for any keyboard selection.
+/// Always reserves `SELECTION_LINE_H` so showing/hiding it never makes the list jump.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_selection_bar(
     ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
     pl: &Playlist,
     editable: bool,
+    kb_selection: &mut bool,
     sync_queue: &mut SyncQueue,
     selected_positions: &mut HashSet<usize>,
     toast: &mut Option<ToastState>,
 ) {
-    if selected_positions.is_empty() {
+    let visible =
+        selected_positions.len() >= 2 || (*kb_selection && !selected_positions.is_empty());
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), SELECTION_LINE_H),
+        egui::Sense::hover(),
+    );
+    if !visible {
         return;
     }
     let is_lm = is_liked_music_id(&pl.id);
     let btn_label = if is_lm {
-        "Stage Unlike Selected (Remove from LM)"
+        txt(
+            lang,
+            "Seçilenlerin beğenisini kaldır (beklemeye al)",
+            "Stage Unlike Selected (Remove from LM)",
+        )
     } else {
-        "Stage Remove Selected"
+        txt(lang, "Seçilenleri kaldır", "Stage Remove Selected")
     };
-    ui.horizontal_wrapped(|ui| {
-        ui.label(format!("Selected: {}", selected_positions.len()));
-        if ui
-            .add_enabled(editable || is_lm, egui::Button::new(btn_label))
-            .clicked()
-            && let Some((cnt, eid, unliked)) =
-                stage_selected_removals(pl, editable, selected_positions, sync_queue)
-        {
-            selected_positions.clear();
-            let msg = if unliked {
-                format!("Staged {cnt} unlike(s) to remove from Liked Music in Sync.")
-            } else {
-                format!("Staged -{cnt} track removal(s) in Sync.")
-            };
-            *toast = Some(ToastState::staged(msg, eid));
-        }
-        if ui.button("Clear Selection").clicked() {
-            selected_positions.clear();
-        }
-    });
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = tokens::SPACE_MD;
+    child.label(
+        egui::RichText::new(format!(
+            "{} {}",
+            selected_positions.len(),
+            txt(lang, "seçili", "selected")
+        ))
+        .font(egui::FontId::proportional(tokens::FONT_SMALL))
+        .color(pal.text_muted),
+    );
+    let can_remove = editable || is_lm;
+    if child
+        .add_enabled(
+            can_remove,
+            egui::Button::new(
+                egui::RichText::new(btn_label)
+                    .font(egui::FontId::proportional(tokens::FONT_SMALL))
+                    .color(if can_remove {
+                        pal.text_primary
+                    } else {
+                        pal.text_subtle
+                    }),
+            )
+            .frame(false),
+        )
+        .clicked()
+        && let Some((cnt, eid, unliked)) =
+            stage_selected_removals(pl, editable, selected_positions, sync_queue)
+    {
+        selected_positions.clear();
+        *kb_selection = false;
+        let msg = if unliked {
+            format!("Staged {cnt} unlike(s) to remove from Liked Music in Sync.")
+        } else {
+            format!("Staged -{cnt} track removal(s) in Sync.")
+        };
+        *toast = Some(ToastState::staged(msg, eid));
+    }
+    if child
+        .add(
+            egui::Button::new(
+                egui::RichText::new(txt(lang, "Seçimi temizle", "Clear Selection"))
+                    .font(egui::FontId::proportional(tokens::FONT_SMALL))
+                    .color(pal.text_muted),
+            )
+            .frame(false),
+        )
+        .clicked()
+    {
+        selected_positions.clear();
+        *kb_selection = false;
+    }
 }
 
-pub fn show_sort_stage_bar(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_sort_stage_bar(
     ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
     pl: &Playlist,
     editable: bool,
     playlist_cache: &HashMap<String, Playlist>,
@@ -174,42 +240,67 @@ pub fn show_sort_stage_bar(
         return;
     }
     let computed = cached_sort_stage_state(ui.ctx(), pl, sync_queue.revision(), *sort_state);
-    let dir_label = if sort_state.asc { "A-Z" } else { "Z-A" };
+    let dir_label = if sort_state.asc { "↑" } else { "↓" };
 
-    egui::Frame::group(ui.style())
-        .fill(egui::Color32::from_rgb(30, 44, 38))
-        .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(66, 168, 112)))
-        .corner_radius(4.0)
+    egui::Frame::NONE
+        .fill(pal.bg_elevated)
+        .stroke(egui::Stroke::new(1.0_f32, pal.border_subtle))
+        .corner_radius(egui::CornerRadius::same(tokens::RADIUS_CONTROL))
+        .inner_margin(egui::Margin::symmetric(8, 4))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(
-                    egui::Color32::from_rgb(130, 220, 165),
-                    format!("Order Preview: {} ({dir_label})", sort_column_label(sort_state.column)),
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{}: {} ({dir_label})",
+                        txt(lang, "Sıralama önizleme", "Order Preview"),
+                        sort_column_label(sort_state.column)
+                    ))
+                    .font(egui::FontId::proportional(tokens::FONT_SMALL))
+                    .color(pal.text_muted),
                 );
                 if !editable {
-                    ui.weak("(Read-only playlist — preview only)");
+                    ui.weak(txt(lang, "(salt okunur)", "(read-only)"));
                 } else {
                     match &computed {
                         SortStageComputed::MissingSetVideoId => {
-                            ui.add_enabled(false, egui::Button::new("Save Order to YTM"))
-                                .on_disabled_hover_text("Some tracks lack setVideoId. Force Refresh from YTM first.");
+                            let _ = buttons::secondary(
+                                ui,
+                                pal,
+                                None,
+                                txt(lang, "Sırayı kaydet", "Save Order to YTM"),
+                                false,
+                            )
+                            .on_disabled_hover_text(txt(
+                                lang,
+                                "Bazı şarkılarda setVideoId eksik; önce listeyi yenile.",
+                                "Some tracks lack setVideoId. Refresh from YTM first.",
+                            ));
                         }
                         SortStageComputed::MatchesCurrent => {
-                            ui.weak("(Matches current YTM order)");
+                            ui.weak(txt(
+                                lang,
+                                "(Mevcut sırayla aynı)",
+                                "(Matches current YTM order)",
+                            ));
                         }
                         SortStageComputed::Moves { count, target_sids } => {
-                            let btn = egui::Button::new(
-                                egui::RichText::new(format!("Save Order to YTM ({count} moves · tracks unchanged)"))
-                                    .strong()
-                                    .color(egui::Color32::from_rgb(16, 20, 18)),
-                            )
-                            .fill(egui::Color32::from_rgb(90, 200, 130));
-                            if ui.add(btn).on_hover_text("Stages minimal LIS moves into Sync.").clicked() {
-                                match sync_queue.stage_reorder(&pl.id, &pl.title, target_sids.as_ref().clone(), playlist_cache) {
+                            let label = format!(
+                                "{} ({count})",
+                                txt(lang, "Sırayı kaydet", "Save Order to YTM")
+                            );
+                            if buttons::secondary(ui, pal, None, &label, true).clicked() {
+                                match sync_queue.stage_reorder(
+                                    &pl.id,
+                                    &pl.title,
+                                    target_sids.as_ref().clone(),
+                                    playlist_cache,
+                                ) {
                                     Ok(n) => {
                                         *sort_state = InspectSortState::default();
                                         *toast = Some(ToastState::staged(
-                                            format!("Staged {n} LIS move(s) — click Sync Now (Ctrl+Enter) to save order."),
+                                            format!(
+                                                "Staged {n} LIS move(s) — open pending changes to apply."
+                                            ),
                                             sync_queue.last_entry_id(),
                                         ));
                                     }
@@ -219,79 +310,20 @@ pub fn show_sort_stage_bar(
                         }
                     }
                 }
-                if ui.button("Reset to YTM Order (#)").on_hover_text("Discard preview sort").clicked() {
+                if buttons::quiet(
+                    ui,
+                    pal,
+                    None,
+                    txt(lang, "Varsayılan sıra (#)", "Reset to #"),
+                    true,
+                )
+                .clicked()
+                {
                     *sort_state = InspectSortState::default();
                 }
             });
         });
-}
-
-pub fn show_quick_search_results(
-    ui: &mut egui::Ui,
-    pl: &Playlist,
-    editable: bool,
-    search_results: &AsyncState<Vec<Track>>,
-    sync_queue: &mut SyncQueue,
-    toast: &mut Option<ToastState>,
-) -> Vec<PlayAction> {
-    let mut actions = Vec::new();
-    let Some(found) = search_results.data() else {
-        return actions;
-    };
-    if found.is_empty() {
-        return actions;
-    }
-    ui.group(|ui| {
-        ui.strong("Quick Search Results (Play, drag to playlist, or + Stage Add):");
-        for (idx, t) in found.iter().take(5).enumerate() {
-            ui.horizontal(|ui| {
-                let drag = ui
-                    .dnd_drag_source(
-                        egui::Id::new(("quick_search_drag", idx, &t.video_id)),
-                        DragTrackPayload {
-                            source_playlist_id: "__SEARCH__".to_string(),
-                            tracks: vec![t.clone()],
-                        },
-                        |ui| {
-                            paint_icon(ui, Icon::DragHandle, 12.0, ui.visuals().weak_text_color());
-                        },
-                    )
-                    .response;
-                if drag.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-                }
-                if icon_button(ui, Icon::Play, 12.0, true, "Play now").clicked() {
-                    actions.push(PlayAction::PlayFromList {
-                        tracks: vec![t.clone()],
-                        start_idx: 0,
-                    });
-                }
-                ui.label(format!(
-                    "{} - {} ({})",
-                    t.primary_artist_name().unwrap_or("-"),
-                    t.title,
-                    t.duration_sec
-                        .map_or_else(|| "-".to_string(), |d| format!("{d}s"))
-                ));
-                if ui
-                    .add_enabled(editable, egui::Button::new("+ Stage Add"))
-                    .clicked()
-                {
-                    let eid = sync_queue.push(StagedOp::AddTracks {
-                        playlist_id: pl.id.clone(),
-                        playlist_title: pl.title.clone(),
-                        tracks: vec![t.clone()],
-                        allow_duplicates: false,
-                    });
-                    *toast = Some(ToastState::staged(
-                        format!("Staged '+' '{}' in Sync.", t.title),
-                        Some(eid),
-                    ));
-                }
-            });
-        }
-    });
-    actions
+    ui.add_space(tokens::SPACE_XS);
 }
 
 pub fn compute_drop_reorder(
@@ -335,22 +367,6 @@ pub fn compute_drop_reorder(
     );
     out.extend_from_slice(&remaining[insert_at..]);
     Some(out)
-}
-
-pub fn format_duration(total_secs: u64) -> String {
-    let (hrs, mins, secs) = (total_secs / 3600, (total_secs % 3600) / 60, total_secs % 60);
-    if hrs > 0 {
-        format!("{hrs:02}:{mins:02}:{secs:02}")
-    } else {
-        format!("{mins:02}:{secs:02}")
-    }
-}
-
-/// Fixed-width `HH:MM:SS` elapsed time for the live radio badge (stable width, no jitter).
-pub fn format_elapsed_hms(total_secs: f64) -> String {
-    let total = total_secs.max(0.0) as u64;
-    let (hrs, mins, secs) = (total / 3600, (total % 3600) / 60, total % 60);
-    format!("{hrs:02}:{mins:02}:{secs:02}")
 }
 
 #[cfg(test)]

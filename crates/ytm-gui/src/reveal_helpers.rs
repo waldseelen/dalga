@@ -1,18 +1,41 @@
 //! Helper routines for [`crate::reveal`] to keep module size focused and under 400 lines.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ytm_core::{ArtistRef, BrowsePage};
 
 use crate::app::YtmGuiApp;
 use crate::local_state::LocalSubView;
 use crate::media_source::{MediaSource, PlayableItem};
-use crate::play_origin::{EntryKey, PlayOrigin};
+use crate::play_origin::{EntryKey, ListOrigin, PlayOrigin};
 use crate::playback_ops::open_browse_target;
 use crate::radio_state::RadioSubView;
 use crate::state::GuiTab;
 
-use super::{MetadataLinkTarget, RevealTarget};
+use super::{MetadataLinkTarget, RevealState, RevealTarget};
+
+impl RevealState {
+    /// Check the active reveal highlight without consuming any pending target.
+    ///
+    /// Clears expired highlights so `repaint_after` drops to `None` (zero idle repaint).
+    pub fn active_highlight<F>(&mut self, now: Instant, matches: F) -> Option<(EntryKey, Duration)>
+    where
+        F: FnOnce(&ListOrigin) -> bool,
+    {
+        let hl = self.highlight.as_ref()?;
+        if now >= hl.expires_at {
+            self.highlight = None;
+            return None;
+        }
+        if !matches(&hl.list) {
+            return None;
+        }
+        Some((
+            hl.entry.clone(),
+            hl.expires_at.saturating_duration_since(now),
+        ))
+    }
+}
 
 pub(super) fn mk_target(
     item: &PlayableItem,

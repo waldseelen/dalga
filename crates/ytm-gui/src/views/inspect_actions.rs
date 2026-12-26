@@ -18,6 +18,7 @@ pub fn handle_table_keyboard(
     selected_positions: &mut HashSet<usize>,
     last_clicked: &mut Option<usize>,
     focused_row: &mut Option<usize>,
+    kb_selection: &mut bool,
     scroll_target_row: &mut Option<usize>,
     sync_queue: &mut SyncQueue,
     toast: &mut Option<ToastState>,
@@ -42,9 +43,11 @@ pub fn handle_table_keyboard(
         for t in visible {
             selected_positions.insert(t.position);
         }
+        *kb_selection = true;
     } else if esc {
         selected_positions.clear();
         *focused_row = None;
+        *kb_selection = false;
     } else if del && editable && !selected_positions.is_empty() {
         let picked: Vec<Track> = pl
             .tracks
@@ -59,6 +62,7 @@ pub fn handle_table_keyboard(
             tracks: picked,
         });
         selected_positions.clear();
+        *kb_selection = false;
         *toast = Some(ToastState::staged(
             format!("Staged -{cnt} track removal(s) via Delete key."),
             Some(eid),
@@ -84,6 +88,9 @@ pub fn handle_table_keyboard(
     {
         if !selected_positions.remove(&t.position) {
             selected_positions.insert(t.position);
+            *kb_selection = true;
+        } else if selected_positions.is_empty() {
+            *kb_selection = false;
         }
         *last_clicked = Some(t.position);
     } else if enter && let Some(idx) = *focused_row {
