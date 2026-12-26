@@ -5,6 +5,20 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **New layout (V2, in progress):** one left sidebar replaces the seven top tabs, and becomes a drawer in narrow windows. The Settings gear is always visible (`Ctrl+,`). Maintenance tools live in a separate Studio.
+- **Floating player:** it is centred over the page and drops controls as the window narrows. Effects, speed, sleep timer and "add to playlist" moved into its `…` menu. The Mini Player has the same look.
+- **Links:** the title in the player goes to the track's place in the list it plays from; each artist and album opens its own page.
+- **New playlist page and track rows:** cover, short header, filter, and one `…` menu instead of a play button on every row. Columns can be chosen, including compact rows.
+- **Pending changes** are a small button in the top bar; it only opens the review.
+
+### Changed
+
+- **Search and page loading** give up after 14 seconds at most, with a Retry button.
+- "Apply Now" asks for confirmation after a review.
+- mpv is started with Dalga's name for the Windows volume mixer.
+
 ### Fixed
 
 - **Windows media panel and media keys:** the panel shows one Dalga entry with title, artist and cover. Before, mpv added its own entry (raw stream name, no next/previous) in front of it. A loading track is shown as playing, and the position slider moves and can be dragged.

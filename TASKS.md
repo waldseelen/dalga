@@ -37,7 +37,7 @@ Goal (owner): fluid, calm, Apple-like, very fast; not a cockpit. Listening and l
 | :--- | :--- |
 | V1 | **Colour is evidence of playback.** The album accent marks only elapsed progress, the current track, active shuffle/repeat and live radio. Navigation, primary buttons, selection and tools are neutral. |
 | V2 | **Metrics (points):** spacing 4/8/12/16/20/24; related buttons 8 apart, groups 16; controls 32 high, primary 36, icon target 32×32, play 40; icons 14/16/20; radius 6 control, 8 art and card, 12 overlay; track row 44 (compact 32); player 80, narrow 88. |
-| V3 | **Type (Inter):** page title 24 semibold, section 18 semibold, track title and active nav 14 semibold, body 14, secondary 12, caption 11. Three text colours. |
+| V3 | **Type (Inter):** page title 24 semibold, section 18 semibold, active nav 14 semibold, track title and body 14 regular, secondary 12, caption 11. Three text colours. |
 | V4 | **Track row:** number slot, art 36, title over artist, album, duration, one `…` slot. Hover or keyboard focus turns the number into Play without moving anything; rows without a number use the cover. The playing row shows a static mark. No grid lines, zebra, permanent handles, checkboxes, Type or Status by default. Unavailable tracks are marked individually. Saved column choices are kept. |
 | V5 | **Clicks:** row background selects, double click plays. Artist opens the artist, album opens the album, each artist is its own link. Title in the player bar, mini player and queue goes to the exact place in the list it plays from, otherwise to the artist. In a list row the title belongs to the row. Links have a pointer cursor, hover underline, keyboard focus. A missing id searches for the name; never a dead link. Radio keeps single-click tuning. |
 | V6 | **Buttons:** one filled primary per view; secondary raised; quiet transparent until hover; icon buttons without a frame. No Play or Open button on every row or card. Destructive actions live in menus, never beside Play. |
@@ -70,11 +70,11 @@ At most three agents at once (memory and disk of the development machine), each 
 - [ ] **V2.1 Reliability and entry points:** short, honest waiting in YouTube requests; Dalga's name in the Windows volume mixer; Settings gear; no unconfirmed "Apply Now".
   - verify: a stalled server ends a search within 15 s with a message and Retry; the mixer session is named "Dalga"; Settings is one click away at 560×480
 - [x] **V2.2 Tokens and buttons:** V1–V3 and V6 in `tokens.rs`, theme and shared widgets
-- [ ] **V2.3 Track row and playlist page:** V4 for playlist, artist, search and local lists; short playlist header (Play, Shuffle, `…`, filter)
+- [x] **V2.3 Track row and playlist page:** V4 for playlist, artist, search and local lists; short playlist header (Play, Shuffle, `…`, filter)
   - verify: 700 rows under 4 ms per frame; four full rows visible at 900×600 and 125 %
 - [ ] **V2.4 Links and origin:** V5 with a play origin carried by the queue, duplicates included; Back steps between artist, album and home
-- [ ] **V2.5 Player bar and mini player:** V1, V5 and V6
-- [ ] **V2.6 Navigation:** V7; old `last_view` values keep working
+- [x] **V2.5 Player bar and mini player:** V1, V5 and V6
+- [x] **V2.6 Navigation:** V7; old `last_view` values keep working
 - [ ] **V2.7 One search:** V8
 - [ ] **V2.8 Pages:** Home, Radio, Local, Watch, Download, tools, Changes and Backups, Settings
 - [ ] **V2.9 Finish:** Turkish and English at 125 %, keyboard, screen reader names, contrast, both themes

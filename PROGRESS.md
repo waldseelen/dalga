@@ -4,6 +4,16 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-27 — V2 Waves 1 and 2 merged on local branch `v2` (not pushed)
+
+- **Merged:** foundation, reliability, play origin and history, shell, player, lists (`TASKS.md`, V2).
+- **Fixed after the merge:** picking a playlist from Radio, Local, Watch, Downloads or Settings did not open it; two sidebar rows were highlighted at once; button labels were painted white on white; the playlist header hung below its cover; narrow rows had a gap between artist and album.
+- **Perf** (`frame_budget`, release, ms/frame, allocations/frame, same machine and run): merged lists before → after the fix: `LocalSongs(5000)` 1.532 / 20,307 → 0.095 / 306; `LocalSongsFiltered(5000)` 0.368 / 4,748 → 0.096 / 307; `LocalFavorites(5000)` 0.449 → 0.311; new scene `LocalPlaylist(5000)` (500 entries) 4.278 → 0.150. Cause: the visible list was cloned each frame, and an open local playlist scanned the whole library for every entry. `Inspector(2000)` is 0.64 ms with the new rows, against 0.41 ms on 2026-12-26. Budget OK.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 706 passed / 0 failed; no source file over 400 lines.
+- **Rendered** with demo data: 560x480 to 1920x1080, dark and light, Turkish and English, 125 %.
+- **Checked live** (release build, scratch profile, two silent WAV files): start, playing, next and pause through the Windows media session; CPU 31 ms over 5 s while playing visibly (n=1).
+- **Not verified:** a YouTube track, real mouse input, the name and icon in the volume mixer, tray menu by hand, Linux.
+
 ## 2026-12-26 — Menu Layers and Mini Player (uncommitted)
 
 - **Menus:** `egui` pushes a submenu back onto its parent when there is no room beside it. The "•••" menu and the context menu now unfold groups inside one scrolling popup.
