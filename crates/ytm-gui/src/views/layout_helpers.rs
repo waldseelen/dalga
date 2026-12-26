@@ -64,8 +64,8 @@ pub fn section_card<R>(
         .inner
 }
 
-/// Paint a `flat-dense` list row background (`accent_selection` when playing, `bg_hover` on hover)
-/// and a 1px bottom seam border (no radius, no shadow).
+/// Paint a legacy list row background (neutral `selection_bg` when active, `bg_hover` on hover)
+/// and a 1px bottom seam border. New lists should use [`crate::views::track_row::track_row`].
 pub fn paint_list_row_chrome(
     ui: &egui::Ui,
     rect: Rect,
@@ -74,7 +74,7 @@ pub fn paint_list_row_chrome(
     pal: &Palette,
 ) {
     let fill = if is_playing {
-        pal.accent_selection
+        pal.selection_bg
     } else if is_hovered {
         pal.bg_hover
     } else {
