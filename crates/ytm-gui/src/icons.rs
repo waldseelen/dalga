@@ -1,5 +1,11 @@
 use eframe::egui::{self, Color32, ImageSource, Vec2};
 
+/// Embedded Lucide `ellipsis` SVG (three horizontal dots, white ink for theme tinting).
+const MORE_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>"##;
+
+/// Embedded static Dalga wave SVG matching the V2 playing-row mark (white ink for theme tinting).
+const WAVE_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14c3 0 3-6 6-6s3 8 6 8 3-6 8-6"/></svg>"##;
+
 /// Embedded Lucide SVG icon catalog (zero font-dependent glyphs or emojis).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
@@ -57,10 +63,12 @@ pub enum Icon {
     GitCompare,
     Bell,
     Download,
+    More,
+    Wave,
 }
 
 impl Icon {
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 56] = [
         Self::Play,
         Self::Pause,
         Self::Stop,
@@ -115,6 +123,8 @@ impl Icon {
         Self::GitCompare,
         Self::Bell,
         Self::Download,
+        Self::More,
+        Self::Wave,
     ];
 
     /// Stable URI key used by `egui_extras` SVG loader cache.
@@ -175,6 +185,8 @@ impl Icon {
             Self::GitCompare => "bytes://lucide/git-compare.svg",
             Self::Bell => "bytes://lucide/bell.svg",
             Self::Download => "bytes://lucide/download.svg",
+            Self::More => "bytes://lucide/ellipsis.svg",
+            Self::Wave => "bytes://dalga/wave.svg",
         }
     }
 
@@ -236,6 +248,8 @@ impl Icon {
             Self::GitCompare => include_bytes!("../../../assets/icons/git-compare.svg"),
             Self::Bell => include_bytes!("../../../assets/icons/bell.svg"),
             Self::Download => include_bytes!("../../../assets/icons/download.svg"),
+            Self::More => MORE_SVG,
+            Self::Wave => WAVE_SVG,
         }
     }
 
@@ -324,73 +338,5 @@ pub fn icon_text_button(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use super::*;
-
-    #[test]
-    fn every_icon_variant_maps_to_unique_valid_svg_and_rasterizes() {
-        let mut uris = HashSet::new();
-        for icon in Icon::ALL {
-            assert!(uris.insert(icon.uri()), "duplicate URI for {icon:?}");
-            let bytes = icon.svg_bytes();
-            let text = std::str::from_utf8(bytes).expect("utf-8 svg");
-            assert!(text.contains("<svg"), "{icon:?} missing <svg tag");
-            let img = egui_extras::image::load_svg_bytes_with_size(
-                bytes,
-                Some(egui::SizeHint::Size(16, 16)),
-            )
-            .expect("rasterize svg");
-            assert_eq!(img.size, [16, 16]);
-        }
-    }
-
-    /// Icons are drawn white and tinted at paint time; a stroke that resolves to black (for
-    /// example `currentColor`) multiplies to black and vanishes on dark surfaces (the Download
-    /// nav icon had this bug).
-    #[test]
-    fn every_icon_rasterizes_to_white_ink_so_tinting_stays_visible() {
-        for icon in Icon::ALL {
-            let img = egui_extras::image::load_svg_bytes_with_size(
-                icon.svg_bytes(),
-                Some(egui::SizeHint::Size(32, 32)),
-            )
-            .expect("rasterize svg");
-            let (mut ink, mut dark_ink) = (0usize, 0usize);
-            for px in &img.pixels {
-                if px.a() >= 250 {
-                    ink += 1;
-                    if u16::from(px.r()) + u16::from(px.g()) + u16::from(px.b()) < 3 * 200 {
-                        dark_ink += 1;
-                    }
-                }
-            }
-            assert!(ink > 8, "{icon:?} draws nothing");
-            assert_eq!(
-                dark_ink, 0,
-                "{icon:?} has dark ink and would vanish when tinted"
-            );
-        }
-    }
-
-    #[test]
-    fn icon_only_button_exposes_its_tooltip_as_accessible_label() {
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        let out = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                icon_button(ui, Icon::Close, 14.0, true, "Close drawer");
-            });
-        });
-        let update = out
-            .platform_output
-            .accesskit_update
-            .expect("accesskit tree update");
-        let labelled = update
-            .nodes
-            .iter()
-            .any(|(_, node)| node.label() == Some("Close drawer"));
-        assert!(labelled, "icon-only button must carry an AccessKit label");
-    }
-}
+#[path = "icons_tests.rs"]
+mod tests;
