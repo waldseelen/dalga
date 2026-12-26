@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 
-use eframe::egui;
+use eframe::egui::{self, Color32, CornerRadius, Vec2};
 use ytm_core::{Playlist, PlaylistSummary};
 
 use crate::draft_cache::DraftCache;
@@ -10,17 +10,21 @@ use crate::interaction::auto_scroll_on_drag;
 use crate::navigation::ToastState;
 use crate::overlays::handle_cross_playlist_drop;
 use crate::playlist_meta_modal::PlaylistMetaModal;
+use crate::sidebar_playlist_menu::{render_playlist_context_menu, select_playlist};
 use crate::state::{
-    AsyncState, ConfirmedMutation, DragDropMode, DragTrackPayload, DropPrompt, GuiTab,
-    PendingMutation, SetOpsForm, SidebarSearchMode, SplitPaneState, WorkerCmd,
+    AsyncState, DragDropMode, DragTrackPayload, DropPrompt, GuiTab, PendingMutation, SetOpsForm,
+    SidebarSearchMode, SplitPaneState, WorkerCmd,
 };
 use crate::sync_queue::SyncQueue;
+use crate::theme::Palette;
+use crate::tokens;
+use crate::views::layout_helpers::paint_focus_ring;
 use crate::views::repertoire_tree::collect_repertoire_matches;
 
-/// Everything the virtualized playlist rows need; grouped so the row renderer stays
-/// a single readable function (extracted from the 396-line `sidebar.rs`).
+/// Everything the scrollable playlist rows need.
 pub struct RowsCtx<'a> {
     pub lang: ResolvedLang,
+    pub palette: &'a Palette,
     pub library: &'a AsyncState<Vec<PlaylistSummary>>,
     pub sidebar_filter: &'a str,
     pub search_mode: SidebarSearchMode,
@@ -42,10 +46,11 @@ pub struct RowsCtx<'a> {
     pub cmd_tx: &'a Sender<WorkerCmd>,
 }
 
-/// Playlist filter + keyboard navigation + virtualized row list with context menus.
+/// Playlist filter + keyboard navigation + scrollable row list with drag-and-drop & context menus.
 /// Returns `Some(playlist_id)` when the user double-clicks a playlist to start Shuffle playback.
 pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) -> Option<String> {
     let playlists = ctx.library.data()?;
+    let pal = ctx.palette;
     let mut shuffle_play_id: Option<String> = None;
 
     let dirty_ids = ctx.sync_queue.affected_playlist_ids();
@@ -73,7 +78,14 @@ pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) -> Option<String> {
         })
         .collect();
     if filtered.is_empty() && !playlists.is_empty() {
-        ui.weak(tr(ctx.lang, Key::SidebarNoMatch));
+        ui.horizontal(|ui| {
+            ui.add_space(tokens::SPACE_MD);
+            ui.label(
+                egui::RichText::new(tr(ctx.lang, Key::SidebarNoMatch))
+                    .size(tokens::FONT_SMALL)
+                    .color(pal.text_subtle),
+            );
+        });
     }
 
     let mut kb_moved = false;
@@ -114,6 +126,7 @@ pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) -> Option<String> {
         .id_salt("sidebar_playlists_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
             for (vis_idx, pl) in filtered.iter().enumerate() {
                 let selected = ctx.selected_playlist_id.as_deref() == Some(pl.id.as_str());
                 let kb_focused = *ctx.focused_idx == Some(vis_idx);
@@ -122,34 +135,31 @@ pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) -> Option<String> {
                     .track_count(&pl.id, ctx.sync_queue, ctx.playlist_cache)
                     .or(pl.track_count);
                 let count = draft_count.map_or_else(|| "?".to_string(), |c| c.to_string());
-                let dirty_mark = if dirty_ids.contains(&pl.id) { "*" } else { "" };
-                let loading_mark = if ctx.loading_playlists.contains(&pl.id) {
-                    " ..."
-                } else {
-                    ""
-                };
-                let hit_mark = track_hit_counts
-                    .get(&pl.id)
-                    .map_or_else(String::new, |h| format!(" [{h} hits]"));
-                let label =
-                    format!("{dirty_mark}{} ({count}){hit_mark}{loading_mark}", pl.title);
+                let dirty = dirty_ids.contains(&pl.id);
+                let loading = ctx.loading_playlists.contains(&pl.id);
+                let hits = track_hit_counts.get(&pl.id).copied();
 
-                let resp = ui.add(
-                    egui::Button::new(label)
-                        .selected(selected || kb_focused)
-                        .frame(selected || kb_focused)
-                        .truncate(),
+                let resp = paint_playlist_row(
+                    ui,
+                    pal,
+                    PlaylistRowVisual {
+                        title: &pl.title,
+                        count: &count,
+                        dirty,
+                        loading,
+                        hits,
+                        selected,
+                        kb_focused,
+                    },
                 );
-                // Scroll only on the frame keyboard arrows moved selection; calling scroll_to_me
-                // every frame fights mouse scrolling by snapping the clicked item back into view.
                 if kb_focused && kb_moved {
                     resp.scroll_to_me(Some(egui::Align::Center));
                 }
                 if resp.dnd_hover_payload::<DragTrackPayload>().is_some() {
                     ui.painter().rect_stroke(
                         resp.rect.expand(1.0),
-                        2.0,
-                        egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(90, 175, 240)),
+                        CornerRadius::same(tokens::RADIUS_CONTROL),
+                        egui::Stroke::new(2.0_f32, pal.selection_border),
                         egui::StrokeKind::Inside,
                     );
                 }
@@ -202,111 +212,111 @@ pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) -> Option<String> {
                     shuffle_play_id = Some(pl.id.clone());
                 }
 
-                resp.context_menu(|ui| {
-                    if ui.button("Open in Main Pane").clicked() {
-                        *ctx.active_tab = GuiTab::Inspector;
-                        select_playlist(
-                            pl.id.clone(),
-                            ctx.selected_playlist_id,
-                            ctx.playlist_cache,
-                            ctx.loading_playlists,
-                            ctx.cmd_tx,
-                        );
-                        ui.close_menu();
-                    }
-                    if ui.button("Open in Split Pane B (Diff)").clicked() {
-                        ctx.split_state.enabled = true;
-                        select_playlist(
-                            pl.id.clone(),
-                            &mut ctx.split_state.playlist_b_id,
-                            ctx.playlist_cache,
-                            ctx.loading_playlists,
-                            ctx.cmd_tx,
-                        );
-                        *ctx.active_tab = GuiTab::Inspector;
-                        ui.close_menu();
-                    }
-                    if ui.button("Set as Diff A").clicked() {
-                        ctx.set_form.playlist_a = pl.id.clone();
-                        ui.close_menu();
-                    }
-                    if ui.button("Set as Diff B").clicked() {
-                        ctx.set_form.playlist_b = pl.id.clone();
-                        ui.close_menu();
-                    }
-                    if ui.button("Force Refresh from YTM").clicked() {
-                        ctx.playlist_cache.remove(&pl.id);
-                        ctx.draft_cache.invalidate_playlist(&pl.id);
-                        if ctx.loading_playlists.insert(pl.id.clone()) {
-                            let _ = ctx.cmd_tx.send(WorkerCmd::LoadPlaylist(pl.id.clone()));
-                        }
-                        ui.close_menu();
-                    }
-                    let editable_pl = pl.owned && !pl.id.eq_ignore_ascii_case("LM");
-                    if editable_pl {
-                        ui.separator();
-                        let hydrated =
-                            ctx.draft_cache.get_or_compute(&pl.id, ctx.sync_queue, ctx.playlist_cache);
-                        let edit_btn = ui
-                            .add_enabled(
-                                hydrated.is_some(),
-                                egui::Button::new("Edit Details / Privacy..."),
-                            )
-                            .on_disabled_hover_text(
-                                "Load playlist first so description and privacy are hydrated.",
-                            );
-                        if edit_btn.clicked()
-                            && let Some(ref cached) = hydrated
-                        {
-                            *ctx.meta_modal = Some(PlaylistMetaModal::new(
-                                cached.id.clone(),
-                                cached.title.clone(),
-                                cached.description.clone().unwrap_or_default(),
-                                cached.privacy,
-                            ));
-                            ui.close_menu();
-                        }
-                        if hydrated.is_none() && ui.button("Load Details to Edit...").clicked() {
-                            if ctx.loading_playlists.insert(pl.id.clone()) {
-                                let _ = ctx.cmd_tx.send(WorkerCmd::LoadPlaylist(pl.id.clone()));
-                            }
-                            *ctx.toast = Some(ToastState::info(
-                                true,
-                                format!("Loading '{}' metadata before editing...", pl.title),
-                            ));
-                            ui.close_menu();
-                        }
-                        if ui.button("Delete Playlist...").clicked() {
-                            *ctx.pending_modal = Some(PendingMutation {
-                                title: format!("Delete Playlist '{}'", pl.title),
-                                summary: format!(
-                                    "Permanently delete '{}' ({}) on YouTube Music? A local pre-delete SQLite snapshot will be saved first.",
-                                    pl.title, pl.id
-                                ),
-                                action: ConfirmedMutation::DeletePlaylist {
-                                    playlist_id: pl.id.clone(),
-                                    playlist_title: pl.title.clone(),
-                                },
-                            });
-                            ui.close_menu();
-                        }
-                    }
-                });
+                render_playlist_context_menu(&resp, pl, ctx);
             }
             auto_scroll_on_drag(ui, ui.clip_rect());
         });
     shuffle_play_id
 }
 
-fn select_playlist(
-    id: String,
-    selected_playlist_id: &mut Option<String>,
-    playlist_cache: &HashMap<String, Playlist>,
-    loading_playlists: &mut HashSet<String>,
-    cmd_tx: &Sender<WorkerCmd>,
-) {
-    *selected_playlist_id = Some(id.clone());
-    if !playlist_cache.contains_key(&id) && loading_playlists.insert(id.clone()) {
-        let _ = cmd_tx.send(WorkerCmd::LoadPlaylist(id));
+struct PlaylistRowVisual<'a> {
+    title: &'a str,
+    count: &'a str,
+    dirty: bool,
+    loading: bool,
+    hits: Option<usize>,
+    selected: bool,
+    kb_focused: bool,
+}
+
+fn paint_playlist_row(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    row: PlaylistRowVisual<'_>,
+) -> egui::Response {
+    let PlaylistRowVisual {
+        title,
+        count,
+        dirty,
+        loading,
+        hits,
+        selected,
+        kb_focused,
+    } = row;
+    let w = ui.available_width().max(40.0);
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(w, tokens::CONTROL_H), egui::Sense::click());
+    let hovered = resp.hovered();
+    let bg = if selected || kb_focused {
+        pal.selection_bg
+    } else if hovered {
+        pal.bg_hover
+    } else {
+        Color32::TRANSPARENT
+    };
+    if bg != Color32::TRANSPARENT {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(tokens::RADIUS_CONTROL), bg);
     }
+
+    let suffix = match (hits, loading) {
+        (Some(h), true) => format!("{count} [{h}] ..."),
+        (Some(h), false) => format!("{count} [{h}]"),
+        (None, true) => format!("{count} ..."),
+        (None, false) => count.to_string(),
+    };
+    let count_galley = ui.fonts(|f| {
+        f.layout_no_wrap(
+            suffix,
+            egui::FontId::proportional(tokens::FONT_CAPTION),
+            pal.text_subtle,
+        )
+    });
+    let prefix = if dirty { "* " } else { "" };
+    let display_title = format!("{prefix}{title}");
+    let fg = if selected || kb_focused || hovered {
+        pal.text_primary
+    } else {
+        pal.text_muted
+    };
+    let font_id = if selected {
+        egui::FontId::new(tokens::FONT_BODY, crate::fonts::semibold_family())
+    } else {
+        egui::FontId::proportional(tokens::FONT_BODY)
+    };
+    let left_x = rect.left() + tokens::SPACE_MD;
+    let right_reserve = count_galley.size().x + tokens::SPACE_MD * 2.0;
+    let max_title_w = (rect.right() - right_reserve - left_x).max(0.0);
+    let title_galley = ui.fonts(|f| {
+        let mut job = egui::text::LayoutJob::simple_singleline(display_title, font_id, fg);
+        job.wrap = egui::text::TextWrapping {
+            max_width: max_title_w,
+            max_rows: 1,
+            break_anywhere: false,
+            overflow_character: Some('…'),
+        };
+        f.layout_job(job)
+    });
+
+    ui.painter().galley(
+        egui::pos2(left_x, rect.center().y - title_galley.size().y * 0.5),
+        title_galley,
+        fg,
+    );
+    ui.painter().galley(
+        egui::pos2(
+            rect.right() - tokens::SPACE_MD - count_galley.size().x,
+            rect.center().y - count_galley.size().y * 0.5,
+        ),
+        count_galley,
+        pal.text_subtle,
+    );
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    paint_focus_ring(ui, &resp, pal.focus_ring());
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, title)
+    });
+    resp
 }

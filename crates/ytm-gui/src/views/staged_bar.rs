@@ -1,16 +1,20 @@
-//! Sticky bottom Staged Action Bar rendered directly above the Player Bar whenever
-//! `SyncQueue` has pending changes. Applying routes through the same review drawer and
-//! confirmation modal used by the Sync view so nothing reaches `ExecuteSync` unconfirmed.
+//! Pending-changes pill for the top bar (V9).
+//! Replaces the old permanent bottom Staged Action Bar. Clicking the pill only toggles the
+//! review drawer (`sync_drawer_open`); applying changes always requires explicit review and
+//! confirmation inside `views::sync`.
 
-use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
+use eframe::egui::{self, CornerRadius, Stroke, Vec2};
 
 use crate::i18n::{ResolvedLang, txt};
+use crate::icons::Icon;
 use crate::state::PendingMutation;
 use crate::sync_queue::SyncQueue;
 use crate::theme::Palette;
+use crate::tokens;
+use crate::views::layout_helpers::paint_focus_ring;
 use crate::views::sync::build_sync_confirmation;
 
-/// Outcome of the Staged Action Bar (purely for testability and clarity).
+/// Outcome of a staged-changes control interaction (kept for explicit safety testing).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StagedBarAction {
     None,
@@ -19,7 +23,7 @@ pub enum StagedBarAction {
     UndoLast,
 }
 
-/// Apply a Staged Action Bar interaction without dispatching any remote mutation directly.
+/// Apply a staged-changes interaction without dispatching any remote mutation directly.
 pub fn apply_action(
     action: StagedBarAction,
     sync_queue: &mut SyncQueue,
@@ -47,92 +51,95 @@ pub fn apply_action(
     }
 }
 
-/// Render the thin sticky Staged Action Bar above the player bar when `sync_queue` is non-empty.
-pub fn show_panel(
-    ctx: &egui::Context,
+/// Handle a click on the top-bar pending-changes pill.
+/// Strictly toggles the review drawer; never creates `ExecuteSync` or dispatches mutations.
+pub fn on_pill_clicked(sync_drawer_open: &mut bool) {
+    *sync_drawer_open = !*sync_drawer_open;
+}
+
+/// Render the top-bar pending-changes pill ONLY when `sync_queue` is non-empty.
+/// Returns `true` if the pill was rendered.
+pub fn show_pill(
+    ui: &mut egui::Ui,
     lang: ResolvedLang,
     pal: &Palette,
-    sync_queue: &mut SyncQueue,
+    sync_queue: &SyncQueue,
     sync_drawer_open: &mut bool,
-    pending_modal: &mut Option<PendingMutation>,
-) {
+    compact: bool,
+) -> bool {
     if sync_queue.is_empty() {
-        return;
+        return false;
     }
     let count = sync_queue.len();
-    let preview = sync_queue
-        .entries()
-        .last()
-        .map(|e| e.op.summary())
-        .unwrap_or_default();
-
-    let mut action = StagedBarAction::None;
-    let frame = egui::Frame::NONE
-        .fill(pal.bg_elevated)
-        .stroke(Stroke::new(1.0_f32, pal.border_subtle))
-        .inner_margin(Margin::symmetric(14, 6));
-
-    egui::TopBottomPanel::bottom("staged_action_bar")
-        .frame(frame)
-        .show(ctx, |ui| {
-            // Buttons take their space first; the summary truncates into what is left.
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new(txt(lang, "Şimdi Uygula", "Apply Now"))
-                                    .color(pal.accent_text)
-                                    .strong(),
-                            )
-                            .fill(pal.accent_primary)
-                            .corner_radius(CornerRadius::same(6)),
-                        )
-                        .on_hover_text(txt(
-                            lang,
-                            "İncele ve onayla (Ctrl+Enter)",
-                            "Review & confirm (Ctrl+Enter)",
-                        ))
-                        .clicked()
-                    {
-                        action = StagedBarAction::ApplyNow;
-                    }
-                    let review_label = if *sync_drawer_open {
-                        txt(lang, "İncelemeyi Kapat", "Hide Review")
-                    } else {
-                        txt(lang, "İncele", "Review")
-                    };
-                    if ui.button(review_label).clicked() {
-                        action = StagedBarAction::ToggleReview;
-                    }
-                    if ui.button(txt(lang, "Geri Al", "Undo")).clicked() {
-                        action = StagedBarAction::UndoLast;
-                    }
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        // Live dynamic accent status dot.
-                        let (dot_rect, _) =
-                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                        ui.painter()
-                            .circle_filled(dot_rect.center(), 4.0, pal.accent_primary);
-
-                        let pending = txt(lang, "bekleyen değişiklik", "pending change(s)");
-                        ui.label(
-                            RichText::new(format!("{count} {pending}"))
-                                .strong()
-                                .color(pal.text_primary),
-                        );
-                        if !preview.is_empty() {
-                            let summary = RichText::new(format!("· {preview}"))
-                                .small()
-                                .color(pal.text_muted);
-                            ui.add(egui::Label::new(summary).truncate());
-                        }
-                    });
-                });
-            });
-        });
-
-    apply_action(action, sync_queue, sync_drawer_open, pending_modal);
+    let label = if compact {
+        count.to_string()
+    } else {
+        format!("{count} {}", txt(lang, "değişiklik", "pending"))
+    };
+    let font_id = egui::FontId::new(tokens::FONT_SMALL, crate::fonts::semibold_family());
+    let fg = pal.text_primary;
+    let galley = ui.fonts(|f| f.layout_no_wrap(label.clone(), font_id, fg));
+    let pad_x = tokens::SPACE_MD;
+    let icon_w = tokens::ICON_SM + tokens::SPACE_XS;
+    let w = pad_x * 2.0 + icon_w + galley.size().x;
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(w, tokens::CONTROL_H - 4.0), egui::Sense::click());
+    let active = *sync_drawer_open;
+    let hovered = resp.hovered();
+    let fill = if active || hovered {
+        pal.selection_bg
+    } else {
+        pal.bg_elevated
+    };
+    let stroke_col = if active || hovered {
+        pal.selection_border
+    } else {
+        pal.border_subtle
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(tokens::RADIUS_CONTROL),
+        fill,
+        Stroke::new(1.0_f32, stroke_col),
+        egui::StrokeKind::Inside,
+    );
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + pad_x + tokens::ICON_SM * 0.5, rect.center().y),
+        Vec2::splat(tokens::ICON_SM),
+    );
+    Icon::Sync
+        .image(tokens::ICON_SM, fg)
+        .paint_at(ui, icon_rect);
+    ui.painter().galley(
+        egui::pos2(
+            icon_rect.right() + tokens::SPACE_XS,
+            rect.center().y - galley.size().y * 0.5,
+        ),
+        galley,
+        fg,
+    );
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    paint_focus_ring(ui, &resp, pal.focus_ring());
+    let tip = txt(
+        lang,
+        "Bekleyen değişiklikleri incele (Ctrl+Shift+S)",
+        "Review pending changes (Ctrl+Shift+S)",
+    );
+    let resp = resp.on_hover_text(tip);
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Button,
+            true,
+            active,
+            format!("{count} pending changes"),
+        )
+    });
+    if resp.clicked() {
+        on_pill_clicked(sync_drawer_open);
+    }
+    true
 }
 
 #[cfg(test)]
@@ -140,6 +147,66 @@ mod tests {
     use super::*;
     use crate::state::ConfirmedMutation;
     use crate::sync_queue::StagedOp;
+
+    #[test]
+    fn pill_is_hidden_when_queue_is_empty_and_visible_with_pending_changes() {
+        let ctx = egui::Context::default();
+        crate::fonts::install(&ctx);
+        egui_extras::install_image_loaders(&ctx);
+        let pal = Palette::ultra_dark(crate::contracts::AccentPalette::Emerald);
+        let mut queue = SyncQueue::default();
+        let mut drawer_open = false;
+
+        let mut shown_empty = true;
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                shown_empty =
+                    show_pill(ui, ResolvedLang::En, &pal, &queue, &mut drawer_open, false);
+            });
+        });
+        assert!(!shown_empty);
+
+        queue.push(StagedOp::DeletePlaylist {
+            playlist_id: "PL1".into(),
+            playlist_title: "Mix".into(),
+        });
+        let mut shown_pending = false;
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                shown_pending =
+                    show_pill(ui, ResolvedLang::En, &pal, &queue, &mut drawer_open, false);
+            });
+        });
+        assert!(shown_pending);
+    }
+
+    #[test]
+    fn pill_only_toggles_review_drawer_and_never_triggers_execute_sync() {
+        let mut queue = SyncQueue::default();
+        queue.push(StagedOp::DeletePlaylist {
+            playlist_id: "PL_TEST".to_string(),
+            playlist_title: "Old Mix".to_string(),
+        });
+        let mut drawer_open = false;
+        let mut modal: Option<PendingMutation> = None;
+
+        apply_action(
+            StagedBarAction::ToggleReview,
+            &mut queue,
+            &mut drawer_open,
+            &mut modal,
+        );
+        assert!(drawer_open);
+        assert!(
+            modal.is_none(),
+            "pill must never open ExecuteSync confirmation"
+        );
+        assert_eq!(queue.len(), 1);
+
+        on_pill_clicked(&mut drawer_open);
+        assert!(!drawer_open);
+        assert!(modal.is_none());
+    }
 
     #[test]
     fn apply_now_routes_delete_playlist_through_review_and_confirmation_modal() {

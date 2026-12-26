@@ -9,18 +9,25 @@ use crate::views;
 
 pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let sync_len = app.sync_queue.len();
-    if crate::tab_bar::workspace_of(app.active_tab) == crate::tab_bar::Workspace::HomeExplore {
-        let lang = app.lang();
-        match views::home_explore_nav::show(ui, lang, app.active_tab, &app.browse_target) {
+    let pal = app.theme_state.palette;
+    let lang = app.lang();
+    if app.active_tab == GuiTab::Browse
+        && app.browse_target != ytm_core::BROWSE_LIKED_ALBUMS
+        && views::home_explore_nav::HOME_TABS
+            .iter()
+            .any(|(id, _)| *id == app.browse_target)
+    {
+        match views::home_explore_nav::show(ui, &pal, lang, app.active_tab, &app.browse_target) {
             Some(views::home_explore_nav::NavPick::Browse(id)) => {
                 dispatch_play_actions(vec![PlayAction::OpenBrowse(id.to_string())], app);
             }
             Some(views::home_explore_nav::NavPick::Tab(tab)) => app.active_tab = tab,
             None => {}
         }
-    } else {
-        let lang = app.lang();
-        show_tab_bar(ui, lang, &mut app.active_tab, sync_len);
+    } else if app.active_tab != GuiTab::Browse
+        && !matches!(app.active_tab, GuiTab::Search | GuiTab::QueueLyrics)
+    {
+        show_tab_bar(ui, &pal, lang, &mut app.active_tab, sync_len);
     }
 
     // No credentials: YouTube-backed tabs show a connect card instead of error banners.
@@ -308,6 +315,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         }
         GuiTab::Sync => views::sync::show(
             ui,
+            lang,
             &mut app.sync_queue,
             &mut app.pending_modal,
             &mut app.toast,

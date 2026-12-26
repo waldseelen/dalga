@@ -40,6 +40,7 @@ impl YtmGuiApp {
             active_tab: GuiTab::Browse,
             sidebar_filter: String::new(),
             sidebar_search_mode: SidebarSearchMode::default(),
+            sidebar_ui: Default::default(),
             drag_mode: DragDropMode::default(),
             repertoire_tree: RepertoireTreeState::default(),
             new_playlist_title: String::new(),

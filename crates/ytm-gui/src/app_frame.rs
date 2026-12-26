@@ -55,6 +55,9 @@ pub(crate) fn sync_theme_and_input(
     );
     persist_ui_scale(app);
     ytm_core::set_allow_lan_streams(app.gui_config.allow_lan_streams);
+    if ctx.input(|i| (i.modifiers.ctrl || i.modifiers.mac_cmd) && i.key_pressed(egui::Key::Comma)) {
+        app.active_tab = crate::state::GuiTab::Settings;
+    }
     if input_out.toggle_palette {
         app.palette_open = !app.palette_open;
     }

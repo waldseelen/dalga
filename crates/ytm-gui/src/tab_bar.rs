@@ -1,8 +1,9 @@
 use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::state::GuiTab;
-use eframe::egui::{self, Color32};
+use crate::theme::Palette;
+use eframe::egui;
 
-/// Five primary workspaces replacing the legacy 11-tab flat strip.
+/// Workspaces grouping related tabs. The first five preserve `Ctrl+1..5` shortcuts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Workspace {
     HomeExplore,
@@ -11,35 +12,32 @@ pub enum Workspace {
     Watch,
     Download,
     LibraryPlaylist,
-    StudioTools,
-    SafetyHistory,
+    Studio,
     SettingsAuth,
 }
 
 impl Workspace {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::HomeExplore,
         Self::Radio,
         Self::LocalLibrary,
         Self::Watch,
         Self::Download,
         Self::LibraryPlaylist,
-        Self::StudioTools,
-        Self::SafetyHistory,
+        Self::Studio,
         Self::SettingsAuth,
     ];
 
     #[must_use]
     pub const fn label(self, lang: ResolvedLang) -> &'static str {
         match self {
-            Self::HomeExplore => "YouTube Music",
+            Self::HomeExplore => txt(lang, "Ana sayfa", "Home"),
             Self::Radio => tr(lang, Key::RadioTitle),
-            Self::LocalLibrary => txt(lang, "Yerel Dosyalar", "Local Files"),
+            Self::LocalLibrary => txt(lang, "Yerel dosyalar", "Local files"),
             Self::Watch => tr(lang, Key::WatchTitle),
             Self::Download => tr(lang, Key::DlTitle),
-            Self::LibraryPlaylist => txt(lang, "Kitaplık ve Liste", "Library & Playlist"),
-            Self::StudioTools => txt(lang, "Liste Araçları", "Studio Tools"),
-            Self::SafetyHistory => txt(lang, "Yedek ve Geçmiş", "Safety & History"),
+            Self::LibraryPlaylist => txt(lang, "Kitaplık", "Library"),
+            Self::Studio => tr(lang, Key::NavStudio),
             Self::SettingsAuth => tr(lang, Key::SidebarSettings),
         }
     }
@@ -53,8 +51,7 @@ impl Workspace {
             Self::Watch => GuiTab::Watch,
             Self::Download => GuiTab::Download,
             Self::LibraryPlaylist => GuiTab::Inspector,
-            Self::StudioTools => GuiTab::Dedupe,
-            Self::SafetyHistory => GuiTab::Snapshots,
+            Self::Studio => GuiTab::Dedupe,
             Self::SettingsAuth => GuiTab::Settings,
         }
     }
@@ -68,46 +65,17 @@ impl Workspace {
             Self::Watch => &[GuiTab::Watch],
             Self::Download => &[GuiTab::Download],
             Self::LibraryPlaylist => &[GuiTab::Inspector],
-            Self::StudioTools => &[
+            Self::Studio => &[
                 GuiTab::Dedupe,
                 GuiTab::SmartRoute,
                 GuiTab::Sort,
                 GuiTab::SetOps,
                 GuiTab::Health,
                 GuiTab::GenreSplit,
+                GuiTab::Sync,
+                GuiTab::Snapshots,
             ],
-            Self::SafetyHistory => &[GuiTab::Snapshots, GuiTab::Sync],
             Self::SettingsAuth => &[GuiTab::Settings, GuiTab::Auth],
-        }
-    }
-
-    #[must_use]
-    pub const fn accent(self) -> Color32 {
-        match self {
-            Self::HomeExplore => Color32::from_rgb(66, 150, 210),
-            Self::Radio => Color32::from_rgb(220, 108, 72),
-            Self::LocalLibrary => Color32::from_rgb(76, 168, 154),
-            Self::Watch => Color32::from_rgb(138, 114, 214),
-            Self::Download => Color32::from_rgb(72, 164, 198),
-            Self::LibraryPlaylist => Color32::from_rgb(66, 168, 112),
-            Self::StudioTools => Color32::from_rgb(206, 146, 56),
-            Self::SafetyHistory => Color32::from_rgb(148, 120, 196),
-            Self::SettingsAuth => Color32::from_rgb(122, 144, 178),
-        }
-    }
-
-    #[must_use]
-    pub const fn idle_fill(self) -> Color32 {
-        match self {
-            Self::HomeExplore => Color32::from_rgb(24, 34, 46),
-            Self::Radio => Color32::from_rgb(46, 30, 26),
-            Self::LocalLibrary => Color32::from_rgb(24, 40, 38),
-            Self::Watch => Color32::from_rgb(32, 28, 46),
-            Self::Download => Color32::from_rgb(24, 38, 44),
-            Self::LibraryPlaylist => Color32::from_rgb(24, 40, 32),
-            Self::StudioTools => Color32::from_rgb(44, 36, 24),
-            Self::SafetyHistory => Color32::from_rgb(35, 30, 46),
-            Self::SettingsAuth => Color32::from_rgb(30, 34, 42),
         }
     }
 }
@@ -126,8 +94,9 @@ pub const fn workspace_of(tab: GuiTab) -> Workspace {
         | GuiTab::Sort
         | GuiTab::SetOps
         | GuiTab::Health
-        | GuiTab::GenreSplit => Workspace::StudioTools,
-        GuiTab::Snapshots | GuiTab::Sync => Workspace::SafetyHistory,
+        | GuiTab::GenreSplit
+        | GuiTab::Snapshots
+        | GuiTab::Sync => Workspace::Studio,
         GuiTab::Auth | GuiTab::Settings => Workspace::SettingsAuth,
     }
 }
@@ -228,44 +197,42 @@ pub const fn tab_tooltip(tab: GuiTab, lang: ResolvedLang) -> &'static str {
     }
 }
 
-/// Renders Apple-style contextual sub-tabs when the active workspace has multiple views.
+/// Renders contextual workspace tabs: Studio uses the single-line overflowing row,
+/// Settings/Account shows a quiet two-item switch; single-tab views show nothing.
 pub fn show_tab_bar(
     ui: &mut egui::Ui,
+    pal: &Palette,
     lang: ResolvedLang,
     active_tab: &mut GuiTab,
     sync_len: usize,
 ) {
     let active_ws = workspace_of(*active_tab);
+    if active_ws == Workspace::Studio {
+        crate::studio_menu::show_studio_bar(ui, pal, lang, active_tab, sync_len);
+        return;
+    }
     let subs = active_ws.sub_tabs();
     if subs.len() <= 1 {
         return;
     }
 
-    let center_strip = active_ws == Workspace::SettingsAuth;
-    ui.horizontal_wrapped(|ui| {
-        if center_strip {
-            let avail_w = ui.available_width();
-            let est_w = 130.0_f32;
-            if avail_w > est_w + 16.0 {
-                ui.add_space(((avail_w - est_w) * 0.5).max(0.0));
-            }
-        }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = crate::tokens::SPACE_XS;
         for &sub in subs {
             let selected = *active_tab == sub;
-            let label = if sub == GuiTab::Sync && sync_len > 0 {
-                format!("{} ({sync_len})", sub.label(lang))
-            } else {
-                sub.label(lang).to_string()
-            };
-            if ui
-                .selectable_label(selected, label)
-                .on_hover_text(tab_tooltip(sub, lang))
-                .clicked()
-            {
+            let resp = crate::studio_menu::neutral_tab_button(
+                ui,
+                pal,
+                sub.label(lang),
+                selected,
+                tab_tooltip(sub, lang),
+            );
+            if resp.clicked() {
                 *active_tab = sub;
             }
         }
     });
+    ui.add_space(crate::tokens::SPACE_XS);
     ui.separator();
 }
 
@@ -274,12 +241,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn home_explore_workspace_is_labeled_youtube_music() {
-        assert_eq!(
-            Workspace::HomeExplore.label(ResolvedLang::Tr),
-            "YouTube Music"
-        );
-        assert_eq!(Workspace::HomeExplore.default_tab(), GuiTab::Browse);
+    fn studio_workspace_groups_tools_changes_and_backups() {
+        let subs = Workspace::Studio.sub_tabs();
+        assert_eq!(subs.len(), 8);
+        assert!(subs.contains(&GuiTab::Dedupe));
+        assert!(subs.contains(&GuiTab::SmartRoute));
+        assert!(subs.contains(&GuiTab::Sort));
+        assert!(subs.contains(&GuiTab::SetOps));
+        assert!(subs.contains(&GuiTab::Health));
+        assert!(subs.contains(&GuiTab::GenreSplit));
+        assert!(subs.contains(&GuiTab::Sync));
+        assert!(subs.contains(&GuiTab::Snapshots));
     }
 
     #[test]

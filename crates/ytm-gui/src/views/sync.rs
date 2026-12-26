@@ -1,5 +1,6 @@
 use eframe::egui;
 
+use crate::i18n::{ResolvedLang, txt};
 use crate::icons::{Icon, icon_button, paint_icon};
 use crate::navigation::ToastState;
 use crate::state::{ConfirmedMutation, PendingMutation};
@@ -45,6 +46,7 @@ pub fn build_sync_confirmation(queue: &SyncQueue) -> Option<PendingMutation> {
 
 pub fn show(
     ui: &mut egui::Ui,
+    lang: ResolvedLang,
     queue: &mut SyncQueue,
     pending_modal: &mut Option<PendingMutation>,
     toast: &mut Option<ToastState>,
@@ -60,12 +62,14 @@ pub fn show(
 
     ui.horizontal_wrapped(|ui| {
         ui.heading(format!(
-            "Review & Dispatch ({} selected / {} staged)",
+            "{} ({}/{})",
+            txt(lang, "İncele ve Uygula", "Review & Dispatch"),
             selected_entries.len(),
             entries.len()
         ));
         ui.label(format!(
-            "Playlists: {} | Est. HTTP POSTs: {}",
+            "{}: {} | POST: {}",
+            txt(lang, "Listeler", "Playlists"),
             affected.len(),
             total_chunks
         ));
@@ -74,14 +78,42 @@ pub fn show(
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .add_enabled(can_sync, egui::Button::new("Sync Selected..."))
+                .add_enabled(
+                    can_sync,
+                    egui::Button::new(txt(lang, "Seçilenleri Uygula...", "Sync Selected...")),
+                )
                 .on_hover_text("Inspect & confirm remote POSTs (Ctrl+Enter)")
                 .clicked()
             {
                 *pending_modal = build_sync_confirmation(queue);
             }
             if ui
-                .add_enabled(!entries.is_empty(), egui::Button::new("Discard All"))
+                .add_enabled(
+                    !entries.is_empty(),
+                    egui::Button::new(txt(lang, "Sonunu Geri Al", "Undo Last")),
+                )
+                .on_hover_text(txt(
+                    lang,
+                    "En son bekleyen değişikliği geri al (Ctrl+Z)",
+                    "Undo most recent staged change (Ctrl+Z)",
+                ))
+                .clicked()
+                && queue.undo_last().is_some()
+            {
+                *toast = Some(ToastState::info(
+                    true,
+                    txt(
+                        lang,
+                        "Son bekleyen değişiklik geri alındı.",
+                        "Undid last staged action.",
+                    ),
+                ));
+            }
+            if ui
+                .add_enabled(
+                    !entries.is_empty(),
+                    egui::Button::new(txt(lang, "Tümünü At", "Discard All")),
+                )
                 .clicked()
             {
                 queue.clear();
@@ -89,10 +121,12 @@ pub fn show(
             }
             if !entries.is_empty() {
                 let all_sel = selected_entries.len() == entries.len();
-                if ui
-                    .small_button(if all_sel { "Select None" } else { "Select All" })
-                    .clicked()
-                {
+                let sel_lbl = if all_sel {
+                    txt(lang, "Hiçbiri", "Select None")
+                } else {
+                    txt(lang, "Tümü", "Select All")
+                };
+                if ui.small_button(sel_lbl).clicked() {
                     for e in &entries {
                         if e.selected == all_sel {
                             queue.toggle_selected(e.id);
@@ -105,9 +139,11 @@ pub fn show(
     ui.separator();
 
     if entries.is_empty() {
-        ui.label(
+        ui.label(txt(
+            lang,
+            "Bekleyen değişiklik yok. Liste düzenlemeleri, sıralamalar ve Stüdyo planları gönderilmeden önce burada incelenir.",
             "No staged changes yet. Edit playlists, drag tracks, sort columns, or stage plans from Studio tabs to preview exact POST payloads here before sending.",
-        );
+        ));
         return;
     }
 
@@ -131,6 +167,7 @@ pub fn show(
                 );
                 ui.add_space(4.0);
             }
+            ui.add_space(crate::tokens::PLAYER_CLEARANCE);
         });
 
     if let Some(id) = toggle_id {
