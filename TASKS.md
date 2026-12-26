@@ -50,7 +50,7 @@ Goal (owner): fluid, calm, Apple-like, very fast; not a cockpit. Listening and l
 
 ### Parallel work
 
-At most three agents at once (memory and disk of the development machine), each in its own worktree. A file belongs to one lane per wave. Nobody but the coordinator edits `TASKS.md`, `PROGRESS.md`, `CHANGELOG.md`; new texts use `i18n::txt`, so the key files stay untouched. The coordinator merges, runs the gates and reviews between waves.
+At most three agents at once (memory and disk of the development machine), each in its own worktree. A file belongs to one lane per wave. Player contract: the shell draws all side panels and the central panel first, then calls `render_player_bar_panel`, which paints a floating area centred in `ctx.available_rect()`; every scrolling page ends with `tokens::PLAYER_CLEARANCE` of empty space. Nobody but the coordinator edits `TASKS.md`, `PROGRESS.md`, `CHANGELOG.md`; new texts use `i18n::txt`, so the key files stay untouched. The coordinator merges, runs the gates and reviews between waves.
 
 | Wave | Lane | Owns |
 | :--- | :--- | :--- |
@@ -59,7 +59,7 @@ At most three agents at once (memory and disk of the development machine), each 
 | 1 | **1C Origin** (V2.4 model) | `play_queue.rs`, `playback_ops.rs`, `navigation.rs`, `local_state.rs`: play origin, reveal target, full back/forward history |
 | 2 | **2A Lists** (V2.3) | `views/inspect*.rs`, `views/browse_rows.rs`, `views/local_library_tables.rs`, `views/queue_lyrics.rs` |
 | 2 | **2B Player** (V2.5) | `views/player_bar*.rs`, `views/mini_player*.rs`, `mini_player.rs`, `views/lyrics_strip.rs` |
-| 2 | **2C Shell** (V2.6 and the gear) | `app.rs`, `app_frame.rs`, `top_bar.rs`, `tab_bar.rs`, `studio_menu.rs`, `sidebar*.rs`, `last_view.rs` |
+| 2 | **2C Shell** (V2.6 and the gear) | `app.rs`, `app_frame.rs`, `top_bar.rs`, `tab_bar.rs`, `studio_menu.rs`, `sidebar*.rs`, `last_view.rs`, `views/staged_bar.rs`, `views/sync.rs`; not `render_player_bar_panel` (lane 2B) |
 | 3 | **3A Search** (V2.7) | `search_controller.rs`, `views/search*.rs`, `views/repertoire*.rs`, `tab_router.rs` |
 | 3 | **3B Listening pages** (V2.8) | `views/browse.rs`, `views/home*.rs`, `views/radio*.rs`, `views/local_library.rs`, `views/watch.rs` |
 | 3 | **3C Studio and settings** (V2.8) | `views/download.rs`, `views/settings.rs`, the maintenance views, `views/sync.rs`, snapshots |
@@ -69,7 +69,7 @@ At most three agents at once (memory and disk of the development machine), each 
 
 - [ ] **V2.1 Reliability and entry points:** short, honest waiting in YouTube requests; Dalga's name in the Windows volume mixer; Settings gear; no unconfirmed "Apply Now".
   - verify: a stalled server ends a search within 15 s with a message and Retry; the mixer session is named "Dalga"; Settings is one click away at 560×480
-- [ ] **V2.2 Tokens and buttons:** V1–V3 and V6 in `tokens.rs`, theme and shared widgets
+- [x] **V2.2 Tokens and buttons:** V1–V3 and V6 in `tokens.rs`, theme and shared widgets
 - [ ] **V2.3 Track row and playlist page:** V4 for playlist, artist, search and local lists; short playlist header (Play, Shuffle, `…`, filter)
   - verify: 700 rows under 4 ms per frame; four full rows visible at 900×600 and 125 %
 - [ ] **V2.4 Links and origin:** V5 with a play origin carried by the queue, duplicates included; Back steps between artist, album and home
