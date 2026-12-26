@@ -44,6 +44,7 @@ pub fn show(
     focused_idx: &mut Option<usize>,
     nav_collapsed: &mut bool,
     cfg: &GuiAppConfig,
+    no_account: bool,
     cmd_tx: &Sender<WorkerCmd>,
 ) -> Option<String> {
     // Slim contextual header (primary navigation lives in the Top Workspace Nav bar).
@@ -189,12 +190,18 @@ pub fn show(
         return None;
     }
 
+    if let Some(key) = empty_note(library, no_account) {
+        ui.weak(tr(lang, key));
+        return None;
+    }
+
     let sidebar_active = ui.rect_contains_pointer(ui.max_rect())
         || *active_tab != GuiTab::Inspector
         || selected_playlist_id.is_none();
     crate::sidebar_playlists::show_rows(
         ui,
         &mut crate::sidebar_playlists::RowsCtx {
+            lang,
             library,
             sidebar_filter: sidebar_filter.as_str(),
             search_mode: *search_mode,
@@ -216,4 +223,36 @@ pub fn show(
             cmd_tx,
         },
     )
+}
+
+/// Why there are no rows. `Loading` and `Failed` say so themselves.
+fn empty_note(library: &AsyncState<Vec<PlaylistSummary>>, no_account: bool) -> Option<Key> {
+    match library {
+        AsyncState::Idle if no_account => Some(Key::AccountNotConnected),
+        // Radio/Local start: nothing has asked YouTube yet.
+        AsyncState::Idle => Some(Key::StatusUnchecked),
+        AsyncState::Ready(list) if list.is_empty() => Some(Key::SidebarNoLists),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_sidebar_always_has_a_reason() {
+        let note = |library| empty_note(&library, false);
+        assert_eq!(note(AsyncState::Idle), Some(Key::StatusUnchecked));
+        assert_eq!(
+            empty_note(&AsyncState::Idle, true),
+            Some(Key::AccountNotConnected)
+        );
+        assert_eq!(
+            note(AsyncState::Ready(Vec::new())),
+            Some(Key::SidebarNoLists)
+        );
+        assert_eq!(note(AsyncState::Loading("...".into())), None);
+        assert_eq!(note(AsyncState::Failed("x".into())), None);
+    }
 }

@@ -242,3 +242,16 @@ async fn commands_without_an_account_are_answered_instead_of_dropped() {
         ]
     ));
 }
+
+#[tokio::test]
+async fn opening_a_youtube_tab_after_a_radio_start_loads_the_saved_lists() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let mut state = state(temp.path(), Some(AppMode::Radio), seeded_store());
+    let (tx, rx) = mpsc::channel();
+    let ctx = egui::Context::default();
+    handle_cmd(&mut state, WorkerCmd::OpenYouTube, &tx, &ctx).await;
+    let events: Vec<WorkerEvent> = rx.try_iter().collect();
+    assert_eq!(manifest_counts(&events), each_manifest_once());
+    assert_eq!(cache_hydrations(&events), 1);
+    assert!(events.iter().any(|e| matches!(e, WorkerEvent::AuthMissing)));
+}

@@ -112,9 +112,25 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             pending_actions = views::queue_lyrics::show(ui, app);
         }
         GuiTab::Inspector => {
-            if app.sidebar_search_mode == SidebarSearchMode::AllTracks
-                && !app.sidebar_filter.trim().is_empty()
-            {
+            // A long playlist still loading: show what has arrived, without any edit action.
+            let searching_all = app.sidebar_search_mode == SidebarSearchMode::AllTracks
+                && !app.sidebar_filter.trim().is_empty();
+            let preview = sel_id
+                .filter(|_| draft_active.is_none() && !searching_all)
+                .and_then(|id| app.draft_cache.preview(id))
+                .map(|p| std::sync::Arc::clone(&p.playlist));
+            if let Some(page) = preview {
+                let lang = app.lang();
+                if let Some(start_idx) = views::playlist_preview::show(ui, lang, &page) {
+                    let tracks = page.tracks.clone();
+                    let play = PlayAction::PlayFromList { tracks, start_idx };
+                    dispatch_play_actions(vec![play], app);
+                    let generation = app.play_queue.generation();
+                    if let Some(id) = app.selected_playlist_id.as_deref() {
+                        app.draft_cache.preview_played(id, generation);
+                    }
+                }
+            } else if searching_all {
                 pending_actions = views::repertoire_tree::show(
                     ui,
                     &mut app.sidebar_filter,

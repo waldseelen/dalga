@@ -348,6 +348,7 @@ impl eframe::App for YtmGuiApp {
                         &mut self.sidebar_focused_idx,
                         &mut nav_collapsed,
                         &self.gui_config,
+                        self.no_account,
                         &self.cmd_tx,
                     );
                 });

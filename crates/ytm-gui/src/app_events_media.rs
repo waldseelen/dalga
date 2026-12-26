@@ -1,4 +1,5 @@
 use crate::app::YtmGuiApp;
+use crate::i18n::{Key, tr};
 use crate::state::{AsyncState, WorkerCmd, WorkerEvent};
 
 /// Play the walked drag-and-drop files (Task 28.4), unless a newer choice replaced them.
@@ -21,12 +22,52 @@ impl YtmGuiApp {
         let seq = self.local_lib.drops.begin(self.play_queue.generation());
         let _ = self.cmd_tx.send(WorkerCmd::ExpandDrop { seq, paths });
     }
+
+    /// The whole list arrived: drop the first-page preview and, if the queue was started from
+    /// it, add the tracks that were not there yet.
+    pub(crate) fn finish_preview(&mut self, playlist_id: &str, full: Option<&ytm_core::Playlist>) {
+        let Some(preview) = self.draft_cache.take_preview(playlist_id) else {
+            return;
+        };
+        let same_queue = preview.queue_generation == Some(self.play_queue.generation())
+            && !self.play_queue.tracks().is_empty();
+        if let Some(full) = full
+            && same_queue
+        {
+            for track in full.tracks.iter().skip(preview.playlist.tracks.len()) {
+                self.play_queue.append(track.clone());
+            }
+        }
+    }
+
+    /// A Radio/Local start reads nothing from YouTube; the first YouTube tab shown does.
+    pub(crate) fn open_youtube_if_shown(&mut self) {
+        let skipped = self.gui_config.app_mode.is_some_and(|m| !m.yt_enabled())
+            && matches!(self.session, AsyncState::Idle)
+            && matches!(self.library, AsyncState::Idle)
+            && !self.no_account;
+        if skipped
+            && self.active_tab.requires_account()
+            && self.cmd_tx.send(WorkerCmd::OpenYouTube).is_ok()
+        {
+            let loading = tr(self.lang(), Key::BrowseLoading).to_string();
+            self.session = AsyncState::Loading(loading.clone());
+            self.library = AsyncState::Loading(loading);
+        }
+    }
 }
 
 /// Apply settings and multi-source worker events (Radio, Local Library) without growing `app_events.rs` past 400 lines.
 pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
     match ev {
         WorkerEvent::GuiConfigLoaded(cfg) => {
+            // The saved mode picks the first tab. Only the first config has no mode before it.
+            if app.gui_config.app_mode.is_none()
+                && let Some(mode) = cfg.app_mode
+            {
+                app.active_tab = mode.tab();
+                app.nav_history = crate::navigation::NavHistory::new(app.active_tab, None);
+            }
             app.mutation_policy = cfg.mutation_policy;
             app.audio_quality = cfg.audio_quality;
             app.ui_scale = crate::gui_config::sanitize_ui_scale(cfg.ui_scale);

@@ -31,6 +31,48 @@ pub async fn load_playlist_with_manifest<C: InnerTubeClientTrait>(
     }
 }
 
+/// Fetch and cache one playlist. A long one sends its first page before the rest is fetched.
+pub(crate) fn spawn_load_playlist<C: InnerTubeClientTrait + 'static>(
+    client: std::sync::Arc<C>,
+    store: std::sync::Arc<SqliteStore>,
+    id: String,
+    tx: Sender<WorkerEvent>,
+    ctx: egui::Context,
+) {
+    tokio::spawn(async move {
+        let started = std::time::Instant::now();
+        let first_page = |page: &Playlist| {
+            let _ = tx.send(WorkerEvent::PlaylistFirstPage {
+                playlist_id: id.clone(),
+                playlist: page.clone(),
+            });
+            ctx.request_repaint();
+            tracing::info!(
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                tracks = page.tracks.len(),
+                "Playlist first page"
+            );
+        };
+        let result = match client.get_playlist_progressive(&id, &first_page).await {
+            Ok(fetched) => {
+                cache_fetched_playlist(&store, &fetched, &tx);
+                Ok(fetched.playlist)
+            }
+            Err(e) => Err(e.to_string()),
+        };
+        tracing::info!(
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            tracks = result.as_ref().map_or(0, |p| p.tracks.len()),
+            "Playlist load finished"
+        );
+        let _ = tx.send(WorkerEvent::PlaylistLoaded {
+            playlist_id: id,
+            result,
+        });
+        ctx.request_repaint();
+    });
+}
+
 pub async fn load_playlist<C: InnerTubeClientTrait>(
     client: &C,
     id_or_lm: &str,

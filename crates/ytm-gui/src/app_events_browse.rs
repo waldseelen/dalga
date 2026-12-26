@@ -113,6 +113,12 @@ pub(crate) fn session_loaded(app: &mut YtmGuiApp, res: Result<SessionStatus, Ses
             });
         }
     }
+    // Without saved lists no library answer follows a failed session: end the spinner.
+    if let Err(e) = &res
+        && app.library.is_loading()
+    {
+        app.library = AsyncState::Failed(e.detail().to_string());
+    }
     app.session = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
 }
 

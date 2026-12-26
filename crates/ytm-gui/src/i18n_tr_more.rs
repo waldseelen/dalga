@@ -137,6 +137,9 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::StatusDownloadsFmt => "{} çalışıyor, {} bekliyor, {} başarısız",
         Key::StatusStationsFmt => "{} istasyon",
         Key::StatusPlaylistsFmt => "{} çalma listesi",
+        Key::SidebarNoLists => "Kitaplığında çalma listesi yok.",
+        Key::SidebarNoMatch => "Filtreyle eşleşen liste yok.",
+        Key::PlaylistPartialFmt => "Şimdilik {} parça; liste tamamlanınca düzenleme açılır.",
         _ => "",
     }
 }

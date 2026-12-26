@@ -5,6 +5,7 @@ use eframe::egui;
 use ytm_core::{Playlist, PlaylistSummary};
 
 use crate::draft_cache::DraftCache;
+use crate::i18n::{Key, ResolvedLang, tr};
 use crate::interaction::auto_scroll_on_drag;
 use crate::navigation::ToastState;
 use crate::overlays::handle_cross_playlist_drop;
@@ -19,6 +20,7 @@ use crate::views::repertoire_tree::collect_repertoire_matches;
 /// Everything the virtualized playlist rows need; grouped so the row renderer stays
 /// a single readable function (extracted from the 396-line `sidebar.rs`).
 pub struct RowsCtx<'a> {
+    pub lang: ResolvedLang,
     pub library: &'a AsyncState<Vec<PlaylistSummary>>,
     pub sidebar_filter: &'a str,
     pub search_mode: SidebarSearchMode,
@@ -70,6 +72,9 @@ pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) -> Option<String> {
             }
         })
         .collect();
+    if filtered.is_empty() && !playlists.is_empty() {
+        ui.weak(tr(ctx.lang, Key::SidebarNoMatch));
+    }
 
     let mut kb_moved = false;
     if ctx.sidebar_active && !ui.ctx().wants_keyboard_input() && !filtered.is_empty() {

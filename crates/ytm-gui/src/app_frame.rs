@@ -248,6 +248,7 @@ pub(crate) fn finish_frame(
     }
 
     app.drain_toast_to_bus();
+    app.open_youtube_if_shown();
     crate::window_lifecycle::process_tray_and_close(ctx, app);
     crate::views::mini_player_view::show_mini_player_viewport(ctx, app);
     #[cfg(feature = "screenshot-harness")]

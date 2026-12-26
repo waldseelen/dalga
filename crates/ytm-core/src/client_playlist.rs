@@ -7,7 +7,7 @@ use crate::client::InnerTubeClient;
 use crate::error::CoreError;
 use crate::fetch_models::{FetchManifest, PlaylistFetchResult};
 use crate::http::RetryPolicy;
-use crate::models::PlaylistSummary;
+use crate::models::{Playlist, PlaylistSummary};
 use crate::parser::{
     parse_continuation_page_detailed, parse_library_playlists, parse_playlist_page_detailed,
     to_browse_playlist_id,
@@ -63,6 +63,7 @@ impl<T: HttpTransport> InnerTubeClient<T> {
     pub(crate) async fn fetch_playlist_with_manifest_impl(
         &self,
         playlist_id: &str,
+        on_first_page: Option<&(dyn Fn(&Playlist) + Send + Sync + '_)>,
     ) -> Result<PlaylistFetchResult, CoreError> {
         let browse_id = to_browse_playlist_id(playlist_id);
         let first = self
@@ -77,6 +78,12 @@ impl<T: HttpTransport> InnerTubeClient<T> {
         let declared_track_count = parsed.declared_track_count;
         let mut dropped_renderers = parsed.dropped_renderers;
         let mut next_token = parsed.next_token;
+        if next_token.is_some()
+            && let Some(show) = on_first_page
+        {
+            playlist.track_count = playlist.tracks.len();
+            show(&playlist);
+        }
 
         let mut seen_tokens = HashSet::new();
         let mut pages_fetched = 1usize;

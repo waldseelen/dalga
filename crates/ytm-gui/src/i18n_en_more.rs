@@ -136,6 +136,11 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::StatusDownloadsFmt => "{} running, {} waiting, {} failed",
         Key::StatusStationsFmt => "{} stations",
         Key::StatusPlaylistsFmt => "{} playlists",
+        Key::SidebarNoLists => "No playlists in your library.",
+        Key::SidebarNoMatch => "No list matches the filter.",
+        Key::PlaylistPartialFmt => {
+            "{} tracks so far; editing unlocks when the whole list has loaded."
+        }
         _ => "",
     }
 }

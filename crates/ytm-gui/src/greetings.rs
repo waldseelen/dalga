@@ -30,7 +30,7 @@ const EN_MORNING: &[&str] = &[
     "Start the day with something crisp.",
 ];
 const EN_AFTERNOON: &[&str] = &[
-    "Good afternoon — library synced.",
+    "Good afternoon — ready when you are.",
     "Afternoon focus mode ready.",
     "Midday rotation at your fingertips.",
     "Keep the afternoon flowing.",
@@ -55,7 +55,7 @@ const TR_MORNING: &[&str] = &[
     "Sabah oturumu hazır.",
 ];
 const TR_AFTERNOON: &[&str] = &[
-    "İyi günler — kitaplık hazır.",
+    "İyi günler — dinlemeye hazır.",
     "Öğle sonrası odaklanma modu hazır.",
     "Gün ortası akışı parmaklarının ucunda.",
     "Müzik akmaya devam etsin.",

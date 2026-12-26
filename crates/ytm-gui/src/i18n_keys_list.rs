@@ -390,5 +390,8 @@ impl Key {
         Self::StatusDownloadsFmt,
         Self::StatusStationsFmt,
         Self::StatusPlaylistsFmt,
+        Self::SidebarNoLists,
+        Self::SidebarNoMatch,
+        Self::PlaylistPartialFmt,
     ];
 }

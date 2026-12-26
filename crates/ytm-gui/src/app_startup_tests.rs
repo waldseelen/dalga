@@ -114,3 +114,84 @@ fn only_the_latest_catalog_search_is_shown_and_a_failed_next_page_keeps_it() {
     assert!(app.catalog_results.data().is_some());
     assert!(!app.search_controller.catalog_more, "can be pressed again");
 }
+
+#[test]
+fn a_radio_start_opens_on_the_radio_tab_and_stays_where_the_user_goes() {
+    let (mut app, _rx) = app();
+    let cfg = crate::gui_config::GuiAppConfig {
+        app_mode: Some(crate::state::AppMode::Radio),
+        ..Default::default()
+    };
+    app.apply_event(WorkerEvent::GuiConfigLoaded(cfg.clone()));
+    assert_eq!(app.active_tab, crate::state::GuiTab::Radio);
+    // A later `Bootstrap` sends the config again; it must not move the user.
+    app.active_tab = crate::state::GuiTab::Browse;
+    app.apply_event(WorkerEvent::GuiConfigLoaded(cfg));
+    assert_eq!(app.active_tab, crate::state::GuiTab::Browse);
+}
+
+#[test]
+fn a_failed_session_without_saved_lists_stops_the_library_spinner() {
+    let (mut app, _rx) = app();
+    assert!(app.library.is_loading());
+    app.apply_event(WorkerEvent::SessionLoaded(Err(
+        crate::account_state::signed_out(),
+    )));
+    assert!(matches!(app.library, crate::state::AsyncState::Failed(_)));
+}
+
+fn playlist_of(id: &str, tracks: usize) -> ytm_core::Playlist {
+    ytm_core::Playlist {
+        id: id.into(),
+        title: id.into(),
+        description: None,
+        privacy: ytm_core::PlaylistPrivacy::Private,
+        owned: true,
+        track_count: tracks,
+        tracks: (0..tracks)
+            .map(|n| ytm_core::Track {
+                video_id: format!("v{n}"),
+                set_video_id: None,
+                position: n,
+                title: format!("t{n}"),
+                artists: Vec::new(),
+                album: None,
+                duration_sec: None,
+                release_year: None,
+                music_video_type: ytm_core::MusicVideoType::AudioTrack,
+                availability: ytm_core::TrackAvailability::Available,
+                thumbnail_url: None,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn a_first_page_is_only_a_preview_and_the_rest_joins_the_queue() {
+    let (mut app, _rx) = app();
+    let first_page = || WorkerEvent::PlaylistFirstPage {
+        playlist_id: "PL1".into(),
+        playlist: playlist_of("PL1", 2),
+    };
+    // Not asked for (or already finished): ignored.
+    app.apply_event(first_page());
+    assert!(app.draft_cache.preview("PL1").is_none());
+
+    app.loading_playlists.insert("PL1".into());
+    app.apply_event(first_page());
+    let page = app.draft_cache.preview("PL1").expect("preview");
+    assert!(app.playlist_cache.is_empty(), "edits must not see it");
+
+    // Played from the preview.
+    let tracks = page.playlist.tracks.clone();
+    app.play_queue.start_with(tracks, 1, 1);
+    let generation = app.play_queue.generation();
+    app.draft_cache.preview_played("PL1", generation);
+    app.apply_event(WorkerEvent::PlaylistLoaded {
+        playlist_id: "PL1".into(),
+        result: Ok(playlist_of("PL1", 5)),
+    });
+    assert!(app.draft_cache.preview("PL1").is_none());
+    assert_eq!(app.play_queue.tracks().len(), 5);
+    assert_eq!(app.play_queue.current_index(), Some(1));
+}

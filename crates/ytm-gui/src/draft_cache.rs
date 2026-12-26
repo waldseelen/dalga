@@ -16,7 +16,19 @@ struct CachedDraft {
 #[derive(Debug, Clone, Default)]
 pub struct DraftCache {
     entries: HashMap<String, CachedDraft>,
+    /// First pages of playlists still loading. Kept apart from `playlist_cache`, whose entries
+    /// are treated as complete by edits, sorting, export and shuffle.
+    previews: HashMap<String, Preview>,
 }
+
+#[derive(Debug, Clone)]
+pub(crate) struct Preview {
+    pub(crate) playlist: Arc<Playlist>,
+    /// Set when the queue was started from this page; the rest is appended to that queue.
+    pub(crate) queue_generation: Option<u64>,
+}
+
+const MAX_PREVIEWS: usize = 4;
 
 impl DraftCache {
     /// Returns an already-cached draft if its stored `DraftRevision` matches `revision`.
@@ -68,6 +80,31 @@ impl DraftCache {
     /// Invalidates a single playlist entry when its underlying `playlist_cache` payload refreshes.
     pub fn invalidate_playlist(&mut self, playlist_id: &str) {
         self.entries.remove(playlist_id);
+    }
+
+    pub(crate) fn set_preview(&mut self, playlist_id: String, playlist: Playlist) {
+        if self.previews.len() >= MAX_PREVIEWS {
+            self.previews.clear();
+        }
+        let preview = Preview {
+            playlist: Arc::new(playlist),
+            queue_generation: None,
+        };
+        self.previews.insert(playlist_id, preview);
+    }
+
+    pub(crate) fn preview(&self, playlist_id: &str) -> Option<&Preview> {
+        self.previews.get(playlist_id)
+    }
+
+    pub(crate) fn preview_played(&mut self, playlist_id: &str, queue_generation: u64) {
+        if let Some(preview) = self.previews.get_mut(playlist_id) {
+            preview.queue_generation = Some(queue_generation);
+        }
+    }
+
+    pub(crate) fn take_preview(&mut self, playlist_id: &str) -> Option<Preview> {
+        self.previews.remove(playlist_id)
     }
 
     /// Clears all memoized drafts (e.g., on full library/cache hydration).

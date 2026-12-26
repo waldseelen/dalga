@@ -62,11 +62,22 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                 }
             }
         }
+        WorkerEvent::PlaylistFirstPage {
+            playlist_id,
+            playlist,
+        } => {
+            if app.loading_playlists.contains(&playlist_id)
+                && !app.playlist_cache.contains_key(&playlist_id)
+            {
+                app.draft_cache.set_preview(playlist_id, playlist);
+            }
+        }
         WorkerEvent::PlaylistLoaded {
             playlist_id,
             result,
         } => {
             app.loading_playlists.remove(&playlist_id);
+            app.finish_preview(&playlist_id, result.as_ref().ok());
             match result {
                 Ok(pl) => {
                     app.playlist_errors.remove(&playlist_id);

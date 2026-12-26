@@ -162,7 +162,8 @@ pub(crate) fn handle_recheck(
     tx: &std::sync::mpsc::Sender<crate::state::WorkerEvent>,
     ctx: &eframe::egui::Context,
 ) {
-    if !crate::worker_exec::youtube_enabled(&state.config) {
+    // A client can exist in Radio/Local mode once a YouTube tab was opened.
+    if state.client.is_none() && !crate::worker_exec::youtube_enabled(&state.config) {
         let _ = tx.send(crate::state::WorkerEvent::YtStartupSkipped);
         return;
     }
@@ -183,14 +184,37 @@ pub(crate) async fn handle_bootstrap(
     tx: &std::sync::mpsc::Sender<crate::state::WorkerEvent>,
     ctx: &eframe::egui::Context,
 ) {
-    use ytm_core::InnerTubeClientTrait;
-    use ytm_store::SnapshotStore;
-
     // Radio/Local modes: zero credential reads, zero cache hydration, zero network.
     if !crate::worker_exec::youtube_enabled(&state.config) {
         let _ = tx.send(crate::state::WorkerEvent::YtStartupSkipped);
         return;
     }
+    start_youtube(state, tx, ctx).await;
+}
+
+/// The person opened a YouTube tab after a Radio/Local start.
+pub(crate) async fn handle_open_youtube(
+    state: &mut crate::worker::BackendState,
+    tx: &std::sync::mpsc::Sender<crate::state::WorkerEvent>,
+    ctx: &eframe::egui::Context,
+) {
+    if state.client.is_none() {
+        state.client = crate::worker_exec::load_saved_client(&state.paths, &state.config)
+            .ok()
+            .map(std::sync::Arc::new);
+        crate::worker::emit_audio_config(state, tx);
+    }
+    start_youtube(state, tx, ctx).await;
+}
+
+/// Cached lists first, then the session check and the live library.
+async fn start_youtube(
+    state: &mut crate::worker::BackendState,
+    tx: &std::sync::mpsc::Sender<crate::state::WorkerEvent>,
+    ctx: &eframe::egui::Context,
+) {
+    use ytm_core::InnerTubeClientTrait;
+    use ytm_store::SnapshotStore;
 
     sweep_stale_cookie_files(&state.paths);
     if state.client.is_none() {

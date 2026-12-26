@@ -300,3 +300,29 @@ async fn create_playlist_post_create_recovers_from_400_and_bisects_bad_video() {
         .expect("creates playlist even with one unaddable tail video");
     assert_eq!(new_id, "PLNew400");
 }
+
+#[tokio::test]
+async fn a_long_playlist_hands_over_its_first_page_before_the_second_request() {
+    let page1 = load_fixture(include_str!(
+        "../../../tests/fixtures/playlist_browse_page1.json"
+    ));
+    let page2 = load_fixture(include_str!(
+        "../../../tests/fixtures/playlist_browse_continuation.json"
+    ));
+    let transport = MockTransport::with_responses(vec![Ok(page1), Ok(page2)]);
+    let requests = transport.clone();
+    let client = InnerTubeClient::new(transport, test_creds(), fast_config());
+
+    let seen = std::sync::Mutex::new(Vec::new());
+    let full = client
+        .get_playlist_progressive("PLTestPlaylist01", &|page| {
+            let sent = requests.recorded_requests().len();
+            seen.lock().expect("lock").push((sent, page.tracks.len()));
+        })
+        .await
+        .expect("playlist");
+    let seen = seen.into_inner().expect("lock");
+    assert_eq!(seen.len(), 1, "one early page");
+    assert_eq!(seen[0].0, 1, "after the first request only");
+    assert!(seen[0].1 > 0 && seen[0].1 < full.playlist.tracks.len());
+}

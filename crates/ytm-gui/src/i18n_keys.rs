@@ -389,6 +389,9 @@ pub enum Key {
     StatusDownloadsFmt,
     StatusStationsFmt,
     StatusPlaylistsFmt,
+    SidebarNoLists,
+    SidebarNoMatch,
+    PlaylistPartialFmt,
 }
 
 #[path = "i18n_keys_list.rs"]

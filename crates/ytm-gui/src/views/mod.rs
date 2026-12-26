@@ -37,6 +37,7 @@ pub mod mini_player_search;
 pub mod mini_player_view;
 pub mod mode_picker;
 pub mod player_bar;
+pub(crate) mod playlist_preview;
 pub mod queue_lyrics;
 pub mod radio;
 pub mod radio_explore;

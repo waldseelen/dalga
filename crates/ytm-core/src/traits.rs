@@ -133,6 +133,16 @@ pub trait InnerTubeClientTrait: Send + Sync {
         Ok(PlaylistFetchResult { playlist, manifest })
     }
 
+    /// Like [`Self::get_playlist_with_manifest`], but hands over the first page as soon as it
+    /// arrives when more pages follow. Implementations without paging never call it.
+    async fn get_playlist_progressive<'f>(
+        &self,
+        playlist_id: &str,
+        _on_first_page: &(dyn for<'p> Fn(&'p Playlist) + Send + Sync + 'f),
+    ) -> Result<PlaylistFetchResult, CoreError> {
+        self.get_playlist_with_manifest(playlist_id).await
+    }
+
     /// Fetch user's Liked Music (`"VLLM"`) together with its [`FetchManifest`].
     async fn get_liked_songs_with_manifest(&self) -> Result<PlaylistFetchResult, CoreError> {
         self.get_playlist_with_manifest("LM").await

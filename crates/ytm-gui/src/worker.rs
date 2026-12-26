@@ -20,8 +20,8 @@ use crate::worker_auth::{
 };
 use crate::worker_auth_finish::{finish_auth_import, import_auth_file_cmd};
 use crate::worker_exec::{
-    cache_fetched_playlist, hydrate_gui_startup_state, load_playlist_with_manifest,
-    load_saved_client, persist_staged_entries, sync_library_cache, youtube_enabled,
+    hydrate_gui_startup_state, load_saved_client, persist_staged_entries, sync_library_cache,
+    youtube_enabled,
 };
 use crate::worker_index::spawn_index_all_job;
 use crate::worker_media::{handle_interactive_cmd, spawn_backup_job};
@@ -177,6 +177,7 @@ async fn handle_cmd(
             hydrate_gui_startup_state(&state.store, state.config.mutation_policy, tx);
             handle_bootstrap(state, tx, ctx).await;
         }
+        WorkerCmd::OpenYouTube => crate::worker_auth::handle_open_youtube(state, tx, ctx).await,
         WorkerCmd::CancelJob(job_id) => {
             if let Some(flag) = state.active_jobs.remove(&job_id) {
                 flag.store(true, Ordering::Relaxed);
@@ -282,22 +283,7 @@ async fn handle_cmd(
                 return;
             };
             let store = Arc::clone(&state.store);
-            let tx = tx.clone();
-            let ctx = ctx.clone();
-            tokio::spawn(async move {
-                let result = match load_playlist_with_manifest(client.as_ref(), &id).await {
-                    Ok(fetched) => {
-                        cache_fetched_playlist(&store, &fetched, &tx);
-                        Ok(fetched.playlist)
-                    }
-                    Err(e) => Err(e.to_string()),
-                };
-                let _ = tx.send(WorkerEvent::PlaylistLoaded {
-                    playlist_id: id,
-                    result,
-                });
-                ctx.request_repaint();
-            });
+            crate::worker_exec::spawn_load_playlist(client, store, id, tx.clone(), ctx.clone());
         }
         WorkerCmd::HarvestArtist { artist_id, options } => {
             let Some(client) = state.client.as_ref().map(Arc::clone) else {

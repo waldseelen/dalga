@@ -8,7 +8,7 @@ use eframe::egui;
 
 use crate::app::YtmGuiApp;
 use crate::media_source::PlayableItem;
-use crate::state::{AppMode, WorkerEvent};
+use crate::state::{AppMode, GuiTab, WorkerCmd, WorkerEvent};
 
 struct Headless {
     app: YtmGuiApp,
@@ -18,7 +18,11 @@ struct Headless {
 
 impl Headless {
     fn new() -> Self {
-        let (cmd_tx, _cmd_rx) = mpsc::channel();
+        Self::with_commands().0
+    }
+
+    fn with_commands() -> (Self, mpsc::Receiver<WorkerCmd>) {
+        let (cmd_tx, cmd_rx) = mpsc::channel();
         let (_evt_tx, evt_rx) = mpsc::channel();
         let mut app = YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".to_string(), None);
         app.gui_config.app_mode = Some(AppMode::Radio);
@@ -33,11 +37,12 @@ impl Headless {
         egui_extras::install_image_loaders(&ctx);
         crate::fonts::install(&ctx);
         crate::theme::apply_theme(&ctx, true, 1.0);
-        Self {
+        let win = Self {
             app,
             ctx,
             frame: eframe::Frame::_new_kittest(),
-        }
+        };
+        (win, cmd_rx)
     }
 
     /// Draw until the layout has settled, then return the requested delay to the next frame.
@@ -100,5 +105,25 @@ fn an_expiring_message_wakes_the_window_when_it_ends() {
     assert!(
         delay > Duration::from_millis(500) && delay <= Duration::from_secs(5),
         "{delay:?}"
+    );
+}
+
+#[test]
+fn a_youtube_tab_after_a_quiet_start_loads_youtube_once() {
+    let (mut win, commands) = Headless::with_commands();
+    win.app.active_tab = GuiTab::Radio;
+    win.settled_delay();
+    let opens = |rx: &mpsc::Receiver<WorkerCmd>| {
+        rx.try_iter()
+            .filter(|c| format!("{c:?}") == "OpenYouTube")
+            .count()
+    };
+    assert_eq!(opens(&commands), 0, "radio stays quiet");
+    win.app.active_tab = GuiTab::Browse;
+    win.settled_delay();
+    assert_eq!(opens(&commands), 1);
+    assert!(
+        win.app.library.is_loading(),
+        "the sidebar says it is loading"
     );
 }

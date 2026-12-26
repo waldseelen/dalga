@@ -15,6 +15,8 @@ pub use crate::worker_events::WorkerEvent;
 #[derive(Debug, Clone)]
 pub enum WorkerCmd {
     Bootstrap,
+    /// A YouTube tab is shown after a Radio/Local start: load what `Bootstrap` skipped.
+    OpenYouTube,
     RefreshLibrary,
     ImportAuth(String),
     /// Import credentials from a file path; the worker reads it (never the UI thread).

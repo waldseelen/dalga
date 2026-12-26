@@ -128,7 +128,17 @@ impl<T: HttpTransport> InnerTubeClientTrait for InnerTubeClient<T> {
         &self,
         playlist_id: &str,
     ) -> Result<PlaylistFetchResult, CoreError> {
-        self.fetch_playlist_with_manifest_impl(playlist_id).await
+        self.fetch_playlist_with_manifest_impl(playlist_id, None)
+            .await
+    }
+
+    async fn get_playlist_progressive<'f>(
+        &self,
+        playlist_id: &str,
+        on_first_page: &(dyn for<'p> Fn(&'p Playlist) + Send + Sync + 'f),
+    ) -> Result<PlaylistFetchResult, CoreError> {
+        self.fetch_playlist_with_manifest_impl(playlist_id, Some(on_first_page))
+            .await
     }
 
     async fn get_liked_songs_with_manifest(&self) -> Result<PlaylistFetchResult, CoreError> {

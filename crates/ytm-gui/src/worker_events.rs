@@ -26,6 +26,11 @@ pub enum WorkerEvent {
     /// Startup skipped all YouTube networking because the chosen app mode is Radio/Local.
     YtStartupSkipped,
     LibraryLoaded(Result<Vec<PlaylistSummary>, String>),
+    /// First page of a long playlist; `PlaylistLoaded` with the whole list follows.
+    PlaylistFirstPage {
+        playlist_id: String,
+        playlist: Playlist,
+    },
     PlaylistLoaded {
         playlist_id: String,
         result: Result<Playlist, String>,
