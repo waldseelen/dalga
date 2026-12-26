@@ -1,14 +1,14 @@
 //! Sticky bottom Staged Action Bar rendered directly above the Player Bar whenever
-//! `SyncQueue` has pending changes, eliminating the 3-hop `Stage -> Drawer -> Confirm` travel.
-
-use std::sync::mpsc::Sender;
+//! `SyncQueue` has pending changes. Applying routes through the same review drawer and
+//! confirmation modal used by the Sync view so nothing reaches `ExecuteSync` unconfirmed.
 
 use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
 
 use crate::i18n::{ResolvedLang, txt};
-use crate::state::{ConfirmedMutation, WorkerCmd};
+use crate::state::PendingMutation;
 use crate::sync_queue::SyncQueue;
 use crate::theme::Palette;
+use crate::views::sync::build_sync_confirmation;
 
 /// Outcome of the Staged Action Bar (purely for testability and clarity).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +19,34 @@ pub enum StagedBarAction {
     UndoLast,
 }
 
+/// Apply a Staged Action Bar interaction without dispatching any remote mutation directly.
+pub fn apply_action(
+    action: StagedBarAction,
+    sync_queue: &mut SyncQueue,
+    sync_drawer_open: &mut bool,
+    pending_modal: &mut Option<PendingMutation>,
+) {
+    match action {
+        StagedBarAction::None => {}
+        StagedBarAction::ToggleReview => {
+            *sync_drawer_open = !*sync_drawer_open;
+        }
+        StagedBarAction::UndoLast => {
+            if let Some(last) = sync_queue.entries().last().map(|e| e.id) {
+                sync_queue.remove_entry(last);
+            }
+        }
+        StagedBarAction::ApplyNow => {
+            if let Some(modal) = build_sync_confirmation(sync_queue) {
+                *sync_drawer_open = true;
+                if pending_modal.is_none() {
+                    *pending_modal = Some(modal);
+                }
+            }
+        }
+    }
+}
+
 /// Render the thin sticky Staged Action Bar above the player bar when `sync_queue` is non-empty.
 pub fn show_panel(
     ctx: &egui::Context,
@@ -26,7 +54,7 @@ pub fn show_panel(
     pal: &Palette,
     sync_queue: &mut SyncQueue,
     sync_drawer_open: &mut bool,
-    cmd_tx: &Sender<WorkerCmd>,
+    pending_modal: &mut Option<PendingMutation>,
 ) {
     if sync_queue.is_empty() {
         return;
@@ -60,7 +88,11 @@ pub fn show_panel(
                             .fill(pal.accent_primary)
                             .corner_radius(CornerRadius::same(6)),
                         )
-                        .on_hover_text("Ctrl+Shift+Enter")
+                        .on_hover_text(txt(
+                            lang,
+                            "İncele ve onayla (Ctrl+Enter)",
+                            "Review & confirm (Ctrl+Enter)",
+                        ))
                         .clicked()
                     {
                         action = StagedBarAction::ApplyNow;
@@ -100,23 +132,65 @@ pub fn show_panel(
             });
         });
 
-    match action {
-        StagedBarAction::None => {}
-        StagedBarAction::ToggleReview => {
-            *sync_drawer_open = !*sync_drawer_open;
-        }
-        StagedBarAction::UndoLast => {
-            if let Some(last) = sync_queue.entries().last().map(|e| e.id) {
-                sync_queue.remove_entry(last);
-            }
-        }
-        StagedBarAction::ApplyNow => {
-            let entries = sync_queue.selected_entries();
-            if !entries.is_empty() {
-                let _ = cmd_tx.send(WorkerCmd::ExecuteMutation(ConfirmedMutation::ExecuteSync {
-                    entries,
-                }));
-            }
-        }
+    apply_action(action, sync_queue, sync_drawer_open, pending_modal);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::ConfirmedMutation;
+    use crate::sync_queue::StagedOp;
+
+    #[test]
+    fn apply_now_routes_delete_playlist_through_review_and_confirmation_modal() {
+        let mut queue = SyncQueue::default();
+        queue.push(StagedOp::DeletePlaylist {
+            playlist_id: "PL_TEST".to_string(),
+            playlist_title: "Old Mix".to_string(),
+        });
+        let mut drawer_open = false;
+        let mut modal = None;
+
+        apply_action(
+            StagedBarAction::ApplyNow,
+            &mut queue,
+            &mut drawer_open,
+            &mut modal,
+        );
+
+        assert!(drawer_open, "review drawer must open on Apply Now");
+        let pending = modal.expect("confirmation modal must be populated");
+        assert!(
+            pending.title.contains("Deletion"),
+            "unexpected modal title: {}",
+            pending.title
+        );
+        assert!(matches!(
+            pending.action,
+            ConfirmedMutation::ExecuteSync { ref entries } if entries.len() == 1
+        ));
+        assert_eq!(queue.len(), 1, "staged entry stays queued until confirmed");
+    }
+
+    #[test]
+    fn apply_now_with_no_selected_entries_does_not_open_modal_or_drawer() {
+        let mut queue = SyncQueue::default();
+        let id = queue.push(StagedOp::DeletePlaylist {
+            playlist_id: "PL_TEST".to_string(),
+            playlist_title: "Old Mix".to_string(),
+        });
+        queue.toggle_selected(id);
+        let mut drawer_open = false;
+        let mut modal = None;
+
+        apply_action(
+            StagedBarAction::ApplyNow,
+            &mut queue,
+            &mut drawer_open,
+            &mut modal,
+        );
+
+        assert!(!drawer_open);
+        assert!(modal.is_none());
     }
 }

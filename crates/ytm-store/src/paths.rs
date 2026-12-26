@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,27 @@ static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 pub struct AppPaths {
     config_dir: PathBuf,
     data_dir: PathBuf,
+    isolated: bool,
+}
+
+fn has_data_root_override() -> bool {
+    std::env::var_os("DALGA_DATA_ROOT").is_some_and(|v| !v.is_empty())
+}
+
+fn legacy_db_candidates_for(data_root: Option<&OsStr>) -> Vec<PathBuf> {
+    if data_root.is_some_and(|v| !v.is_empty()) {
+        return Vec::new();
+    }
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(d) = ProjectDirs::from("io", "dalga", "dalga") {
+        let base = d.data_local_dir();
+        candidates.push(base.join("ytm.sqlite"));
+        candidates.push(base.join("dalga.sqlite"));
+    }
+    if let Some(d) = ProjectDirs::from("io", "ytm-architect", "ytm-architect") {
+        candidates.push(d.data_local_dir().join("ytm.sqlite"));
+    }
+    candidates
 }
 
 impl AppPaths {
@@ -32,6 +54,7 @@ impl AppPaths {
         Ok(Self {
             config_dir: dirs.config_dir().to_path_buf(),
             data_dir: dirs.data_local_dir().to_path_buf(),
+            isolated: false,
         })
     }
 
@@ -42,7 +65,14 @@ impl AppPaths {
         Self {
             config_dir: root.join("config"),
             data_dir: root.join("data"),
+            isolated: true,
         }
+    }
+
+    /// True when paths came from [`Self::from_root`] or `DALGA_DATA_ROOT`.
+    #[must_use]
+    pub fn is_isolated(&self) -> bool {
+        self.isolated
     }
 
     #[must_use]
@@ -92,27 +122,26 @@ impl AppPaths {
     /// `dalga\dalga` path or the historical `ytm-architect` path), copy it once and return
     /// the source path so the caller can log the migration. Returns `None` when nothing moved.
     pub fn migrate_legacy_db(&self) -> Option<PathBuf> {
+        if self.isolated || has_data_root_override() {
+            return None;
+        }
+        let candidates = legacy_db_candidates_for(std::env::var_os("DALGA_DATA_ROOT").as_deref());
+        self.migrate_legacy_db_from(&candidates)
+    }
+
+    fn migrate_legacy_db_from(&self, candidates: &[PathBuf]) -> Option<PathBuf> {
         let new = self.db_file();
         if new.exists() {
             return None;
         }
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        if let Some(d) = ProjectDirs::from("io", "dalga", "dalga") {
-            let base = d.data_local_dir();
-            candidates.push(base.join("ytm.sqlite"));
-            candidates.push(base.join("dalga.sqlite"));
-        }
-        if let Some(d) = ProjectDirs::from("io", "ytm-architect", "ytm-architect") {
-            candidates.push(d.data_local_dir().join("ytm.sqlite"));
-        }
         for cand in candidates {
             if cand.is_file()
-                && cand != new
+                && cand != &new
                 && let Some(parent) = new.parent()
                 && fs::create_dir_all(parent).is_ok()
-                && fs::copy(&cand, &new).is_ok()
+                && fs::copy(cand, &new).is_ok()
             {
-                return Some(cand);
+                return Some(cand.clone());
             }
         }
         None
@@ -257,116 +286,5 @@ pub fn sweep_stale_secret_temps(dir: &Path) -> usize {
 }
 
 #[cfg(test)]
-mod secret_tests {
-    use super::*;
-
-    fn leftover_temps(dir: &Path) -> Vec<String> {
-        fs::read_dir(dir)
-            .expect("read_dir")
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.contains(".tmp."))
-            .collect()
-    }
-
-    #[test]
-    fn failed_secret_write_removes_the_plaintext_temp_file() {
-        let dir = tempfile::tempdir().expect("tmp");
-        // A directory at the destination makes the final rename fail after the temp is written.
-        let dest = dir.path().join("auth.json");
-        fs::create_dir(&dest).expect("mkdir");
-        let err = write_secret_file(&dest, b"{\"cookie\":\"SAPISID=secret\"}");
-        assert!(err.is_err(), "rename onto a directory must fail");
-        assert_eq!(leftover_temps(dir.path()), Vec::<String>::new());
-    }
-
-    #[test]
-    fn sweep_removes_only_old_foreign_temp_files() {
-        let dir = tempfile::tempdir().expect("tmp");
-        let old = dir.path().join(".auth.json.tmp.99999.1");
-        let fresh = dir.path().join(".auth.json.tmp.99999.2");
-        let mine = dir
-            .path()
-            .join(format!(".auth.json.tmp.{}.3", std::process::id()));
-        let unrelated = dir.path().join(".gitignore.tmp.notes");
-        let real = dir.path().join("auth.json");
-        for f in [&old, &fresh, &mine, &unrelated, &real] {
-            fs::write(f, b"x").expect("write");
-        }
-        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-        fs::File::options()
-            .write(true)
-            .open(&old)
-            .and_then(|f| f.set_modified(long_ago))
-            .expect("age the stale temp");
-        assert_eq!(sweep_stale_secret_temps(dir.path()), 1);
-        assert!(!old.exists());
-        for kept in [&fresh, &mine, &unrelated, &real] {
-            assert!(kept.exists(), "{} must survive", kept.display());
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn secret_temp_is_created_0600() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().expect("tmp");
-        let tmp = dir.path().join(".t");
-        create_temp(&tmp, true).expect("create");
-        let mode = fs::metadata(&tmp).expect("meta").permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
-    }
-}
-
-#[cfg(all(test, windows))]
-mod acl_tests {
-    use super::*;
-    use crate::win_acl::{current_user_sid_string, dacl_sddl};
-
-    fn assert_private(sddl: &str) {
-        assert!(sddl.starts_with("D:P"), "DACL must be protected: {sddl}");
-        // Windows abbreviates the built-in Administrator account (RID 500) to `LA`.
-        let sid = current_user_sid_string().expect("own sid");
-        let user = if sid.ends_with("-500") { "LA" } else { &sid };
-        assert!(
-            sddl.contains(&format!("(A;;FA;;;{user})")),
-            "current user ACE: {sddl}"
-        );
-        assert!(sddl.contains(";;;SY)"), "SYSTEM ACE: {sddl}");
-        for broad in [";;;OW)", ";;;BU)", ";;;AU)", ";;;WD)", ";;;IU)", ";;;BA)"] {
-            assert!(!sddl.contains(broad), "unexpected ACE {broad}: {sddl}");
-        }
-    }
-
-    #[test]
-    fn secret_file_gets_protected_current_user_dacl_and_rewrites_keep_it() {
-        let dir = tempfile::tempdir().expect("tmp");
-        let path = dir.path().join("auth.json");
-        write_secret_file(&path, b"{}").expect("write");
-        assert_private(&dacl_sddl(&path).expect("read dacl"));
-        write_secret_file(&path, b"{\"a\":1}").expect("rewrite");
-        assert_private(&dacl_sddl(&path).expect("read dacl"));
-        assert_eq!(fs::read(&path).expect("read"), b"{\"a\":1}");
-        assert_eq!(take_secret_protection_warning(), None);
-    }
-
-    #[test]
-    fn temp_file_is_private_before_any_secret_byte_is_written() {
-        let dir = tempfile::tempdir().expect("tmp");
-        let tmp = dir.path().join(".auth.json.tmp.1.1");
-        let f = create_temp(&tmp, true).expect("create");
-        assert_eq!(fs::metadata(&tmp).expect("meta").len(), 0, "still empty");
-        assert_private(&dacl_sddl(&tmp).expect("read dacl"));
-        drop(f);
-    }
-
-    #[test]
-    fn verbatim_paths_are_accepted() {
-        let dir = tempfile::tempdir().expect("tmp");
-        let path = dir.path().join("cookies.txt");
-        write_secret_file(&path, b"x").expect("write");
-        let verbatim = format!(r"\\?\{}", path.display());
-        crate::win_acl::restrict_to_owner(Path::new(&verbatim)).expect("verbatim path");
-        assert_private(&dacl_sddl(Path::new(&verbatim)).expect("read via verbatim"));
-    }
-}
+#[path = "paths_legacy_tests.rs"]
+mod legacy_tests;

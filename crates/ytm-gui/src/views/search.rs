@@ -24,6 +24,29 @@ const ALL_FILTERS: [(SearchFilter, &str, &str); 6] = [
     (SearchFilter::CommunityPlaylists, "Listeler", "Playlists"),
 ];
 
+/// Format catalog search failures clearly for listeners without losing diagnostic detail.
+#[must_use]
+pub(crate) fn format_search_error(lang: ResolvedLang, raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("timed out") || lower.contains("deadline") {
+        txt(
+            lang,
+            "YouTube Music yanıt vermedi. Bağlantını kontrol edip tekrar dene.",
+            "YouTube Music didn't respond in time. Check your connection and try again.",
+        )
+        .to_string()
+    } else if lower.contains("connection failed") || lower.contains("connect") {
+        txt(
+            lang,
+            "YouTube Music'e bağlanılamadı. Ağ bağlantını kontrol edip tekrar dene.",
+            "Couldn't reach YouTube Music. Check your network and try again.",
+        )
+        .to_string()
+    } else {
+        raw.to_string()
+    }
+}
+
 /// Full catalog search view with 6 YouTube Music filter tabs, continuation, and `+ Stage Add`.
 #[allow(clippy::too_many_arguments)]
 pub fn show(
@@ -80,7 +103,11 @@ pub fn show(
         search.start_catalog(query, *filter);
     }
     if std::mem::take(&mut search.catalog_started) {
-        *results = AsyncState::Loading(format!("Searching '{}'...", query.trim()));
+        *results = AsyncState::Loading(format!(
+            "{} '{}'...",
+            txt(lang, "Aranıyor", "Searching"),
+            query.trim()
+        ));
     }
     ui.separator();
 
@@ -98,7 +125,31 @@ pub fn show(
             return actions;
         }
         AsyncState::Failed(err) => {
-            async_banner(ui, None, Some(err.as_str()));
+            let message = format_search_error(lang, err);
+            let mut retry_clicked = false;
+            ui.horizontal_wrapped(|ui| {
+                async_banner(ui, None, Some(message.as_str()));
+                if ui.button(txt(lang, "Tekrar Dene", "Retry")).clicked() {
+                    retry_clicked = true;
+                }
+            });
+            if retry_clicked {
+                let target = if !query.trim().is_empty() {
+                    Some((query.trim().to_string(), *filter))
+                } else {
+                    search.catalog_request.clone()
+                };
+                if let Some((retry_query, retry_filter)) = target {
+                    *query = retry_query.clone();
+                    *filter = retry_filter;
+                    search.start_catalog(&retry_query, retry_filter);
+                    search.catalog_started = false;
+                    *results = AsyncState::Loading(format!(
+                        "{} '{retry_query}'...",
+                        txt(lang, "Aranıyor", "Searching")
+                    ));
+                }
+            }
             return actions;
         }
         AsyncState::Ready(_) => {}
@@ -199,4 +250,25 @@ pub fn show(
         });
 
     actions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_search_error_maps_timeouts_and_connect_errors_to_clear_copy() {
+        let timeout = format_search_error(
+            ResolvedLang::En,
+            "request timed out on search: operation timed out",
+        );
+        assert!(timeout.contains("didn't respond in time"));
+        assert!(!timeout.contains("search:"));
+
+        let conn = format_search_error(ResolvedLang::Tr, "connection failed on search: refused");
+        assert!(conn.contains("bağlanılamadı"));
+
+        let other = format_search_error(ResolvedLang::En, "HTTP 500 on search");
+        assert_eq!(other, "HTTP 500 on search");
+    }
 }

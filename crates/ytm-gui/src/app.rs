@@ -311,7 +311,7 @@ impl eframe::App for YtmGuiApp {
             &palette,
             &mut self.sync_queue,
             &mut self.sync_drawer_open,
-            &self.cmd_tx,
+            &mut self.pending_modal,
         );
 
         let prev_selected = self.selected_playlist_id.clone();

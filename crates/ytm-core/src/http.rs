@@ -1,10 +1,9 @@
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use chrono::Utc;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::header::{CONNECTION, HeaderMap, HeaderName, HeaderValue};
 use serde_json::Value;
 use tokio::sync::RwLock;
 
@@ -12,6 +11,17 @@ use crate::auth::{current_unix_timestamp, refresh_sapisidhash_in_headers};
 use crate::error::CoreError;
 use crate::http_discovery::DiscoveryState;
 use crate::traits::HttpTransport;
+
+#[path = "http_mock.rs"]
+mod mock;
+#[path = "http_policy.rs"]
+mod policy;
+pub use mock::{MockTransport, RecordedRequest};
+pub use policy::RequestTimeouts;
+use policy::{
+    build_http_client, can_retry_within_deadline, discovery_budget, format_reqwest_error,
+    is_interactive_read, next_attempt_timeout, strip_query,
+};
 
 pub const YTM_BASE_API: &str = "https://music.youtube.com/youtubei/v1/";
 pub const YTM_PARAMS_BASE: &str = "?alt=json&prettyPrint=false";
@@ -70,10 +80,11 @@ pub fn jittered_delay_ms(base_ms: u64, attempt: usize) -> u64 {
     base_ms.saturating_mul(factor_milli) / 1000
 }
 
-/// Production `reqwest` (`rustls-tls`) transport with HTTP/2 header headroom and backoff.
+/// Production `reqwest` (`rustls-tls`) transport with HTTP/1.1 fallback, endpoint timeouts, and backoff.
 #[derive(Clone)]
 pub struct ReqwestTransport {
-    client: reqwest::Client,
+    client: Arc<RwLock<Arc<reqwest::Client>>>,
+    timeouts: RequestTimeouts,
     base_url: String,
     key_discovery_url: Option<String>,
     max_retries: usize,
@@ -85,22 +96,35 @@ pub struct ReqwestTransport {
 impl ReqwestTransport {
     /// Construct a `rustls-tls` HTTP client configured for YouTube Music.
     pub fn new(max_retries: usize) -> Result<Self, CoreError> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            // Workspace `reqwest` omits the `http2` feature; enforce HTTP/1.1 fallback (MEMORY.md Trap 10)
-            // so response headers exceeding HTTP/2's 16 KiB header list limit never fail.
-            .http1_only()
-            .build()
-            .map_err(|e| CoreError::HttpError(format!("failed to build HTTP client: {e}")))?;
+        Self::with_timeouts(max_retries, RequestTimeouts::default())
+    }
 
+    /// Construct a transport with explicit timeouts (used by tests and tuning).
+    pub fn with_timeouts(max_retries: usize, timeouts: RequestTimeouts) -> Result<Self, CoreError> {
+        let client = Arc::new(build_http_client(timeouts)?);
         Ok(Self {
-            client,
+            client: Arc::new(RwLock::new(client)),
+            timeouts,
             base_url: YTM_BASE_API.to_string(),
             key_discovery_url: Some(YTM_HOME_URL.to_string()),
             max_retries,
             api_key: Arc::new(RwLock::new(None)),
             discovery: Arc::new(DiscoveryState::new(None)),
         })
+    }
+
+    async fn current_client(&self) -> Arc<reqwest::Client> {
+        Arc::clone(&*self.client.read().await)
+    }
+
+    /// Discard the pooled client after a stalled/broken attempt so the retry opens a fresh socket.
+    async fn replace_client_if_same(&self, stale: &Arc<reqwest::Client>) {
+        let mut guard = self.client.write().await;
+        if Arc::ptr_eq(&*guard, stale)
+            && let Ok(fresh) = build_http_client(self.timeouts)
+        {
+            *guard = Arc::new(fresh);
+        }
     }
 
     #[cfg(test)]
@@ -117,12 +141,22 @@ impl ReqwestTransport {
     }
 
     #[cfg(test)]
+    pub(crate) fn with_test_timeouts(
+        mut self,
+        timeouts: RequestTimeouts,
+    ) -> Result<Self, CoreError> {
+        self.timeouts = timeouts;
+        self.client = Arc::new(RwLock::new(Arc::new(build_http_client(timeouts)?)));
+        Ok(self)
+    }
+
+    #[cfg(test)]
     pub(crate) fn with_discovery_retry_after(mut self, after: Duration) -> Self {
         self.discovery = Arc::new(DiscoveryState::new(Some(after)));
         self
     }
 
-    async fn resolve_params(&self) -> String {
+    async fn resolve_params(&self, deadline: Option<Instant>) -> String {
         if let Some(key) = env_innertube_key() {
             return format!("{YTM_PARAMS_BASE}&key={key}");
         }
@@ -136,8 +170,13 @@ impl ReqwestTransport {
         if self.discovery.recently_failed() {
             return YTM_PARAMS_BASE.to_string();
         }
+        let Some(disc_timeout) = discovery_budget(self.timeouts, deadline) else {
+            return YTM_PARAMS_BASE.to_string();
+        };
 
-        let _gate = self.discovery.gate.lock().await;
+        let Ok(_gate) = tokio::time::timeout(disc_timeout, self.discovery.gate.lock()).await else {
+            return YTM_PARAMS_BASE.to_string();
+        };
         // Another caller may have finished (or failed) discovery while this one waited.
         if let Some(key) = self.api_key.read().await.as_deref() {
             return format!("{YTM_PARAMS_BASE}&key={key}");
@@ -145,12 +184,15 @@ impl ReqwestTransport {
         if self.discovery.recently_failed() {
             return YTM_PARAMS_BASE.to_string();
         }
+        let Some(disc_timeout) = discovery_budget(self.timeouts, deadline) else {
+            return YTM_PARAMS_BASE.to_string();
+        };
 
-        let fetched = match self
-            .client
+        let client = self.current_client().await;
+        let fetched = match client
             .get(discovery_url)
             .header("User-Agent", WEB_UA)
-            .timeout(Duration::from_secs(10))
+            .timeout(disc_timeout)
             .send()
             .await
         {
@@ -159,7 +201,11 @@ impl ReqwestTransport {
                 .await
                 .ok()
                 .and_then(|html| extract_innertube_api_key(&html)),
-            _ => None,
+            Ok(_) => None,
+            Err(_) => {
+                self.replace_client_if_same(&client).await;
+                None
+            }
         };
 
         // A missing key is never cached as a value; only a short retry delay is, so offline
@@ -220,35 +266,57 @@ impl HttpTransport for ReqwestTransport {
         policy: RetryPolicy,
     ) -> Result<Value, CoreError> {
         let clean_ep = endpoint.trim_start_matches('/');
-        let params = self.resolve_params().await;
+        let interactive = policy == RetryPolicy::IdempotentRead && is_interactive_read(clean_ep);
+        let deadline = interactive.then(|| Instant::now() + self.timeouts.interactive_total);
+        let params = self.resolve_params(deadline).await;
         let url = format!("{}{clean_ep}{params}", self.base_url);
         let mut req_headers = headers.to_vec();
 
         let mut attempt = 0usize;
+        let mut force_close = false;
         loop {
+            let Some(timeout) = next_attempt_timeout(self.timeouts, interactive, deadline) else {
+                return Err(CoreError::HttpError(format!(
+                    "request timed out on {clean_ep}: exceeded interactive deadline"
+                )));
+            };
             if attempt > 0 {
                 let _ = refresh_sapisidhash_in_headers(&mut req_headers, current_unix_timestamp());
             }
             let header_map = Self::build_header_map(&req_headers)?;
-            let send_res = self
-                .client
+            let client = self.current_client().await;
+            let mut req = client
                 .post(&url)
                 .headers(header_map)
-                .json(body)
-                .send()
-                .await;
+                .timeout(timeout)
+                .json(body);
+            if force_close {
+                req = req.header(CONNECTION, "close");
+            }
+            let send_res = req.send().await;
 
             let resp = match send_res {
                 Ok(r) => r,
                 Err(e) => {
-                    if policy == RetryPolicy::IdempotentRead && attempt < self.max_retries {
-                        let delay = Self::retry_delay_ms(attempt, None);
-                        tracing::warn!(error = %e, delay_ms = delay, "idempotent read retry");
+                    self.replace_client_if_same(&client).await;
+                    let delay = Self::retry_delay_ms(attempt, None);
+                    let err_msg = format_reqwest_error(clean_ep, e);
+                    if policy == RetryPolicy::IdempotentRead
+                        && attempt < self.max_retries
+                        && can_retry_within_deadline(self.timeouts, delay, deadline)
+                    {
+                        tracing::warn!(
+                            endpoint = clean_ep,
+                            error = %err_msg,
+                            delay_ms = delay,
+                            "idempotent read retry"
+                        );
                         tokio::time::sleep(Duration::from_millis(delay)).await;
                         attempt += 1;
+                        force_close = true;
                         continue;
                     }
-                    return Err(CoreError::HttpError(e.to_string()));
+                    return Err(CoreError::HttpError(err_msg));
                 }
             };
 
@@ -257,13 +325,21 @@ impl HttpTransport for ReqwestTransport {
             if status_code == 429 || status_code == 503 {
                 let retry_allowed = status_code == 429 || policy == RetryPolicy::IdempotentRead;
                 let delay = Self::retry_delay_ms(attempt, resp.headers().get("retry-after"));
-                if !retry_allowed || attempt >= self.max_retries {
+                if !retry_allowed
+                    || attempt >= self.max_retries
+                    || !can_retry_within_deadline(self.timeouts, delay, deadline)
+                {
                     return Err(CoreError::RateLimited {
                         status: status_code,
                         retry_after_ms: Some(delay),
                     });
                 }
-                tracing::warn!(status = status_code, delay_ms = delay, "InnerTube backoff");
+                tracing::warn!(
+                    endpoint = clean_ep,
+                    status = status_code,
+                    delay_ms = delay,
+                    "InnerTube backoff"
+                );
                 tokio::time::sleep(Duration::from_millis(delay)).await;
                 attempt += 1;
                 continue;
@@ -278,111 +354,42 @@ impl HttpTransport for ReqwestTransport {
 
             let json: Value = resp.json().await.map_err(|e| CoreError::ParseError {
                 context: clean_ep.to_string(),
-                detail: e.to_string(),
+                detail: e.without_url().to_string(),
             })?;
             return Ok(json);
         }
     }
 
     async fn get_text(&self, url: &str, headers: &[(String, String)]) -> Result<String, CoreError> {
+        let safe_url = strip_query(url);
         let header_map = Self::build_header_map(headers)?;
-        let resp = self
-            .client
-            .get(url)
-            .headers(header_map)
-            .send()
-            .await
-            .map_err(|e| CoreError::HttpError(e.to_string()))?;
+        let client = self.current_client().await;
+        let resp = match client.get(url).headers(header_map).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                self.replace_client_if_same(&client).await;
+                return Err(CoreError::HttpError(format_reqwest_error(safe_url, e)));
+            }
+        };
 
         let status = resp.status();
         if !status.is_success() {
             return Err(CoreError::HttpError(format!(
-                "GET {url} returned HTTP {}",
+                "GET {safe_url} returned HTTP {}",
                 status.as_u16()
             )));
         }
 
         resp.text()
             .await
-            .map_err(|e| CoreError::HttpError(e.to_string()))
-    }
-}
-
-/// Recorded outbound request captured by [`MockTransport`].
-#[derive(Debug, Clone)]
-pub struct RecordedRequest {
-    pub endpoint: String,
-    pub body: Value,
-    pub headers: Vec<(String, String)>,
-}
-
-/// Deterministic queue-backed mock transport for unit and integration tests.
-#[derive(Debug, Clone, Default)]
-pub struct MockTransport {
-    responses: Arc<Mutex<VecDeque<Result<Value, CoreError>>>>,
-    recorded: Arc<Mutex<Vec<RecordedRequest>>>,
-}
-
-impl MockTransport {
-    #[must_use]
-    pub fn with_responses(responses: Vec<Result<Value, CoreError>>) -> Self {
-        Self {
-            responses: Arc::new(Mutex::new(VecDeque::from(responses))),
-            recorded: Arc::new(Mutex::new(Vec::new())),
-        }
-    }
-
-    /// Push an extra mock response onto the FIFO queue.
-    pub fn push_ok(&self, val: Value) {
-        self.responses.lock().expect("mock lock").push_back(Ok(val));
-    }
-
-    /// Return all recorded POST requests in invocation order.
-    #[must_use]
-    pub fn recorded_requests(&self) -> Vec<RecordedRequest> {
-        self.recorded.lock().expect("mock lock").clone()
-    }
-}
-
-#[async_trait]
-impl HttpTransport for MockTransport {
-    async fn post_json(
-        &self,
-        endpoint: &str,
-        body: &Value,
-        headers: &[(String, String)],
-    ) -> Result<Value, CoreError> {
-        self.recorded
-            .lock()
-            .expect("mock lock")
-            .push(RecordedRequest {
-                endpoint: endpoint.to_string(),
-                body: body.clone(),
-                headers: headers.to_vec(),
-            });
-
-        self.responses
-            .lock()
-            .expect("mock lock")
-            .pop_front()
-            .unwrap_or_else(|| {
-                Err(CoreError::HttpError(format!(
-                    "MockTransport queue exhausted on '{endpoint}'"
-                )))
-            })
-    }
-
-    async fn get_text(
-        &self,
-        url: &str,
-        _headers: &[(String, String)],
-    ) -> Result<String, CoreError> {
-        Err(CoreError::HttpError(format!(
-            "MockTransport does not support GET '{url}'"
-        )))
+            .map_err(|e| CoreError::HttpError(format_reqwest_error(safe_url, e)))
     }
 }
 
 #[cfg(test)]
 #[path = "http_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "http_timeout_tests.rs"]
+mod timeout_tests;
