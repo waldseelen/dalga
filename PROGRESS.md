@@ -4,6 +4,11 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-26 — `v0.8.0` Release (owner approved push, tag and CI run)
+
+- **Workspace version:** `0.7.0 → 0.8.0` (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `README.md`, `release.yml` default tag). Notes come from the `v0.8.0` section of `CHANGELOG.md`.
+- **Linux:** not built on this host; the release run is its first build and test, and nothing is published if it fails.
+
 ## 2026-12-26 — YouTube Resolved Before the Click, Reopen on the Last View (local commit on `master`, unpushed)
 
 - **Perf (click to sound, signed in, owner's account, release build, `ao=null`):** before 5,676 and 5,560 ms (owner's own session, `click to audio` log), of which about 5.55 s was `yt-dlp`. Now, restored track: 126 ms when played 9 s after launch (URL ready), 3,269 ms when played 2.5 s after launch (joined the running resolve). n=1 each.

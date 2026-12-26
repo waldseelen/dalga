@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/waldseelen/dalga/releases"><img alt="Version 0.7.0" src="https://img.shields.io/badge/version-0.7.0-4CAF80?style=flat-square"></a>
+  <a href="https://github.com/waldseelen/dalga/releases"><img alt="Version 0.8.0" src="https://img.shields.io/badge/version-0.8.0-4CAF80?style=flat-square"></a>
   <a href="LICENSE-MIT"><img alt="License MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square"></a>
   <img alt="Platforms Linux & Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-222834?style=flat-square">
   <img alt="Rust 1.85+" src="https://img.shields.io/badge/rust-1.85%2B-orange?style=flat-square">

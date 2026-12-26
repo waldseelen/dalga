@@ -5,6 +5,8 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ## [Unreleased]
 
+## [v0.8.0] — 2026-12-26
+
 ### Added
 
 - **YouTube tracks start almost at once** when the pointer rested on them or they were selected a few seconds before: the stream is resolved ahead of the click.
@@ -24,7 +26,7 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 - **Sleep timer fires,** also while the window is hidden. **Equalizer and speed** survive an mpv restart.
 - **A player that stops answering is restarted** instead of blocking stop and play; nothing starts by itself after the sleep timer.
 - **Anonymous YouTube playback starts sooner** (no wait for a URL that is not available yet).
-- **The app opens on the saved mode,** and an empty playlist sidebar says why it is empty.
+- **An empty playlist sidebar says why it is empty,** and a Radio or Local start no longer lands on an unloaded YouTube tab.
 - **Covers of local files load.** Late search and browse answers no longer replace newer ones. A dropped radio stream is retried.
 - **Lists, search and queue draw much faster, an idle window no longer redraws,** and the launch splash is off.
 - **The close button always has a visible result; quit never leaves a frozen window (`window_lifecycle.rs`, `win_reveal.rs`, `shutdown_guard.rs`):** after the window was hidden to the tray and revealed again by launching Dalga a second time, pressing X did nothing (winit's cached visibility made `Visible(false)` a no-op). Hide now also calls `SW_HIDE` directly. Quit hides the window immediately and a 5 s deadline terminates children and exits if teardown hangs; measured WM_CLOSE to exit with mpv playing `1032 ms` before, `19 ms` after.
