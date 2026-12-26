@@ -89,18 +89,10 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             );
             views::browse_rows::RowListContext::clear(ui.ctx());
         }
-        GuiTab::Radio => {
-            views::radio::show(ui, app);
-        }
-        GuiTab::LocalLibrary => {
-            views::local_library::show(ui, app);
-        }
-        GuiTab::Watch => {
-            views::watch::show(ui, app);
-        }
-        GuiTab::Download => {
-            views::download::show(ui, app);
-        }
+        GuiTab::Radio => views::radio::show(ui, app),
+        GuiTab::LocalLibrary => views::local_library::show(ui, app),
+        GuiTab::Watch => views::watch::show(ui, app),
+        GuiTab::Download => views::download::show(ui, app),
         GuiTab::Search => {
             let lang = app.lang();
             views::browse_rows::RowListContext::stash_for_search(ui.ctx(), app);

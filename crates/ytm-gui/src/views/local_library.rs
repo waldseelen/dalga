@@ -169,31 +169,11 @@ fn show_playlists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiAp
     if let Some(LocalDetail::Playlist { id, name }) = LocalDetail::load(ui.ctx())
         && let Some(pl) = app.local_lib.playlists.iter().find(|p| p.id == id)
     {
-        let tracks: Vec<ytm_store::LocalTrack> = pl
-            .track_paths
-            .iter()
-            .map(|p| {
-                app.local_lib
-                    .tracks
-                    .iter()
-                    .find(|t| &t.path == p)
-                    .cloned()
-                    .unwrap_or_else(|| ytm_store::LocalTrack {
-                        path: p.clone(),
-                        mtime: 0,
-                        title: std::path::Path::new(p)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or(p)
-                            .to_string(),
-                        artist: String::new(),
-                        album: String::new(),
-                        duration_sec: None,
-                        track_number: None,
-                        cover_path: None,
-                    })
-            })
-            .collect();
+        let tracks = app
+            .local_lib
+            .playlist_rows
+            .rows(&app.local_lib.tracks, &pl.track_paths);
+        let tracks: Vec<&ytm_store::LocalTrack> = tracks.iter().collect();
         show_detail(
             ui,
             lang,

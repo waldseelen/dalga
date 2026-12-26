@@ -31,7 +31,7 @@ pub mod inspect_sort;
 pub mod inspect_toolbar;
 pub mod layout_helpers;
 pub mod local_library;
-mod local_library_detail;
+pub(crate) mod local_library_detail;
 pub mod local_library_tables;
 mod lyrics_feed;
 pub mod lyrics_panel;

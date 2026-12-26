@@ -55,10 +55,10 @@ pub(crate) fn show_detail(
     lang: ResolvedLang,
     pal: &Palette,
     detail: &LocalDetail,
-    tracks: &[LocalTrack],
+    tracks: &[&LocalTrack],
     app: &mut YtmGuiApp,
 ) {
-    let (title, subtitle, origin, export_paths) = match detail {
+    let (title, subtitle, origin, can_export) = match detail {
         LocalDetail::Album { album, artist } => (
             album.as_str(),
             artist.as_str(),
@@ -66,7 +66,7 @@ pub(crate) fn show_detail(
                 album: album.clone(),
                 artist: artist.clone(),
             },
-            None,
+            false,
         ),
         LocalDetail::Artist { artist } => (
             artist.as_str(),
@@ -74,13 +74,13 @@ pub(crate) fn show_detail(
             ListOrigin::LocalArtist {
                 artist: artist.clone(),
             },
-            None,
+            false,
         ),
         LocalDetail::Playlist { id, name } => (
             name.as_str(),
             txt(lang, "Yerel liste", "Local playlist"),
             ListOrigin::LocalPlaylist { id: id.clone() },
-            Some(tracks.iter().map(|t| t.path.clone()).collect::<Vec<_>>()),
+            true,
         ),
     };
 
@@ -130,8 +130,10 @@ pub(crate) fn show_detail(
                 if buttons::primary(ui, pal, Some(Icon::Play), txt(lang, "Çal", "Play"), has)
                     .clicked()
                 {
-                    let items: Vec<PlayableItem> =
-                        tracks.iter().map(PlayableItem::from_local_track).collect();
+                    let items: Vec<PlayableItem> = tracks
+                        .iter()
+                        .map(|t| PlayableItem::from_local_track(t))
+                        .collect();
                     play_local_items(app, items, origin.clone(), 0);
                 }
                 if buttons::secondary(
@@ -143,8 +145,10 @@ pub(crate) fn show_detail(
                 )
                 .clicked()
                 {
-                    let items: Vec<PlayableItem> =
-                        tracks.iter().map(PlayableItem::from_local_track).collect();
+                    let items: Vec<PlayableItem> = tracks
+                        .iter()
+                        .map(|t| PlayableItem::from_local_track(t))
+                        .collect();
                     let seed = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(7, |d| d.as_secs());
@@ -157,7 +161,7 @@ pub(crate) fn show_detail(
                         crate::playback_ops::start_playing_item(&cur, app);
                     }
                 }
-                if let Some(paths) = export_paths {
+                if can_export {
                     let out = app.local_lib.export_path.trim().to_string();
                     if buttons::quiet(
                         ui,
@@ -170,7 +174,7 @@ pub(crate) fn show_detail(
                     {
                         let _ = app.cmd_tx.send(WorkerCmd::LocalExportPlaylistM3u8 {
                             path: PathBuf::from(out),
-                            track_paths: paths,
+                            track_paths: tracks.iter().map(|t| t.path.clone()).collect(),
                         });
                     }
                 }
@@ -199,7 +203,7 @@ pub(crate) fn show_local_track_rows(
     lang: ResolvedLang,
     pal: &Palette,
     id_salt: impl std::hash::Hash,
-    tracks: &[LocalTrack],
+    tracks: &[&LocalTrack],
     fields: TrackRowFields,
     origin: ListOrigin,
     app: &mut YtmGuiApp,
@@ -207,17 +211,18 @@ pub(crate) fn show_local_track_rows(
     let now = Instant::now();
     let mut scroll_to = None;
     let mut highlight_row = None;
-    let path_ids: Vec<&str> = tracks.iter().map(|t| t.path.as_str()).collect();
+    // Only built while a reveal is active, never on an ordinary frame.
+    let path_ids = || -> Vec<&str> { tracks.iter().map(|t| t.path.as_str()).collect() };
 
     if let Some(target) = app.reveal.consume_matching(now, |o| o == &origin)
-        && let Some(idx) = target.entry.find_in_ids(&path_ids)
+        && let Some(idx) = target.entry.find_in_ids(&path_ids())
     {
         scroll_to = Some(idx);
         highlight_row = Some(idx);
         ui.ctx()
             .request_repaint_after(crate::reveal::REVEAL_HIGHLIGHT_DURATION);
     } else if let Some((entry, remaining)) = app.reveal.active_highlight(now, |o| o == &origin) {
-        highlight_row = entry.find_in_ids(&path_ids);
+        highlight_row = entry.find_in_ids(&path_ids());
         ui.ctx().request_repaint_after(remaining);
     }
 
@@ -314,8 +319,10 @@ pub(crate) fn show_local_track_rows(
     } else if let Some(idx) = play_idx {
         let current = is_current_file(snap.current_source.as_ref(), &tracks[idx].path);
         if click_intent(current, &snap.state) == ClickIntent::Play || !current {
-            let items: Vec<PlayableItem> =
-                tracks.iter().map(PlayableItem::from_local_track).collect();
+            let items: Vec<PlayableItem> = tracks
+                .iter()
+                .map(|t| PlayableItem::from_local_track(t))
+                .collect();
             play_local_items(app, items, origin, idx);
         }
     }

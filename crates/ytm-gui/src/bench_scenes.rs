@@ -13,6 +13,7 @@ use crate::app::YtmGuiApp;
 use crate::artwork::ArtworkCache;
 use crate::local_state::LocalSubView;
 use crate::state::{AsyncState, GuiTab, InspectColumn, WorkerCmd, WorkerEvent};
+use crate::views::local_library_detail::LocalDetail;
 
 /// One measured screen; the number is the list length.
 #[derive(Debug, Clone, Copy)]
@@ -28,6 +29,8 @@ pub enum Scene {
     LocalSongsFiltered(usize),
     LocalFavorites(usize),
     LocalArtists(usize),
+    /// An open local playlist holding every tenth library track.
+    LocalPlaylist(usize),
 }
 
 pub struct BenchApp {
@@ -86,6 +89,15 @@ impl BenchApp {
         let ctx = egui::Context::default();
         egui_extras::install_image_loaders(&ctx);
         crate::fonts::install(&ctx);
+        if matches!(scene, Scene::LocalPlaylist(_)) {
+            LocalDetail::open(
+                &ctx,
+                LocalDetail::Playlist {
+                    id: "bench".to_string(),
+                    name: "Bench".to_string(),
+                },
+            );
+        }
         Self {
             app,
             ctx,
@@ -178,6 +190,17 @@ fn apply(app: &mut YtmGuiApp, scene: Scene) {
                 .collect();
         }
         Scene::LocalArtists(n) => local(app, n, LocalSubView::Artists),
+        Scene::LocalPlaylist(n) => {
+            local(app, n, LocalSubView::Playlists);
+            app.local_lib.playlists = vec![ytm_store::LocalPlaylist {
+                id: "bench".to_string(),
+                name: "Bench".to_string(),
+                track_paths: (0..n)
+                    .step_by(10)
+                    .map(|i| format!("/music/{i}.flac"))
+                    .collect(),
+            }];
+        }
     }
 }
 

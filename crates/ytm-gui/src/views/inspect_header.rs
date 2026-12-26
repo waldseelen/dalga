@@ -218,7 +218,7 @@ fn show_filter_box(
         ui,
         "inspect_filter_box",
         search,
-        txt(lang, "Listede filtrele...", "Filter playlist..."),
+        txt(lang, "Filtrele...", "Filter..."),
         width,
         focus_search,
     );

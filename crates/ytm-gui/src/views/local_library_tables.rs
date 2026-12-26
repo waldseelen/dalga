@@ -43,7 +43,7 @@ pub(crate) fn show_songs_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut Y
         return;
     }
 
-    let tracks: Vec<LocalTrack> = filtered.iter().map(|&i| all_tracks[i].clone()).collect();
+    let tracks: Vec<&LocalTrack> = filtered.iter().map(|&i| &all_tracks[i]).collect();
     let fields = app.gui_config.inspect_columns.to_track_row_fields();
     show_local_track_rows(
         ui,
@@ -60,10 +60,7 @@ pub(crate) fn show_songs_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut Y
 pub(crate) fn show_favorites_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
     let pal = app.theme_state.palette;
     let all_tracks = Arc::clone(&app.local_lib.tracks);
-    let favorites: Vec<LocalTrack> = favorite_tracks(&all_tracks, &app.favorite_ids)
-        .into_iter()
-        .cloned()
-        .collect();
+    let favorites = favorite_tracks(&all_tracks, &app.favorite_ids);
     if favorites.is_empty() {
         ui.label(RichText::new(tr(lang, Key::LocalNoFavorites)).color(pal.text_muted));
         return;
@@ -101,10 +98,9 @@ pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut 
     }
 
     if let Some(LocalDetail::Album { album, artist }) = LocalDetail::load(ui.ctx()) {
-        let subset: Vec<LocalTrack> = all_tracks
+        let subset: Vec<&LocalTrack> = all_tracks
             .iter()
             .filter(|t| t.album == album && (artist.is_empty() || t.artist == artist))
-            .cloned()
             .collect();
         show_detail(
             ui,
@@ -214,11 +210,7 @@ pub(crate) fn show_artists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut
     }
 
     if let Some(LocalDetail::Artist { artist }) = LocalDetail::load(ui.ctx()) {
-        let subset: Vec<LocalTrack> = all_tracks
-            .iter()
-            .filter(|t| t.artist == artist)
-            .cloned()
-            .collect();
+        let subset: Vec<&LocalTrack> = all_tracks.iter().filter(|t| t.artist == artist).collect();
         show_detail(
             ui,
             lang,
