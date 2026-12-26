@@ -26,7 +26,7 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ## 2026-12-26 — Fixes From an Independent Review (local commit on `master`, unpushed)
 
-- Reviewed `9fc1127..95582bb` with a second model: 13 findings, 9 fixed, each with a test that failed before.
+- Reviewed `9fc1127..ea5c82b` with a second model: 13 findings, 9 fixed, each with a test that failed before.
 - **Regressions from this work, fixed:** a radio search left within 400 ms of typing made the window redraw without pause; the rest of an early-shown playlist could be added to another queue (`PlayQueue::list_id`) or be lost when several long lists loaded at once; a top-bar search from Radio/Local mode was sent before the saved login was opened.
 - **Player:** mpv gets 5 s to answer a command, then it is killed, an error is shown and the next play starts a new one (extra cost about 16 µs per command, measured by the implementation subagent). After the sleep timer fires nothing starts by itself (`player_sleep.rs`). A reload checks the radio address again, so switching off local-network streams takes effect.
 - **UI:** the Mini Player keeps its 500 ms clock while the main window is in the background; the sleep countdown runs while paused.
@@ -38,7 +38,7 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ## 2026-12-26 — Resume After Pause, YouTube Start, Sleep Timer, Early Playlists (local commits on `master`, unpushed)
 
-- **Fixed (Windows, playback):** after a pause, resume never reached mpv: commands and the event reader shared one synchronous pipe handle, and Windows holds a write until the pending read returns. Commands now have their own connection (`player_ipc_channel.rs`). Checked in the real release app with a silent file, play → pause → resume after 2 s and after 8 s: `9fc1127` and `5938edb` stayed paused in all four tries, the new build resumed in both. Note for the next check: probing mpv over a further connection straight after the key press can hide the bug.
+- **Fixed (Windows, playback):** after a pause, resume never reached mpv: commands and the event reader shared one synchronous pipe handle, and Windows holds a write until the pending read returns. Commands now have their own connection (`player_ipc_channel.rs`). Checked in the real release app with a silent file, play → pause → resume after 2 s and after 8 s: `9fc1127` and `4554f93` stayed paused in all four tries, the new build resumed in both. Note for the next check: probing mpv over a further connection straight after the key press can hide the bug.
 - **Perf (YouTube, anonymous audio only):** `loadfile` → audio median 9.5 → 4.5 s (standalone mpv, n=5 each, 3 videos, re-run by the orchestrator; the subagent had 9.0 → 4.2 s). One of the three videos had no wait before and gains nothing. `yt-dlp` picked the TV client, whose URL answers 403 for about 5 s; it now asks `visionos,default`. About 4.4 s of `yt-dlp` time remains. Signed-in arguments are unchanged and may still wait.
 - **Click to sound, local file:** 49 ms before, 46 ms after (debug build). Not worth more work: mpv spawn 22–27 ms, `loadfile` 9 ms. **Radio:** 448–460 ms from `loadfile`, about 435 ms of it waiting for the server; the host check took 5–25 ms. Dropped with no useful gain: starting mpv early, `analyzeduration=0.1`.
 - **Fixed:** the sleep timer never fired (the actor ignored it); it now runs in the player thread, also without a UI. Equalizer and speed were lost whenever mpv restarted; they are replayed before `loadfile`.
