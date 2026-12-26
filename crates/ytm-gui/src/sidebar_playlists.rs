@@ -128,7 +128,9 @@ pub fn show_rows(ui: &mut egui::Ui, ctx: &mut RowsCtx<'_>) -> Option<String> {
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             for (vis_idx, pl) in filtered.iter().enumerate() {
-                let selected = ctx.selected_playlist_id.as_deref() == Some(pl.id.as_str());
+                // Home, Radio and the like highlight themselves: a playlist lights up only on tabs that use it.
+                let selected = crate::studio_menu::uses_selected_playlist(*ctx.active_tab)
+                    && ctx.selected_playlist_id.as_deref() == Some(pl.id.as_str());
                 let kb_focused = *ctx.focused_idx == Some(vis_idx);
                 let draft_count = ctx
                     .draft_cache

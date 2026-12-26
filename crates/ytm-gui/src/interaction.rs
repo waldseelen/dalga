@@ -136,13 +136,29 @@ pub fn search_box_with_clear(
     focus_now: bool,
 ) -> SearchBoxOutput {
     let mut out = SearchBoxOutput::default();
+    // Room for the leading magnifier, and enough height to read as a field instead of a slit.
+    let margin = egui::Margin {
+        left: 30,
+        right: 8,
+        top: 4,
+        bottom: 4,
+    };
     ui.horizontal(|ui| {
         let resp = ui.add(
             egui::TextEdit::singleline(text)
                 .id(egui::Id::new(id_salt))
                 .hint_text(hint)
-                .desired_width(width),
+                .margin(margin)
+                .desired_width((width - margin.sum().x).max(24.0)),
         );
+        // `resp.rect` is the text area, so the magnifier sits in the margin to its left.
+        let icon_rect = egui::Rect::from_center_size(
+            egui::pos2(resp.rect.left() - 13.0, resp.rect.center().y),
+            egui::Vec2::splat(14.0),
+        );
+        Icon::Search
+            .image(14.0, ui.visuals().weak_text_color())
+            .paint_at(ui, icon_rect);
         if focus_now {
             resp.request_focus();
         }

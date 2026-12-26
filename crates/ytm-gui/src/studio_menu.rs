@@ -18,15 +18,29 @@ pub const fn workspace_uses_playlist_sidebar(tab: GuiTab) -> bool {
     )
 }
 
-/// Tab to show after a playlist is picked in the sidebar. Home & Explore pages (Browse, Search,
-/// Queue) never display the selected playlist, so a pick there opens it; playlist tools keep
-/// their own tab and simply retarget.
+/// Whether `tab` works on the selected playlist: the playlist page itself or a tool that acts on it.
+#[must_use]
+pub const fn uses_selected_playlist(tab: GuiTab) -> bool {
+    matches!(
+        tab,
+        GuiTab::Inspector
+            | GuiTab::Dedupe
+            | GuiTab::SmartRoute
+            | GuiTab::Sort
+            | GuiTab::SetOps
+            | GuiTab::Health
+            | GuiTab::GenreSplit
+    )
+}
+
+/// Tab to show after a playlist is picked in the sidebar. Playlist tools keep their own tab and
+/// retarget; every other page cannot show the playlist, so a pick there opens it.
 #[must_use]
 pub const fn tab_after_playlist_pick(tab: GuiTab) -> GuiTab {
-    if matches!(workspace_of(tab), Workspace::HomeExplore) {
-        GuiTab::Inspector
-    } else {
+    if uses_selected_playlist(tab) {
         tab
+    } else {
+        GuiTab::Inspector
     }
 }
 
@@ -278,15 +292,21 @@ mod tests {
 
     #[test]
     fn picking_a_playlist_opens_it_from_pages_that_cannot_show_it() {
-        for tab in [GuiTab::Browse, GuiTab::Search, GuiTab::QueueLyrics] {
-            assert_eq!(tab_after_playlist_pick(tab), GuiTab::Inspector);
-        }
         for tab in [
-            GuiTab::Inspector,
-            GuiTab::Dedupe,
-            GuiTab::Sort,
+            GuiTab::Browse,
+            GuiTab::Search,
+            GuiTab::QueueLyrics,
+            GuiTab::Radio,
+            GuiTab::LocalLibrary,
+            GuiTab::Watch,
+            GuiTab::Download,
+            GuiTab::Settings,
             GuiTab::Sync,
         ] {
+            assert!(!uses_selected_playlist(tab));
+            assert_eq!(tab_after_playlist_pick(tab), GuiTab::Inspector);
+        }
+        for tab in [GuiTab::Inspector, GuiTab::Dedupe, GuiTab::Sort] {
             assert_eq!(tab_after_playlist_pick(tab), tab);
         }
     }

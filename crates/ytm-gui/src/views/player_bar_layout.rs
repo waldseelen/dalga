@@ -137,11 +137,11 @@ pub fn compute_layout(bar_width: f32, font_scale: f32) -> FloatingPlayerLayout {
         164.0
     };
     let center_max = if show_shuffle_repeat_inline {
-        244.0
+        280.0
     } else {
         208.0
     };
-    let center_width = (usable * 0.33).clamp(center_min, center_max);
+    let center_width = (usable * 0.385).clamp(center_min, center_max);
     let left_width = (usable - center_width - right_width).max(140.0);
     // Rebalance center if left hit its floor.
     let center_width = (usable - left_width - right_width).max(140.0);
