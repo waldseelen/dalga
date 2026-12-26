@@ -4,6 +4,15 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-26 — Screen Pass: Turkish Text, Clear Labels, Theme Colours (local commit on `master`, unpushed)
+
+- Tab names, tooltips, search, queue, playlist view and the pending-changes bar follow the interface language; one-off texts use `i18n::txt(lang, tr, en)`. Still English only: the inside of Sort, Set Algebra, Snapshots and other Studio tools.
+- Plainer labels ("Delete Playlist" for "Stage Delete", "Compare" for "Split Diff View"); the playlist id moved into a tooltip.
+- Narrow windows: the pending-changes text no longer runs under its buttons, "Remove from queue" is no longer hidden. Snapshots load on first visit.
+- Fixed light/dark RGB values replaced by theme colours. The artwork cache follows `DALGA_DATA_ROOT`. New harness switches `DALGA_PREVIEW_THEME`, `DALGA_PREVIEW_STATE`.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 586 passed / 0 failed.
+- **Not verified:** the owner stopped the run before the final screenshots, so the result was not checked on screen; no written design report exists.
+
 ## 2026-12-26 — Fixes From an Independent Review (local commit on `master`, unpushed)
 
 - Reviewed `9fc1127..95582bb` with a second model: 13 findings, 9 fixed, each with a test that failed before.
@@ -11,7 +20,7 @@ Sole authority for dates, release status, and gate verification outputs.
 - **Player:** mpv gets 5 s to answer a command, then it is killed, an error is shown and the next play starts a new one (extra cost about 16 µs per command, measured by the implementation subagent). After the sleep timer fires nothing starts by itself (`player_sleep.rs`). A reload checks the radio address again, so switching off local-network streams takes effect.
 - **UI:** the Mini Player keeps its 500 ms clock while the main window is in the background; the sleep countdown runs while paused.
 - **Checked live** (release build, silent file, scratch profile): resume after 2 s and 8 s; a deliberately frozen mpv was gone within 7 s and the next play started a new one.
-- **Not fixed:** cover URLs on Linux with special characters; a failed session stays on screen after switching from Radio to YouTube mode; the cookie file path is handed to mpv in Radio mode too (needed to resume a YouTube track); the artwork cache folder ignores `DALGA_DATA_ROOT`; mpv's own reconnect skips the radio address check.
+- **Not fixed:** cover URLs on Linux with special characters; a failed session stays on screen after switching from Radio to YouTube mode; the cookie file path is handed to mpv in Radio mode too (needed to resume a YouTube track); mpv's own reconnect skips the radio address check.
 - **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 586 passed / 0 failed, `frame_budget --check` BUDGET OK.
 - **Idle CPU, live, old (`9fc1127`) against new:** no measurable difference. Playing a silent file 0–8 ms CPU per second, paused 0 ms, for both (2 runs each, 15.6 ms timer resolution). The idle work removed redraws, not CPU time a person would notice.
 - **Not verified:** a signed-in run; Linux; the sleep timer and Mini Player in the live app.

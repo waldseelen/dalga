@@ -61,6 +61,15 @@ pub const fn tr(lang: ResolvedLang, key: Key) -> &'static str {
     }
 }
 
+/// Turkish/English pair for copy with a single call site; shared copy belongs in [`Key`].
+#[must_use]
+pub const fn txt(lang: ResolvedLang, tr_s: &'static str, en_s: &'static str) -> &'static str {
+    match lang {
+        ResolvedLang::Tr => tr_s,
+        ResolvedLang::En => en_s,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

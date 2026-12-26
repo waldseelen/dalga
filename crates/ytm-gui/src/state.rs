@@ -7,6 +7,7 @@ pub use crate::contracts::{
     ThemeMode, UiLang, WindowCloseAction,
 };
 pub use crate::gui_config::GuiAppConfig;
+use crate::i18n::{ResolvedLang, txt};
 use crate::sync_queue::StagedEntry;
 
 #[path = "state_forms.rs"]
@@ -159,26 +160,26 @@ impl GuiTab {
     }
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self, lang: ResolvedLang) -> &'static str {
         match self {
-            Self::Browse => "Home & Explore",
-            Self::Radio => "Radio",
-            Self::LocalLibrary => "Local Files",
-            Self::Watch => "Watch",
-            Self::Download => "Download",
-            Self::Search => "Search",
-            Self::QueueLyrics => "Queue & Lyrics",
-            Self::Inspector => "Inspector",
-            Self::Dedupe => "Dedupe",
-            Self::SmartRoute => "Smart Route",
-            Self::Sort => "Sort (LIS)",
-            Self::SetOps => "Set Algebra",
-            Self::Health => "Health",
-            Self::GenreSplit => "Genre Split",
-            Self::Snapshots => "Snapshots",
-            Self::Sync => "Sync",
-            Self::Auth => "Account",
-            Self::Settings => "Settings",
+            Self::Browse => txt(lang, "Ana Sayfa ve Keşfet", "Home & Explore"),
+            Self::Radio => txt(lang, "Radyo", "Radio"),
+            Self::LocalLibrary => txt(lang, "Yerel Dosyalar", "Local Files"),
+            Self::Watch => txt(lang, "İzle", "Watch"),
+            Self::Download => txt(lang, "İndir", "Download"),
+            Self::Search => txt(lang, "Ara", "Search"),
+            Self::QueueLyrics => txt(lang, "Sıra ve Sözler", "Queue & Lyrics"),
+            Self::Inspector => txt(lang, "Liste Ayrıntısı", "Inspector"),
+            Self::Dedupe => txt(lang, "Kopyaları Temizle", "Dedupe"),
+            Self::SmartRoute => txt(lang, "Akıllı Dağıtım", "Smart Route"),
+            Self::Sort => txt(lang, "Sırala", "Sort"),
+            Self::SetOps => txt(lang, "Liste İşlemleri", "Set Algebra"),
+            Self::Health => txt(lang, "Liste Sağlığı", "Health"),
+            Self::GenreSplit => txt(lang, "Türe Böl", "Genre Split"),
+            Self::Snapshots => txt(lang, "Yedekler", "Snapshots"),
+            Self::Sync => txt(lang, "Eşitleme", "Sync"),
+            Self::Auth => txt(lang, "Hesap", "Account"),
+            Self::Settings => txt(lang, "Ayarlar", "Settings"),
         }
     }
 }

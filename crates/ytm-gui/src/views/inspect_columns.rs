@@ -7,6 +7,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 use ytm_core::TrackAvailability;
 
+use crate::i18n::{ResolvedLang, txt};
 use crate::icons::{Icon, paint_icon};
 use crate::state::InspectColumn;
 
@@ -34,15 +35,15 @@ impl TableColumnId {
     ];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self, lang: ResolvedLang) -> &'static str {
         match self {
             Self::Index => "#",
-            Self::Title => "Title",
-            Self::Artist => "Artist",
-            Self::Album => "Album",
-            Self::Duration => "Duration",
-            Self::Type => "Type",
-            Self::Status => "Status",
+            Self::Title => txt(lang, "Şarkı", "Title"),
+            Self::Artist => txt(lang, "Sanatçı", "Artist"),
+            Self::Album => txt(lang, "Albüm", "Album"),
+            Self::Duration => txt(lang, "Süre", "Duration"),
+            Self::Type => txt(lang, "Tür", "Type"),
+            Self::Status => txt(lang, "Durum", "Status"),
         }
     }
 
@@ -213,38 +214,50 @@ impl ColumnPreferences {
 /// Render Explorer-style header right-click menu (show/hide, move left/right, reset).
 pub fn render_column_context_menu(
     ui: &mut egui::Ui,
+    lang: ResolvedLang,
     active_col: TableColumnId,
     prefs: &mut ColumnPreferences,
 ) -> bool {
     let mut changed = false;
-    ui.label(crate::fonts::semibold("Columns").strong());
+    ui.label(crate::fonts::semibold(txt(lang, "Sütunlar", "Columns")).strong());
     ui.separator();
     for col in TableColumnId::DEFAULT_ORDER {
         if col == TableColumnId::Title {
             continue;
         }
         let mut vis = prefs.is_visible(col);
-        if ui.checkbox(&mut vis, col.label()).changed() {
+        if ui.checkbox(&mut vis, col.label(lang)).changed() {
             changed |= prefs.toggle(col);
         }
     }
     ui.separator();
     if ui
-        .button(format!("Move '{}' Left", active_col.label()))
+        .button(format!(
+            "{}: {}",
+            txt(lang, "Sola taşı", "Move left"),
+            active_col.label(lang)
+        ))
         .clicked()
     {
         changed |= prefs.move_left(active_col);
         ui.close_menu();
     }
     if ui
-        .button(format!("Move '{}' Right", active_col.label()))
+        .button(format!(
+            "{}: {}",
+            txt(lang, "Sağa taşı", "Move right"),
+            active_col.label(lang)
+        ))
         .clicked()
     {
         changed |= prefs.move_right(active_col);
         ui.close_menu();
     }
     ui.separator();
-    if ui.button("Reset Columns to Default").clicked() {
+    if ui
+        .button(txt(lang, "Sütunları sıfırla", "Reset Columns to Default"))
+        .clicked()
+    {
         prefs.reset_default();
         changed = true;
         ui.close_menu();
@@ -253,20 +266,27 @@ pub fn render_column_context_menu(
 }
 
 /// Render a discoverable `"Columns"` toolbar menu button with show/hide & reset controls.
-pub fn render_columns_picker_button(ui: &mut egui::Ui, prefs: &mut ColumnPreferences) -> bool {
+pub fn render_columns_picker_button(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    prefs: &mut ColumnPreferences,
+) -> bool {
     let mut changed = false;
-    ui.menu_button("Columns", |ui| {
+    ui.menu_button(txt(lang, "Sütunlar", "Columns"), |ui| {
         for col in TableColumnId::DEFAULT_ORDER {
             if col == TableColumnId::Title {
                 continue;
             }
             let mut vis = prefs.is_visible(col);
-            if ui.checkbox(&mut vis, col.label()).changed() {
+            if ui.checkbox(&mut vis, col.label(lang)).changed() {
                 changed |= prefs.toggle(col);
             }
         }
         ui.separator();
-        if ui.button("Reset Columns to Default").clicked() {
+        if ui
+            .button(txt(lang, "Sütunları sıfırla", "Reset Columns to Default"))
+            .clicked()
+        {
             prefs.reset_default();
             changed = true;
             ui.close_menu();
@@ -278,27 +298,13 @@ pub fn render_columns_picker_button(ui: &mut egui::Ui, prefs: &mut ColumnPrefere
 /// Render the availability status cell for a track row.
 pub fn render_status_cell(ui: &mut egui::Ui, availability: &TrackAvailability) {
     let (icon, color, text) = match availability {
-        TrackAvailability::Available => (Icon::Check, egui::Color32::from_rgb(90, 200, 120), "OK"),
-        TrackAvailability::Deleted => (
-            Icon::Close,
-            egui::Color32::from_rgb(235, 100, 100),
-            "Deleted",
-        ),
-        TrackAvailability::Private => (
-            Icon::Warn,
-            egui::Color32::from_rgb(235, 100, 100),
-            "Private",
-        ),
-        TrackAvailability::RegionBlocked => (
-            Icon::Warn,
-            egui::Color32::from_rgb(235, 100, 100),
-            "RegionBlocked",
-        ),
-        TrackAvailability::Unplayable(r) => (
-            Icon::Close,
-            egui::Color32::from_rgb(235, 100, 100),
-            r.as_str(),
-        ),
+        TrackAvailability::Available => (Icon::Check, crate::theme::ok_color(ui.visuals()), "OK"),
+        TrackAvailability::Deleted => (Icon::Close, ui.visuals().error_fg_color, "Deleted"),
+        TrackAvailability::Private => (Icon::Warn, ui.visuals().error_fg_color, "Private"),
+        TrackAvailability::RegionBlocked => {
+            (Icon::Warn, ui.visuals().error_fg_color, "RegionBlocked")
+        }
+        TrackAvailability::Unplayable(r) => (Icon::Close, ui.visuals().error_fg_color, r.as_str()),
     };
     ui.horizontal(|ui| {
         paint_icon(ui, icon, 12.0, color);

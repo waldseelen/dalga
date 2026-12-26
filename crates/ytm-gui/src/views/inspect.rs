@@ -66,6 +66,7 @@ pub fn show(
     let mut play_actions = Vec::new();
     show_load_banner(
         ui,
+        lang,
         is_loading,
         load_error,
         selected_playlist_id,
@@ -74,13 +75,18 @@ pub fn show(
     );
 
     let Some(pl) = playlist else {
-        ui.label("Select a playlist from the left sidebar to inspect tracks.");
+        ui.label(crate::i18n::txt(
+            lang,
+            "Şarkılarını görmek için soldan bir liste seç.",
+            "Pick a playlist on the left to see its tracks.",
+        ));
         return play_actions;
     };
     let manifest_locked = manifest.is_some_and(|m| m.completeness.is_mutation_locked());
     let editable = pl.access() == PlaylistAccess::EditableOwned && !manifest_locked;
 
     let mut toolbar_params = InspectToolbarParams {
+        lang,
         pl,
         manifest,
         editable,
@@ -166,7 +172,7 @@ pub fn show(
             toast,
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            cols_changed |= render_columns_picker_button(ui, &mut gui_config.inspect_columns);
+            cols_changed |= render_columns_picker_button(ui, lang, &mut gui_config.inspect_columns);
         });
     });
     ui.separator();
@@ -222,7 +228,7 @@ pub fn show(
                         };
                         let resp = ui.add(
                             egui::Button::new(
-                                egui::RichText::new(format!("{}{arrow}", col.label())).strong(),
+                                egui::RichText::new(format!("{}{arrow}", col.label(lang))).strong(),
                             )
                             .frame(false),
                         );
@@ -238,6 +244,7 @@ pub fn show(
                         resp.context_menu(|ui| {
                             cols_changed |= render_column_context_menu(
                                 ui,
+                                lang,
                                 col,
                                 &mut gui_config.inspect_columns,
                             );

@@ -252,9 +252,14 @@ fn is_failure_cached(
     false
 }
 
-fn resolve_artwork_cache_dir() -> Option<PathBuf> {
-    let base = ProjectDirs::from("io", "dalga", "dalga")
-        .map(|dirs| dirs.cache_dir().to_path_buf())
+pub(crate) fn resolve_artwork_cache_dir() -> Option<PathBuf> {
+    // A scratch profile keeps its downloads too, so demo and test runs never touch the real one.
+    let base = std::env::var_os("DALGA_DATA_ROOT")
+        .filter(|v| !v.is_empty())
+        .map(|root| PathBuf::from(root).join("cache"))
+        .or_else(|| {
+            ProjectDirs::from("io", "dalga", "dalga").map(|dirs| dirs.cache_dir().to_path_buf())
+        })
         .unwrap_or_else(|| std::env::temp_dir().join("dalga-cache"));
     let dir = base.join("artwork");
     fs::create_dir_all(&dir).ok()?;

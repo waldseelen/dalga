@@ -22,7 +22,7 @@ pub(crate) fn render_mini_expanded_search(
         "dalga_mini_search_input",
         &mut query_buf,
         tr(lang, Key::MiniPlayerSearchHint),
-        ui.available_width() - 28.0,
+        ui.available_width() - 48.0, // room for the clear button
         false,
     );
     if query_buf != app.search_controller.query {

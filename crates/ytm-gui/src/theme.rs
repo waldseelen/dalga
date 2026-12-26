@@ -110,6 +110,17 @@ impl Palette {
     }
 }
 
+/// Success colour of the active theme (egui visuals only carry warn and error).
+#[must_use]
+pub(crate) fn ok_color(visuals: &Visuals) -> Color32 {
+    let accent = AccentPalette::Emerald;
+    if visuals.dark_mode {
+        Palette::ultra_dark(accent).status_ok
+    } else {
+        Palette::light(accent).status_ok
+    }
+}
+
 fn dark_accent_colors(accent: AccentPalette) -> (Color32, Color32, Color32) {
     match accent {
         AccentPalette::Emerald => (

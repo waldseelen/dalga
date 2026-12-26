@@ -84,7 +84,7 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::SidebarAllTracks => "Tüm Şarkılar",
         Key::SidebarFilterHint => "Listeleri filtrele...",
         Key::SidebarTrackFilterHint => "Tüm listelerde sanatçı/şarkı ara...",
-        Key::SidebarNewPlaylistHint => "Yeni oynatma listesi adı...",
+        Key::SidebarNewPlaylistHint => "Yeni liste adı...",
         Key::SidebarStageCreate => "Oluştur",
         Key::SidebarStudioTools => "Stüdyo Araçları",
         Key::SidebarHomeExplore => "Ana Sayfa ve Keşfet",
@@ -177,7 +177,7 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::RadioFavoritesTab => "Favoriler",
         Key::RadioRecentTab => "Son Çalınanlar",
         Key::RadioSearchTab => "Genel Arama",
-        Key::RadioFilterHint => "Önbellekteki istasyonları ad, etiket veya kodekle filtrele...",
+        Key::RadioFilterHint => "İstasyon adı veya etiket ara...",
         Key::RadioSearchBrowserBtn => "Radio Browser'da Ara",
         Key::RadioRefresh => "Yenile",
         Key::RadioOfflineBadge => "Çevrimdışı",
@@ -201,7 +201,7 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::LocalAddFolderBtn => "+ Klasör Ekle",
         Key::LocalScanNow => "Şimdi Tara",
         Key::LocalWatchedLabel => "İzlenenler:",
-        Key::LocalFilterHint => "Yerel şarkıları başlık, sanatçı veya albüme göre filtrele...",
+        Key::LocalFilterHint => "Şarkı, sanatçı veya albüm ara...",
         Key::LocalNoTracks => {
             "Henüz yerel parça indekslenmedi. İzlenen klasör ekle veya ses dosyası bırak."
         }

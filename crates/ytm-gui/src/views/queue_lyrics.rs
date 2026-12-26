@@ -3,8 +3,10 @@ use egui_extras::{Column, TableBuilder};
 use ytm_core::{PlaylistPrivacy, Track};
 
 use crate::app::YtmGuiApp;
+use crate::i18n::txt;
 use crate::icons::{Icon, icon_button, icon_text_button};
 use crate::navigation::ToastState;
+use crate::play_queue::RepeatMode;
 use crate::playback_ops::{PlayAction, start_playing_item};
 use crate::sync_queue::StagedOp;
 use crate::views::context_menu::{ContextMenuEnv, ContextTarget, attach_context_menu};
@@ -37,14 +39,16 @@ pub(crate) fn show_queue_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<
     let mut jump_to: Option<usize> = None;
     let mut move_pair: Option<(usize, usize)> = None;
     let mut remove_idx: Option<usize> = None;
+    let lang = app.lang();
 
     ui.horizontal_wrapped(|ui| {
-        ui.heading(format!("Play Queue ({})", app.play_queue.tracks().len()));
+        let heading = txt(lang, "Çalma Sırası", "Play Queue");
+        ui.heading(format!("{heading} ({})", app.play_queue.tracks().len()));
         if ui
             .add(
                 egui::Button::image_and_text(
                     Icon::Shuffle.image(14.0, ui.visuals().text_color()),
-                    "Shuffle",
+                    txt(lang, "Karışık", "Shuffle"),
                 )
                 .selected(app.play_queue.is_shuffle()),
             )
@@ -56,18 +60,34 @@ pub(crate) fn show_queue_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<
             app.play_queue.toggle_shuffle(seed);
         }
         let rep = app.play_queue.repeat_mode();
-        if icon_text_button(ui, rep.icon_kind(), rep.short_label(), 14.0, true).clicked() {
+        let rep_label = match rep {
+            RepeatMode::Off => txt(lang, "Tekrar: kapalı", "Repeat: off"),
+            RepeatMode::All => txt(lang, "Tekrar: tümü", "Repeat: all"),
+            RepeatMode::One => txt(lang, "Tekrar: tek", "Repeat: one"),
+        };
+        if icon_text_button(ui, rep.icon_kind(), rep_label, 14.0, true).clicked() {
             app.play_queue.cycle_repeat();
         }
         if let Some(cur) = app.play_queue.current_track().cloned()
-            && icon_text_button(ui, Icon::Radio, "Start Radio", 14.0, true).clicked()
+            && icon_text_button(
+                ui,
+                Icon::Radio,
+                txt(lang, "Radyo Başlat", "Start Radio"),
+                14.0,
+                true,
+            )
+            .clicked()
         {
             actions.push(PlayAction::StartRadio(Track::from(&cur)));
         }
         if !app.play_queue.tracks().is_empty()
             && ui
-                .button("+ Stage as Playlist")
-                .on_hover_text("Stage current play queue as a new private playlist in Sync")
+                .button(txt(lang, "+ Liste Olarak Ekle", "+ Stage as Playlist"))
+                .on_hover_text(txt(
+                    lang,
+                    "Sıradaki şarkılardan yeni özel liste hazırla; Eşitleme'de onaylayınca oluşur",
+                    "Stage current play queue as a new private playlist in Sync",
+                ))
                 .clicked()
         {
             let tracks: Vec<Track> = app.play_queue.tracks().iter().map(Track::from).collect();
@@ -83,16 +103,22 @@ pub(crate) fn show_queue_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<
                 Some(eid),
             ));
         }
-        if !app.play_queue.tracks().is_empty() && ui.button("Clear").clicked() {
+        if !app.play_queue.tracks().is_empty() && ui.button(txt(lang, "Temizle", "Clear")).clicked()
+        {
             app.play_queue.clear();
             app.player.stop();
-            app.toast = Some(ToastState::info(true, "Play queue cleared."));
+            let done = txt(lang, "Çalma sırası temizlendi.", "Play queue cleared.");
+            app.toast = Some(ToastState::info(true, done));
         }
     });
     ui.separator();
 
     if app.play_queue.tracks().is_empty() {
-        ui.label("Queue is empty. Double-click any track in Inspector or Browse to start playing.");
+        ui.label(txt(
+            lang,
+            "Sıra boş. Ana Sayfa, Ara veya bir listeden şarkı çalınca burada görünür.",
+            "The queue is empty. Play a song from Home, Search or a playlist to fill it.",
+        ));
     } else {
         render_queue_table(
             ui,
@@ -141,7 +167,8 @@ fn render_queue_table(
             .column(Column::exact(24.0))
             .column(Column::remainder().clip(true))
             .column(Column::exact(44.0))
-            .column(Column::exact(74.0))
+            // Three icon buttons: narrower than this hides "Remove" behind the lyrics divider.
+            .column(Column::exact(104.0))
             .body(|body| {
                 body.rows(26.0, tracks.len(), |mut row| {
                     let idx = row.index();
@@ -150,7 +177,7 @@ fn render_queue_table(
                     row.set_selected(active);
 
                     row.col(|ui| {
-                        let active_col = egui::Color32::from_rgb(90, 210, 130);
+                        let active_col = ui.visuals().selection.stroke.color;
                         let resp = if active {
                             ui.add(egui::Button::image_and_text(
                                 Icon::Play.image(12.0, active_col),
@@ -219,17 +246,17 @@ fn render_queue_table(
                     row.col(|ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
-                            if icon_button(ui, Icon::ArrowUp, 12.0, idx > 0, "Move Up").clicked() {
+                            let up = txt(lang, "Yukarı taşı", "Move Up");
+                            if icon_button(ui, Icon::ArrowUp, 12.0, idx > 0, up).clicked() {
                                 *move_pair = Some((idx, idx - 1));
                             }
-                            if icon_button(ui, Icon::ArrowDown, 12.0, idx + 1 < len, "Move Down")
-                                .clicked()
+                            let down = txt(lang, "Aşağı taşı", "Move Down");
+                            if icon_button(ui, Icon::ArrowDown, 12.0, idx + 1 < len, down).clicked()
                             {
                                 *move_pair = Some((idx, idx + 1));
                             }
-                            if icon_button(ui, Icon::Close, 12.0, true, "Remove from queue")
-                                .clicked()
-                            {
+                            let out = txt(lang, "Sıradan çıkar", "Remove from queue");
+                            if icon_button(ui, Icon::Close, 12.0, true, out).clicked() {
                                 *remove_idx = Some(idx);
                             }
                         });

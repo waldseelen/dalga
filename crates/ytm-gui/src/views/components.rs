@@ -60,7 +60,7 @@ pub fn format_relative_age(ts: DateTime<Utc>) -> String {
 /// Render a clickable Fetch Health Badge with a `FetchManifest` detail popover.
 pub fn show_fetch_badge(ui: &mut egui::Ui, manifest: Option<&FetchManifest>) {
     let Some(m) = manifest else {
-        ui.colored_label(egui::Color32::GRAY, "Cached (no manifest)");
+        ui.colored_label(ui.visuals().weak_text_color(), "Cached (no manifest)");
         return;
     };
     let age = format_relative_age(m.fetched_at);
@@ -70,7 +70,7 @@ pub fn show_fetch_badge(ui: &mut egui::Ui, manifest: Option<&FetchManifest>) {
             (
                 Icon::Check,
                 format!("{}/{} Complete · {age}", m.fetched_tracks, decl),
-                egui::Color32::from_rgb(90, 200, 120),
+                crate::theme::ok_color(ui.visuals()),
             )
         }
         FetchCompleteness::PartialHidden {
@@ -80,7 +80,7 @@ pub fn show_fetch_badge(ui: &mut egui::Ui, manifest: Option<&FetchManifest>) {
         } => (
             Icon::Warn,
             format!("{fetched}/{declared} ({hidden_estimate} hidden) · {age}"),
-            egui::Color32::from_rgb(235, 180, 70),
+            ui.visuals().warn_fg_color,
         ),
         FetchCompleteness::Truncated {
             pages_fetched,
@@ -88,12 +88,12 @@ pub fn show_fetch_badge(ui: &mut egui::Ui, manifest: Option<&FetchManifest>) {
         } => (
             Icon::Lock,
             format!("Truncated ({pages_fetched}/{max_pages} pages) — Refresh"),
-            egui::Color32::from_rgb(235, 95, 95),
+            ui.visuals().error_fg_color,
         ),
         FetchCompleteness::Degraded { dropped_renderers } => (
             Icon::Lock,
             format!("Degraded ({} dropped) — Refresh", dropped_renderers.len()),
-            egui::Color32::from_rgb(235, 95, 95),
+            ui.visuals().error_fg_color,
         ),
     };
 
@@ -130,13 +130,13 @@ pub fn show_fetch_badge(ui: &mut egui::Ui, manifest: Option<&FetchManifest>) {
             ui.label(format!("Fetched: {age}"));
             if let FetchCompleteness::Degraded { dropped_renderers } = &m.completeness {
                 ui.colored_label(
-                    egui::Color32::from_rgb(235, 95, 95),
+                    ui.visuals().error_fg_color,
                     format!("Dropped renderers: {}", dropped_renderers.join(", ")),
                 );
             }
             if m.completeness.is_mutation_locked() {
                 ui.colored_label(
-                    egui::Color32::from_rgb(235, 95, 95),
+                    ui.visuals().error_fg_color,
                     "Mutations are HARD-LOCKED until cleanly re-fetched.",
                 );
             }

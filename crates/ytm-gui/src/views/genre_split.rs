@@ -178,7 +178,7 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
                 }
                 if !plan_is_fresh {
                     ui.colored_label(
-                        egui::Color32::from_rgb(235, 180, 70),
+                        ui.visuals().warn_fg_color,
                         "Playlist or parameters changed — re-run Analyze to apply.",
                     );
                 }

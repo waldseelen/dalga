@@ -18,6 +18,13 @@ mod radio_filters;
 #[path = "radio_rail.rs"]
 mod radio_rail;
 
+fn loading_stations(lang: ResolvedLang, country: &str) -> String {
+    match lang {
+        ResolvedLang::Tr => format!("{country} istasyonları yükleniyor..."),
+        ResolvedLang::En => format!("Loading {country} stations..."),
+    }
+}
+
 /// Render the Radio workspace (Tasks 27.3–27.6).
 ///
 /// Issues zero network requests at startup; only triggers initial cache/fetch on first open (R7).
@@ -26,10 +33,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     if !app.radio.opened_once {
         app.radio.opened_once = true;
         app.radio.selected_country = app.gui_config.radio_country.clone();
-        app.radio.country_stations = AsyncState::Loading(format!(
-            "Loading {} stations...",
-            app.radio.selected_country
-        ));
+        app.radio.country_stations =
+            AsyncState::Loading(loading_stations(lang, &app.radio.selected_country));
         let req_id = app.radio.allocate_req_id();
         app.radio.active_country_req_id = req_id;
         let _ = app.cmd_tx.send(WorkerCmd::RadioOpenTab {
@@ -325,7 +330,7 @@ fn select_country(app: &mut YtmGuiApp, code: &str, force_refresh: bool) {
     app.radio.selected_country = cc.clone();
     app.gui_config.radio_country = cc.clone();
     app.radio.tag_filter = None;
-    app.radio.country_stations = AsyncState::Loading(format!("Loading {cc} stations..."));
+    app.radio.country_stations = AsyncState::Loading(loading_stations(app.lang(), &cc));
     let _ = app.cmd_tx.send(WorkerCmd::RadioSelectCountry {
         req_id,
         country_code: cc,

@@ -1,7 +1,7 @@
 use eframe::egui;
 use ytm_core::SearchFilter;
 
-use crate::i18n::{Key, ResolvedLang, tr};
+use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::{Icon, paint_icon};
 use crate::playback_ops::PlayAction;
 use crate::search_controller::SearchController;
@@ -65,8 +65,15 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
     } else {
         let trimmed = ctrl.query.trim().to_string();
         entries.push((
-            "My Library".to_string(),
-            format!("Search personal playlists & saved albums: \"{trimmed}\""),
+            txt(lang, "Kitaplığım", "My Library").to_string(),
+            format!(
+                "{} \"{trimmed}\"",
+                txt(
+                    lang,
+                    "Listelerimde ve albümlerimde ara:",
+                    "Search personal playlists & saved albums:"
+                )
+            ),
             DropdownItem::MyLibrary(trimmed.clone()),
         ));
         for lt in crate::local_state::search_local_cached(local_tracks, &trimmed, 4) {

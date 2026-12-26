@@ -304,6 +304,7 @@ impl eframe::App for YtmGuiApp {
         }
         views::staged_bar::show_panel(
             ctx,
+            lang,
             &palette,
             &mut self.sync_queue,
             &mut self.sync_drawer_open,

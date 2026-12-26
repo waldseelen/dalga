@@ -44,6 +44,11 @@ pub fn show(
     let mut remove_idx = None;
     let mut swap_pair: Option<(usize, usize)> = None;
     let key_count = form.keys.len();
+    // Say what gets sorted: the playlist picked in the sidebar.
+    match active_playlist {
+        Some(pl) => ui.strong(format!("{} ({})", pl.title, pl.tracks.len())),
+        None => ui.weak("Pick a playlist in the sidebar to sort."),
+    };
     for (idx, key) in form.keys.iter_mut().enumerate() {
         ui.horizontal(|ui| {
             ui.label(format!("Key {}:", idx + 1));
@@ -118,10 +123,7 @@ pub fn show(
     ui.horizontal_wrapped(|ui| {
         let can_plan = selected_playlist_id.is_some() && !plan_state.is_loading();
         if ui
-            .add_enabled(
-                can_plan,
-                egui::Button::new("Compute LIS Minimal Moves (Dry-Run)"),
-            )
+            .add_enabled(can_plan, egui::Button::new("Preview New Order"))
             .clicked()
             && let Some(pid) = selected_playlist_id
         {
@@ -193,7 +195,7 @@ pub fn show(
     ui.separator();
 
     let Some(plan) = plan_state.data() else {
-        ui.label("Compute LIS Minimal Moves to preview the exact target track order.");
+        ui.label("Preview the new order first. Nothing changes until you apply it.");
         return;
     };
 

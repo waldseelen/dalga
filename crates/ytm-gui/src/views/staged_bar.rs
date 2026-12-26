@@ -5,6 +5,7 @@ use std::sync::mpsc::Sender;
 
 use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
 
+use crate::i18n::{ResolvedLang, txt};
 use crate::state::{ConfirmedMutation, WorkerCmd};
 use crate::sync_queue::SyncQueue;
 use crate::theme::Palette;
@@ -21,6 +22,7 @@ pub enum StagedBarAction {
 /// Render the thin sticky Staged Action Bar above the player bar when `sync_queue` is non-empty.
 pub fn show_panel(
     ctx: &egui::Context,
+    lang: ResolvedLang,
     pal: &Palette,
     sync_queue: &mut SyncQueue,
     sync_drawer_open: &mut bool,
@@ -45,52 +47,55 @@ pub fn show_panel(
     egui::TopBottomPanel::bottom("staged_action_bar")
         .frame(frame)
         .show(ctx, |ui| {
+            // Buttons take their space first; the summary truncates into what is left.
             ui.horizontal(|ui| {
-                // Live dynamic accent status dot.
-                let (dot_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                ui.painter()
-                    .circle_filled(dot_rect.center(), 4.0, pal.accent_primary);
-
-                ui.label(
-                    RichText::new(format!("{count} staged change(s)"))
-                        .strong()
-                        .color(pal.text_primary),
-                );
-                if !preview.is_empty() {
-                    ui.label(
-                        RichText::new(format!("· {preview}"))
-                            .small()
-                            .color(pal.text_muted),
-                    );
-                }
-
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(
                             egui::Button::new(
-                                RichText::new("Apply Now (Ctrl+Shift+Enter)")
+                                RichText::new(txt(lang, "Şimdi Uygula", "Apply Now"))
                                     .color(pal.accent_text)
                                     .strong(),
                             )
                             .fill(pal.accent_primary)
                             .corner_radius(CornerRadius::same(6)),
                         )
+                        .on_hover_text("Ctrl+Shift+Enter")
                         .clicked()
                     {
                         action = StagedBarAction::ApplyNow;
                     }
                     let review_label = if *sync_drawer_open {
-                        "Hide Review"
+                        txt(lang, "İncelemeyi Kapat", "Hide Review")
                     } else {
-                        "Review"
+                        txt(lang, "İncele", "Review")
                     };
                     if ui.button(review_label).clicked() {
                         action = StagedBarAction::ToggleReview;
                     }
-                    if ui.button("Undo").clicked() {
+                    if ui.button(txt(lang, "Geri Al", "Undo")).clicked() {
                         action = StagedBarAction::UndoLast;
                     }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        // Live dynamic accent status dot.
+                        let (dot_rect, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                        ui.painter()
+                            .circle_filled(dot_rect.center(), 4.0, pal.accent_primary);
+
+                        let pending = txt(lang, "bekleyen değişiklik", "pending change(s)");
+                        ui.label(
+                            RichText::new(format!("{count} {pending}"))
+                                .strong()
+                                .color(pal.text_primary),
+                        );
+                        if !preview.is_empty() {
+                            let summary = RichText::new(format!("· {preview}"))
+                                .small()
+                                .color(pal.text_muted);
+                            ui.add(egui::Label::new(summary).truncate());
+                        }
+                    });
                 });
             });
         });

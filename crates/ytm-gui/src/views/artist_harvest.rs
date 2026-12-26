@@ -219,7 +219,7 @@ pub fn show_artist_harvest_modal(
                 plan.kept_from_appears_on
             ));
             if let Some(err) = &state.error {
-                ui.colored_label(egui::Color32::from_rgb(235, 95, 95), err);
+                ui.colored_label(ui.visuals().error_fg_color, err);
             }
             ui.horizontal(|ui| {
                 if ui.button("Cancel").clicked() {

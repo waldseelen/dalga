@@ -59,9 +59,9 @@ pub fn show(
 ) -> Vec<PlayAction> {
     let mut actions = Vec::new();
     ui.horizontal(|ui| {
-        ui.radio_value(&mut form.op, SetAlgebraOp::Diff, "Diff (A \\ B)");
-        ui.radio_value(&mut form.op, SetAlgebraOp::Intersect, "Intersect (A ∩ B)");
-        ui.radio_value(&mut form.op, SetAlgebraOp::Merge, "Merge (A ∪ B)");
+        ui.radio_value(&mut form.op, SetAlgebraOp::Diff, "Only in A");
+        ui.radio_value(&mut form.op, SetAlgebraOp::Intersect, "In both A and B");
+        ui.radio_value(&mut form.op, SetAlgebraOp::Merge, "Everything in A or B");
         ui.checkbox(&mut form.fuzzy, "Fuzzy normalized");
     });
 

@@ -45,9 +45,16 @@ pub fn show_snapshots(
     ui.separator();
 
     let Some(snaps) = snapshots_state.data() else {
-        ui.label("Loading local snapshots...");
+        match snapshots_state {
+            AsyncState::Failed(err) => ui.colored_label(ui.visuals().error_fg_color, err),
+            _ => ui.label("Loading local snapshots..."),
+        };
         return;
     };
+    if snaps.is_empty() {
+        ui.label("No backups yet. Dalga saves one before every change to a playlist.");
+        return;
+    }
 
     let list_h = if detail_state.data().is_some() {
         (ui.available_height() * 0.45).max(120.0)
@@ -117,11 +124,11 @@ pub fn show_snapshots(
             let diff = plan_restore_diff(live, &snap.playlist);
             ui.horizontal(|ui| {
                 ui.colored_label(
-                    egui::Color32::from_rgb(90, 200, 120),
+                    crate::theme::ok_color(ui.visuals()),
                     format!("+Add: {}", diff.added_tracks.len()),
                 );
                 ui.colored_label(
-                    egui::Color32::from_rgb(235, 100, 100),
+                    ui.visuals().error_fg_color,
                     format!("-Remove: {}", diff.removed_tracks.len()),
                 );
                 ui.label(format!(
@@ -134,13 +141,13 @@ pub fn show_snapshots(
                 .show(ui, |ui| {
                     for t in &diff.added_tracks {
                         ui.colored_label(
-                            egui::Color32::from_rgb(90, 200, 120),
+                            crate::theme::ok_color(ui.visuals()),
                             format!("+ {} — {}", t.title, t.primary_artist_name().unwrap_or("-")),
                         );
                     }
                     for t in &diff.removed_tracks {
                         ui.colored_label(
-                            egui::Color32::from_rgb(235, 100, 100),
+                            ui.visuals().error_fg_color,
                             format!("- {} — {}", t.title, t.primary_artist_name().unwrap_or("-")),
                         );
                     }

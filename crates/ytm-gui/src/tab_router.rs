@@ -282,15 +282,22 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 cmd_tx: &app.cmd_tx,
             },
         ),
-        GuiTab::Snapshots => views::genres_snapshots::show_snapshots(
-            ui,
-            &app.snapshots,
-            &mut app.snapshot_detail,
-            &app.playlist_cache,
-            &mut app.sync_queue,
-            &mut app.toast,
-            &app.cmd_tx,
-        ),
+        GuiTab::Snapshots => {
+            // The list is local; ask for it on first visit instead of waiting for "Refresh".
+            if matches!(app.snapshots, AsyncState::Idle) {
+                app.snapshots = AsyncState::Loading(String::new());
+                let _ = app.cmd_tx.send(WorkerCmd::RefreshSnapshots);
+            }
+            views::genres_snapshots::show_snapshots(
+                ui,
+                &app.snapshots,
+                &mut app.snapshot_detail,
+                &app.playlist_cache,
+                &mut app.sync_queue,
+                &mut app.toast,
+                &app.cmd_tx,
+            );
+        }
         GuiTab::Sync => views::sync::show(
             ui,
             &mut app.sync_queue,

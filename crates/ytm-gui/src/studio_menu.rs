@@ -42,9 +42,9 @@ pub fn show_top_workspace_nav(
 ) {
     let active_ws = workspace_of(*active_tab);
     let safety_label = if sync_len > 0 {
-        format!("{} ({sync_len})", Workspace::SafetyHistory.label())
+        format!("{} ({sync_len})", Workspace::SafetyHistory.label(lang))
     } else {
-        Workspace::SafetyHistory.label().to_string()
+        Workspace::SafetyHistory.label(lang).to_string()
     };
     let items = [
         (
@@ -55,12 +55,12 @@ pub fn show_top_workspace_nav(
         (
             Workspace::LocalLibrary,
             Icon::Music,
-            Workspace::LocalLibrary.label().to_string(),
+            Workspace::LocalLibrary.label(lang).to_string(),
         ),
         (
             Workspace::HomeExplore,
             Icon::Globe,
-            Workspace::HomeExplore.label().to_string(),
+            Workspace::HomeExplore.label(lang).to_string(),
         ),
         (
             Workspace::Watch,
@@ -75,7 +75,7 @@ pub fn show_top_workspace_nav(
         (
             Workspace::StudioTools,
             Icon::Sparkles,
-            Workspace::StudioTools.label().to_string(),
+            Workspace::StudioTools.label(lang).to_string(),
         ),
         (Workspace::SafetyHistory, Icon::Shield, safety_label),
     ];

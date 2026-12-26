@@ -66,7 +66,7 @@ pub fn show(
         ] {
             if ui
                 .selectable_label(active_tab == tab, tr(lang, key))
-                .on_hover_text(tab_tooltip(tab))
+                .on_hover_text(tab_tooltip(tab, lang))
                 .clicked()
             {
                 pick = Some(NavPick::Tab(tab));

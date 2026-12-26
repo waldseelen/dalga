@@ -186,7 +186,7 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
             }
             if !plan_is_fresh {
                 ui.colored_label(
-                    egui::Color32::from_rgb(235, 180, 70),
+                    ui.visuals().warn_fg_color,
                     txt(
                         lang,
                         "Parametreler veya taslak değişti — tekrar tara.",
@@ -195,7 +195,7 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
                 );
             } else if !editable {
                 ui.colored_label(
-                    egui::Color32::from_rgb(235, 100, 100),
+                    ui.visuals().error_fg_color,
                     if manifest_locked {
                         txt(
                             lang,
@@ -236,6 +236,8 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
 
     let mut pending_swap: Option<(usize, usize)> = None;
     let mut pending_toggle: Option<(usize, usize, bool)> = None;
+    let keep_color = crate::theme::ok_color(ui.visuals());
+    let remove_color = ui.visuals().error_fg_color;
 
     TableBuilder::new(ui)
         .striped(true)
@@ -273,8 +275,6 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
         .body(|body| {
             body.rows(24.0, ctx.ui_state.cached_rows.len(), |mut row| {
                 let r = &ctx.ui_state.cached_rows[row.index()];
-                let keep_color = egui::Color32::from_rgb(90, 200, 120);
-                let remove_color = egui::Color32::from_rgb(235, 100, 100);
                 let cluster_tag = format!("C{}", r.cluster_idx + 1);
 
                 row.col(|ui| {

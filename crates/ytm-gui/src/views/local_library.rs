@@ -47,19 +47,20 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         }
 
         ui.separator();
-        ui.label(
-            RichText::new(format!(
-                "{} {}",
-                app.local_lib.tracks.len(),
-                tr(lang, Key::LocalTracksSuffix)
-            ))
-            .small()
-            .color(pal.text_muted),
-        );
+        let count = RichText::new(format!(
+            "{} {}",
+            app.local_lib.tracks.len(),
+            tr(lang, Key::LocalTracksSuffix)
+        ));
+        ui.add(egui::Label::new(count.small().color(pal.text_muted)).extend());
         if app.local_lib.scanning {
             ui.spinner();
         }
 
+        // Right-aligned actions in a short remainder would draw over the tabs.
+        if ui.available_size_before_wrap().x < 400.0 {
+            ui.end_row();
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button(tr(lang, Key::LocalScanNow)).clicked() {
                 trigger_scan(app);

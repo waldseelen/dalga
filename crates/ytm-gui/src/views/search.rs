@@ -4,7 +4,7 @@ use eframe::egui;
 use ytm_core::{PlaylistSummary, SearchFilter, SearchPage};
 
 use crate::artwork::ArtworkCache;
-use crate::i18n::{Key, ResolvedLang, tr};
+use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::navigation::ToastState;
 use crate::playback_ops::PlayAction;
 use crate::search_controller::SearchController;
@@ -15,13 +15,13 @@ use crate::views::browse_rows::render_track_row;
 use crate::views::context_menu::{ContextMenuEnv, ContextTarget, attach_context_menu};
 use crate::views::home_cards::ShelfUiEnv;
 
-const ALL_FILTERS: [(SearchFilter, &str); 6] = [
-    (SearchFilter::Top, "Top"),
-    (SearchFilter::Songs, "Songs"),
-    (SearchFilter::Videos, "Videos"),
-    (SearchFilter::Albums, "Albums"),
-    (SearchFilter::Artists, "Artists"),
-    (SearchFilter::CommunityPlaylists, "Playlists"),
+const ALL_FILTERS: [(SearchFilter, &str, &str); 6] = [
+    (SearchFilter::Top, "En İyiler", "Top"),
+    (SearchFilter::Songs, "Şarkılar", "Songs"),
+    (SearchFilter::Videos, "Videolar", "Videos"),
+    (SearchFilter::Albums, "Albümler", "Albums"),
+    (SearchFilter::Artists, "Sanatçılar", "Artists"),
+    (SearchFilter::CommunityPlaylists, "Listeler", "Playlists"),
 ];
 
 /// Full catalog search view with 6 YouTube Music filter tabs, continuation, and `+ Stage Add`.
@@ -43,20 +43,24 @@ pub fn show(
     let mut run_search = false;
 
     ui.horizontal_wrapped(|ui| {
-        ui.heading("Search YouTube Music");
+        ui.heading(txt(lang, "YouTube Music'te Ara", "Search YouTube Music"));
         let resp = ui.add(
             egui::TextEdit::singleline(query)
                 .desired_width(260.0)
-                .hint_text("Search songs, albums, artists, playlists..."),
+                .hint_text(tr(lang, Key::SearchPlaceholder)),
         );
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if (ui.button("Search").clicked() || enter) && !query.trim().is_empty() {
+        if (ui.button(txt(lang, "Ara", "Search")).clicked() || enter) && !query.trim().is_empty() {
             run_search = true;
         }
         if !query.trim().is_empty()
             && ui
-                .button("Search My Library")
-                .on_hover_text("Search across your personal playlists and saved albums")
+                .button(txt(lang, "Kitaplığımda Ara", "Search My Library"))
+                .on_hover_text(txt(
+                    lang,
+                    "Kendi listelerinde ve kayıtlı albümlerinde ara",
+                    "Search across your personal playlists and saved albums",
+                ))
                 .clicked()
         {
             actions.push(PlayAction::SearchMyLibrary(query.trim().to_string()));
@@ -64,7 +68,8 @@ pub fn show(
     });
 
     ui.horizontal_wrapped(|ui| {
-        for (f, label) in ALL_FILTERS {
+        for (f, tr_label, en_label) in ALL_FILTERS {
+            let label = txt(lang, tr_label, en_label);
             if ui.selectable_value(filter, f, label).clicked() && !query.trim().is_empty() {
                 run_search = true;
             }
@@ -81,7 +86,11 @@ pub fn show(
 
     match results {
         AsyncState::Idle => {
-            ui.label("Enter a query and select a category tab to search YouTube Music.");
+            ui.label(txt(
+                lang,
+                "Bir şey yazıp Enter'a bas; sonuçları türe göre süzebilirsin.",
+                "Type something and press Enter; filter the results by kind.",
+            ));
             return actions;
         }
         AsyncState::Loading(msg) => {
@@ -103,7 +112,11 @@ pub fn show(
         .id_salt("catalog_search_scroll")
         .show(ui, |ui| {
             if !page.tracks.is_empty() {
-                ui.strong(format!("Tracks ({})", page.tracks.len()));
+                ui.strong(format!(
+                    "{} ({})",
+                    txt(lang, "Şarkılar", "Tracks"),
+                    page.tracks.len()
+                ));
                 ui.add_space(4.0);
                 let mut env = ShelfUiEnv {
                     lang,
@@ -121,7 +134,12 @@ pub fn show(
             if !page.cards.is_empty() {
                 ui.add_space(6.0);
                 ui.strong(format!(
-                    "Albums / Artists / Playlists ({})",
+                    "{} ({})",
+                    txt(
+                        lang,
+                        "Albümler / Sanatçılar / Listeler",
+                        "Albums / Artists / Playlists"
+                    ),
                     page.cards.len()
                 ));
                 for card in &page.cards {
@@ -156,7 +174,7 @@ pub fn show(
                             ui.weak(&card.subtitle);
                         }
                         if let Some(bid) = &card.browse_id
-                            && ui.small_button("Open →").clicked()
+                            && ui.small_button(txt(lang, "Aç", "Open")).clicked()
                         {
                             actions.push(PlayAction::OpenBrowse(bid.clone()));
                         }
@@ -169,7 +187,7 @@ pub fn show(
                 let label = if search.catalog_more {
                     tr(lang, Key::BrowseLoading)
                 } else {
-                    "Load More Results"
+                    txt(lang, "Daha Fazla Sonuç", "Load More Results")
                 };
                 if ui
                     .add_enabled(!search.catalog_more, egui::Button::new(label))

@@ -172,7 +172,9 @@ pub(crate) fn render_shelf_card(ui: &mut egui::Ui, card: &BrowseCard, env: &mut 
                     }
                     BrowseCardKind::Artist | BrowseCardKind::Album | BrowseCardKind::Playlist => {
                         if let Some(bid) = &card.browse_id
-                            && ui.small_button("Open ->").clicked()
+                            && ui
+                                .small_button(crate::i18n::txt(env.lang, "Aç", "Open"))
+                                .clicked()
                         {
                             env.actions.push(PlayAction::OpenBrowse(bid.clone()));
                         }

@@ -156,13 +156,10 @@ pub fn show(
                 }
             }
             if !plan_is_fresh {
-                ui.colored_label(
-                    egui::Color32::from_rgb(235, 180, 70),
-                    "Scan stale — re-scan to stage.",
-                );
+                ui.colored_label(ui.visuals().warn_fg_color, "Scan stale — re-scan to stage.");
             } else if !editable {
                 ui.colored_label(
-                    egui::Color32::from_rgb(235, 100, 100),
+                    ui.visuals().error_fg_color,
                     if manifest_locked {
                         "Fetch truncated/degraded — refresh playlist before staging."
                     } else {

@@ -7,7 +7,7 @@ use crate::account_state::SessionError;
 use crate::account_view::AccountView;
 use crate::bar_layout::TopBarLayout;
 use crate::contracts::ThemeMode;
-use crate::i18n::{Key, ResolvedLang, tr};
+use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::{Icon, icon_button, paint_icon};
 use crate::interaction::search_box_with_clear;
 use crate::navigation::NavHistory;
@@ -200,9 +200,9 @@ fn render_right_controls(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &To
             String::new()
         }
     } else if sync_len > 0 {
-        format!("Sync ({sync_len})")
+        format!("{} ({sync_len})", txt(ctx.lang, "Eşitle", "Sync"))
     } else {
-        "Sync".to_string()
+        txt(ctx.lang, "Eşitle", "Sync").to_string()
     };
     let (fill, fg, stroke) = if *ctx.sync_drawer_open {
         (
@@ -234,7 +234,11 @@ fn render_right_controls(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &To
             .stroke(stroke)
             .corner_radius(6.0),
         )
-        .on_hover_text("Toggle persistent Sync Staging Drawer (Ctrl+Shift+S)")
+        .on_hover_text(txt(
+            ctx.lang,
+            "Bekleyen değişiklikler panelini aç/kapat (Ctrl+Shift+S)",
+            "Show or hide pending changes (Ctrl+Shift+S)",
+        ))
         .clicked()
     {
         *ctx.sync_drawer_open = !*ctx.sync_drawer_open;

@@ -32,6 +32,9 @@ pub fn show(
             affected.len(),
             total_chunks
         ));
+        if ui.available_size_before_wrap().x < 360.0 {
+            ui.end_row();
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
                 .add_enabled(can_sync, egui::Button::new("Sync Selected..."))
@@ -137,7 +140,7 @@ fn render_staged_card(
     move_op: &mut Option<(u64, isize)>,
     remove_id: &mut Option<u64>,
 ) {
-    let (icon, color) = op_badge(&entry.op);
+    let (icon, color) = op_badge(ui.visuals(), &entry.op);
     let (endpoint, chunks) = post_preview_meta(&entry.op, 50);
 
     egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -150,7 +153,6 @@ fn render_staged_card(
             paint_icon(ui, icon, 14.0, color);
             ui.colored_label(color, entry.op.kind_label());
             ui.strong(entry.op.target_label());
-            ui.weak(format!("· {endpoint} ({chunks} chunk(s))"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("Discard").clicked() {
                     *remove_id = Some(entry.id);
@@ -186,6 +188,7 @@ fn render_staged_card(
                 .id_salt(("sync_card_preview", entry.id))
                 .default_open(false)
                 .show(ui, |ui| {
+                    ui.weak(format!("{endpoint} ({chunks} chunk(s))"));
                     render_op_diff_details(ui, &entry.op);
                     let json_id = egui::Id::new(("sync_raw_json", entry.id));
                     let mut show_json = ui
@@ -226,7 +229,7 @@ fn render_op_diff_details(ui: &mut egui::Ui, op: &StagedOp) {
             ));
             for t in tracks.iter().take(MAX_PREVIEW_ROWS) {
                 ui.colored_label(
-                    egui::Color32::from_rgb(90, 200, 120),
+                    crate::theme::ok_color(ui.visuals()),
                     format!(
                         "+ {} — {} [{}]",
                         t.title,
@@ -242,7 +245,7 @@ fn render_op_diff_details(ui: &mut egui::Ui, op: &StagedOp) {
         StagedOp::RemoveTracks { tracks, .. } => {
             for t in tracks.iter().take(MAX_PREVIEW_ROWS) {
                 ui.colored_label(
-                    egui::Color32::from_rgb(235, 100, 100),
+                    ui.visuals().error_fg_color,
                     format!(
                         "- {} — {} [setVideoId: {}]",
                         t.title,
@@ -266,7 +269,7 @@ fn render_op_diff_details(ui: &mut egui::Ui, op: &StagedOp) {
             ));
             for t in tracks.iter().take(MAX_PREVIEW_ROWS) {
                 ui.colored_label(
-                    egui::Color32::from_rgb(95, 180, 240),
+                    ui.visuals().selection.stroke.color,
                     format!(
                         "-> {} — {} [{}]",
                         t.title,
@@ -319,7 +322,7 @@ fn render_op_diff_details(ui: &mut egui::Ui, op: &StagedOp) {
             playlist_title,
         } => {
             ui.colored_label(
-                egui::Color32::from_rgb(235, 95, 95),
+                ui.visuals().error_fg_color,
                 format!(
                     "PERMANENT DELETE '{playlist_title}' ({playlist_id}) after mandatory SQLite snapshot."
                 ),
@@ -333,7 +336,7 @@ fn render_op_diff_details(ui: &mut egui::Ui, op: &StagedOp) {
             ui.small(format!("Preserve original position: {preserve_position}"));
             for (old, atv) in upgrades.iter().take(MAX_PREVIEW_ROWS) {
                 ui.colored_label(
-                    egui::Color32::from_rgb(95, 180, 240),
+                    ui.visuals().selection.stroke.color,
                     format!("{} ({}) -> {} (ATV)", old.title, old.video_id, atv.title),
                 );
             }
@@ -372,19 +375,19 @@ fn render_op_diff_details(ui: &mut egui::Ui, op: &StagedOp) {
     }
 }
 
-fn op_badge(op: &StagedOp) -> (Icon, egui::Color32) {
+fn op_badge(visuals: &egui::Visuals, op: &StagedOp) -> (Icon, egui::Color32) {
     match op {
         StagedOp::AddTracks { .. } | StagedOp::CreatePlaylist { .. } => {
-            (Icon::Plus, egui::Color32::from_rgb(90, 200, 120))
+            (Icon::Plus, crate::theme::ok_color(visuals))
         }
         StagedOp::RemoveTracks { .. } | StagedOp::DeletePlaylist { .. } => {
-            (Icon::Minus, egui::Color32::from_rgb(235, 100, 100))
+            (Icon::Minus, visuals.error_fg_color)
         }
         StagedOp::Reorder { .. }
         | StagedOp::UpgradeTracks { .. }
         | StagedOp::MoveTracks { .. }
-        | StagedOp::RestoreSnapshot { .. } => (Icon::Sync, egui::Color32::from_rgb(95, 180, 240)),
-        StagedOp::UpdatePlaylistMeta { .. } => (Icon::Edit, egui::Color32::from_rgb(235, 190, 80)),
+        | StagedOp::RestoreSnapshot { .. } => (Icon::Sync, visuals.selection.stroke.color),
+        StagedOp::UpdatePlaylistMeta { .. } => (Icon::Edit, visuals.warn_fg_color),
         StagedOp::SetLikeStatus { .. } | StagedOp::SetLikeStatusBatch { .. } => {
             (Icon::Heart, egui::Color32::from_rgb(235, 120, 160))
         }

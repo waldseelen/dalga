@@ -6,7 +6,7 @@ use ytm_core::{Playlist, PlaylistSummary};
 
 use crate::draft_cache::DraftCache;
 use crate::gui_config::GuiAppConfig;
-use crate::i18n::{Key, ResolvedLang, tr};
+use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::interaction::search_box_with_clear;
 use crate::navigation::ToastState;
 use crate::playlist_meta_modal::PlaylistMetaModal;
@@ -132,12 +132,15 @@ pub fn show(
                 .count()
         });
         ui.horizontal(|ui| {
-            ui.small(format!("Indexed: {cached_pl}/{total_pl}"));
+            let indexed = txt(lang, "Taranan", "Indexed");
+            ui.small(format!("{indexed}: {cached_pl}/{total_pl}"));
             if ui
-                .small_button("Index All")
-                .on_hover_text(
+                .small_button(txt(lang, "Hepsini Tara", "Index All"))
+                .on_hover_text(txt(
+                    lang,
+                    "Bütün listeleri indirip çevrimdışı aramaya hazırla",
                     "Download uncached playlists locally (350ms paced) for offline search",
-                )
+                ))
                 .clicked()
             {
                 let _ = cmd_tx.send(WorkerCmd::IndexAllPlaylists { missing_only: true });
@@ -183,8 +186,11 @@ pub fn show(
         return None;
     }
     if let AsyncState::Failed(err) = library {
-        ui.colored_label(egui::Color32::from_rgb(235, 95, 95), err);
-        if ui.button("Retry Library").clicked() {
+        ui.colored_label(ui.visuals().error_fg_color, err);
+        if ui
+            .button(txt(lang, "Tekrar Dene", "Retry Library"))
+            .clicked()
+        {
             let _ = cmd_tx.send(WorkerCmd::RefreshLibrary);
         }
         return None;
