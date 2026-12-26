@@ -6,12 +6,12 @@ use ytm_store::LocalTrack;
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, Named, icon_button};
-use crate::local_state::{AlbumRow, ArtistRow, favorite_tracks};
+use crate::local_state::{AlbumRow, ArtistRow, favorite_tracks, play_local_items as play_from};
 use crate::media_source::PlayableItem;
 use crate::play_intent::{
     ClickIntent, click_intent, is_current_file, is_current_group, row_activated,
 };
-use crate::playback_ops::start_playing_item;
+use crate::play_origin::ListOrigin;
 use crate::state::WorkerCmd;
 use crate::theme::Palette;
 use crate::views::layout_helpers::paint_list_row_chrome;
@@ -78,9 +78,7 @@ pub(crate) fn show_songs_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut Y
             .iter()
             .map(|&i| PlayableItem::from_local_track(&all_tracks[i]))
             .collect();
-        if let Some(cur) = app.play_queue.start_with_items(items, idx, 1).cloned() {
-            start_playing_item(&cur, app);
-        }
+        play_from(app, items, crate::play_origin::ListOrigin::LocalSongs, idx);
     }
 }
 
@@ -129,9 +127,7 @@ pub(crate) fn show_favorites_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &m
             .iter()
             .map(|t| PlayableItem::from_local_track(t))
             .collect();
-        if let Some(cur) = app.play_queue.start_with_items(items, idx, 1).cloned() {
-            start_playing_item(&cur, app);
-        }
+        play_from(app, items, ListOrigin::LocalFavorites, idx);
     }
 }
 
@@ -140,7 +136,7 @@ pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut 
     let all_tracks = std::sync::Arc::clone(&app.local_lib.tracks);
     let rows = app.local_lib.album_rows.rows(&all_tracks);
     let suffix = tr(lang, Key::LocalTracksSuffix);
-    let mut play_list: Option<Vec<LocalTrack>> = None;
+    let mut play_list: Option<(ListOrigin, Vec<LocalTrack>)> = None;
 
     ScrollArea::vertical()
         .id_salt("local_albums_scroll")
@@ -169,7 +165,14 @@ pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut 
                     .clicked()
                     || row_activated(&row, &resp)
                 {
-                    play_list = Some(tracks.iter().map(|&i| all_tracks[i].clone()).collect());
+                    let origin = ListOrigin::LocalAlbum {
+                        album: album.clone(),
+                        artist: artist.clone(),
+                    };
+                    play_list = Some((
+                        origin,
+                        tracks.iter().map(|&i| all_tracks[i].clone()).collect(),
+                    ));
                 }
                 row.add(
                     egui::Label::new(RichText::new(album).strong().color(pal.text_primary))
@@ -187,13 +190,11 @@ pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut 
                 );
             }
         });
-    if let Some(list) = play_list
+    if let Some((origin, list)) = play_list
         && starts_group(app, &list)
     {
         let items: Vec<PlayableItem> = list.iter().map(PlayableItem::from_local_track).collect();
-        if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
-            start_playing_item(&cur, app);
-        }
+        play_from(app, items, origin, 0);
     }
 }
 
@@ -202,7 +203,7 @@ pub(crate) fn show_artists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut
     let all_tracks = std::sync::Arc::clone(&app.local_lib.tracks);
     let rows = app.local_lib.artist_rows.rows(&all_tracks);
     let suffix = tr(lang, Key::LocalTracksSuffix);
-    let mut play_list: Option<Vec<LocalTrack>> = None;
+    let mut play_list: Option<(ListOrigin, Vec<LocalTrack>)> = None;
 
     ScrollArea::vertical()
         .id_salt("local_artists_scroll")
@@ -227,7 +228,13 @@ pub(crate) fn show_artists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut
                     .clicked()
                     || row_activated(&row, &resp)
                 {
-                    play_list = Some(tracks.iter().map(|&i| all_tracks[i].clone()).collect());
+                    let origin = ListOrigin::LocalArtist {
+                        artist: artist.clone(),
+                    };
+                    play_list = Some((
+                        origin,
+                        tracks.iter().map(|&i| all_tracks[i].clone()).collect(),
+                    ));
                 }
                 row.add(
                     egui::Label::new(RichText::new(artist).strong().color(pal.text_primary))
@@ -245,13 +252,11 @@ pub(crate) fn show_artists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut
                 );
             }
         });
-    if let Some(list) = play_list
+    if let Some((origin, list)) = play_list
         && starts_group(app, &list)
     {
         let items: Vec<PlayableItem> = list.iter().map(PlayableItem::from_local_track).collect();
-        if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
-            start_playing_item(&cur, app);
-        }
+        play_from(app, items, origin, 0);
     }
 }
 

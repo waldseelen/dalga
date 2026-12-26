@@ -182,14 +182,14 @@ fn show_playlists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiAp
     ui.add_space(6.0);
 
     let suffix = tr(lang, Key::LocalTracksSuffix);
-    let mut play_paths: Option<Vec<String>> = None;
+    let mut play_paths: Option<(String, Vec<String>)> = None;
     let mut export_req: Option<(PathBuf, Vec<String>)> = None;
     for pl in &app.local_lib.playlists {
         ui.horizontal(|ui| {
             ui.strong(&pl.name);
             ui.small(format!("({} {suffix})", pl.track_paths.len()));
             if ui.small_button(tr(lang, Key::PlayerPlay)).clicked() {
-                play_paths = Some(pl.track_paths.clone());
+                play_paths = Some((pl.id.clone(), pl.track_paths.clone()));
             }
             if ui.small_button(tr(lang, Key::LocalExportM3u8)).clicked() {
                 let out = app.local_lib.export_path.trim();
@@ -199,12 +199,17 @@ fn show_playlists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiAp
             }
         });
     }
-    if let Some(paths) = play_paths {
+    if let Some((id, paths)) = play_paths {
         let items: Vec<PlayableItem> = paths
             .iter()
             .map(|p| PlayableItem::from_local_path(std::path::Path::new(p)))
             .collect();
-        if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
+        let origin = crate::play_origin::ListOrigin::LocalPlaylist { id };
+        if let Some(cur) = app
+            .play_queue
+            .start_with_items_from(items, origin, 0, 1)
+            .cloned()
+        {
             start_playing_item(&cur, app);
         }
     }

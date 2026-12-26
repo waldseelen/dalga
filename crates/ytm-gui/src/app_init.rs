@@ -111,6 +111,7 @@ impl YtmGuiApp {
             batch_progress: None,
             toast: None,
             nav_history: NavHistory::new(GuiTab::Browse, None),
+            reveal: crate::reveal::RevealState::default(),
             ui_scale: 1.0,
             base_pixels_per_point: None,
             focus_search_once: false,

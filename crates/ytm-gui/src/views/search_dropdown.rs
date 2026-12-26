@@ -237,9 +237,11 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
                 ctrl.start_catalog(&q, catalog_filter);
             }
             DropdownItem::Track(t) => {
-                *recent_persisted = ctrl.record_recent(&ctrl.query.clone());
-                actions.push(PlayAction::PlayFromList {
+                let q = ctrl.query.trim().to_string();
+                *recent_persisted = ctrl.record_recent(&q);
+                actions.push(PlayAction::PlayFromOrigin {
                     tracks: vec![t],
+                    origin: crate::play_origin::ListOrigin::Search { query: q },
                     start_idx: 0,
                 });
             }

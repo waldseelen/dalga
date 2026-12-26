@@ -76,6 +76,9 @@ pub(crate) fn sync_theme_and_input(
     if input_out.open_ytm_at_time {
         app.open_current_track_in_youtube(true);
     }
+    if let Some(entry) = input_out.nav_entry {
+        crate::navigation::apply_nav_entry(entry, app);
+    }
     if let Some(url) = app.pending_copy_url.take() {
         ctx.copy_text(url);
     }
@@ -200,8 +203,7 @@ pub(crate) fn finish_frame(
     );
     app.focus_search_once = false;
     if !navigated_via_history {
-        app.nav_history
-            .record(app.active_tab, app.selected_playlist_id.clone());
+        crate::navigation::record_current_view(app);
     }
 
     crate::overlays::show_drop_prompt(
@@ -330,6 +332,8 @@ pub(crate) fn finish_frame(
 
 /// Another playlist was opened: selection, sorting and tool results belong to the old one.
 pub(crate) fn reset_playlist_tools(app: &mut YtmGuiApp) {
+    app.reveal
+        .clear_unless_playlist(app.selected_playlist_id.as_deref());
     app.inspect_selected.clear();
     app.inspect_last_clicked = None;
     app.inspect_focused_row = None;

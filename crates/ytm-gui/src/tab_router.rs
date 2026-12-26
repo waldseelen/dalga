@@ -123,7 +123,14 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 let lang = app.lang();
                 if let Some(start_idx) = views::playlist_preview::show(ui, lang, &page) {
                     let tracks = page.tracks.clone();
-                    let play = PlayAction::PlayFromList { tracks, start_idx };
+                    let origin = crate::play_origin::ListOrigin::YouTubePlaylist {
+                        playlist_id: page.id.clone(),
+                    };
+                    let play = PlayAction::PlayFromOrigin {
+                        tracks,
+                        origin,
+                        start_idx,
+                    };
                     dispatch_play_actions(vec![play], app);
                     let list = app.play_queue.list_id();
                     if let Some(id) = app.selected_playlist_id.as_deref() {
@@ -186,6 +193,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     &mut app.artwork,
                     &mut app.toast,
                     app.focus_search_once,
+                    &mut app.reveal,
                     &mut app.gui_config,
                     &app.cmd_tx,
                 );

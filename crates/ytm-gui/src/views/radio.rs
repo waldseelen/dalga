@@ -346,7 +346,17 @@ fn select_country(app: &mut YtmGuiApp, code: &str, force_refresh: bool) {
 pub(crate) fn play_radio_station(station: RadioStation, app: &mut YtmGuiApp) {
     app.radio.selected_station = Some(station.clone());
     let item = station_to_playable(&station);
-    app.play_queue.start_with_items(vec![item.clone()], 0, 1);
+    let origin = match app.radio.sub_view {
+        RadioSubView::Favorites => crate::play_origin::ListOrigin::RadioFavorites,
+        RadioSubView::Recent => crate::play_origin::ListOrigin::RadioRecent,
+        RadioSubView::Country | RadioSubView::Explore | RadioSubView::Search => {
+            crate::play_origin::ListOrigin::RadioStations {
+                country_code: app.radio.selected_country.clone(),
+            }
+        }
+    };
+    app.play_queue
+        .start_with_items_from(vec![item.clone()], origin, 0, 1);
     start_playing_item(&item, app);
     let _ = app.cmd_tx.send(WorkerCmd::RadioStationPlayed(station));
 }

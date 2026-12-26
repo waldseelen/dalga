@@ -1,0 +1,246 @@
+//! Helper routines for [`crate::reveal`] to keep module size focused and under 400 lines.
+
+use std::time::Instant;
+
+use ytm_core::{ArtistRef, BrowsePage};
+
+use crate::app::YtmGuiApp;
+use crate::local_state::LocalSubView;
+use crate::media_source::{MediaSource, PlayableItem};
+use crate::play_origin::{EntryKey, PlayOrigin};
+use crate::playback_ops::open_browse_target;
+use crate::radio_state::RadioSubView;
+use crate::state::GuiTab;
+
+use super::{MetadataLinkTarget, RevealTarget};
+
+pub(super) fn mk_target(
+    item: &PlayableItem,
+    origin: &PlayOrigin,
+    now: Instant,
+    awaiting_load: bool,
+) -> RevealTarget {
+    RevealTarget {
+        list: origin.list.clone(),
+        entry: origin.entry.clone(),
+        requested_at: now,
+        awaiting_load,
+        fallback_artist: item.artists.first().cloned(),
+        fallback_title: item.title.clone(),
+    }
+}
+
+pub(super) fn browse_contains_entry(page: &BrowsePage, entry: &EntryKey) -> bool {
+    if entry.find_in_track_slice(&page.tracks).is_some() {
+        return true;
+    }
+    page.sections
+        .iter()
+        .any(|s| entry.find_in_track_slice(&s.tracks).is_some())
+}
+
+pub(super) fn search_catalog_for(query: &str, app: &mut YtmGuiApp) {
+    let q = query.trim();
+    if q.is_empty() {
+        return;
+    }
+    app.catalog_query = q.to_string();
+    app.active_tab = GuiTab::Search;
+    app.search_controller.start_catalog(q, app.catalog_filter);
+    app.search_controller.send_catalog(&app.cmd_tx);
+}
+
+pub(super) fn open_artist_or_title_fallback(
+    artist: Option<&ArtistRef>,
+    title: &str,
+    app: &mut YtmGuiApp,
+) {
+    if let Some(a) = artist {
+        if let Some(bid) = a.browse_id.as_deref().filter(|s| !s.is_empty()) {
+            open_browse_target(bid.to_string(), None, app);
+            return;
+        }
+        if !a.name.trim().is_empty() {
+            search_catalog_for(&a.name, app);
+            return;
+        }
+    }
+    if !title.trim().is_empty() {
+        search_catalog_for(title, app);
+    }
+}
+
+pub(super) fn open_remote_link(
+    item: &PlayableItem,
+    target: MetadataLinkTarget,
+    app: &mut YtmGuiApp,
+) {
+    match target {
+        MetadataLinkTarget::Artist(idx) => {
+            if let Some(artist) = item.artists.get(idx) {
+                open_artist_or_title_fallback(Some(artist), "", app);
+            } else if idx == 0 {
+                open_artist_or_title_fallback(None, &item.title, app);
+            }
+        }
+        MetadataLinkTarget::Album => {
+            if let Some(al) = &item.album {
+                if let Some(bid) = al.browse_id.as_deref().filter(|s| !s.is_empty()) {
+                    open_browse_target(bid.to_string(), None, app);
+                    return;
+                }
+                if !al.name.trim().is_empty() {
+                    search_catalog_for(&al.name, app);
+                    return;
+                }
+            }
+            open_remote_link(item, MetadataLinkTarget::Artist(0), app);
+        }
+    }
+}
+
+pub(super) fn open_local_link(
+    item: &PlayableItem,
+    target: MetadataLinkTarget,
+    app: &mut YtmGuiApp,
+) {
+    app.active_tab = GuiTab::LocalLibrary;
+    match target {
+        MetadataLinkTarget::Album => {
+            if let Some(al) = item.album.as_ref().filter(|a| !a.name.trim().is_empty()) {
+                app.local_lib.sub_view = LocalSubView::Albums;
+                app.local_lib.filter = al.name.clone();
+            } else {
+                open_local_link(item, MetadataLinkTarget::Artist(0), app);
+            }
+        }
+        MetadataLinkTarget::Artist(idx) => {
+            let name = item
+                .artists
+                .get(idx)
+                .map(|a| a.name.trim())
+                .filter(|n| !n.is_empty() && *n != "Local File");
+            if let Some(artist) = name {
+                app.local_lib.sub_view = LocalSubView::Artists;
+                app.local_lib.filter = artist.to_string();
+            } else {
+                app.local_lib.sub_view = LocalSubView::Songs;
+            }
+        }
+    }
+}
+
+pub(super) fn reveal_local(
+    item: &PlayableItem,
+    origin: &PlayOrigin,
+    sub_view: LocalSubView,
+    filter: Option<&str>,
+    now: Instant,
+    app: &mut YtmGuiApp,
+) {
+    let path = match &item.source {
+        MediaSource::LocalFile { path } => Some(path.as_str()),
+        MediaSource::Video {
+            source,
+            is_local: true,
+        } => Some(source.as_str()),
+        _ => None,
+    };
+    if sub_view == LocalSubView::Songs
+        && !app.local_lib.tracks.is_empty()
+        && let Some(p) = path
+        && !app.local_lib.tracks.iter().any(|t| t.path == p)
+    {
+        open_local_link(item, MetadataLinkTarget::Artist(0), app);
+        return;
+    }
+    app.active_tab = GuiTab::LocalLibrary;
+    app.local_lib.sub_view = sub_view;
+    if let Some(f) = filter {
+        app.local_lib.filter = f.to_string();
+    } else if sub_view == LocalSubView::Songs && !app.local_lib.filter.is_empty() {
+        app.local_lib.filter.clear();
+    }
+    app.reveal.target = Some(mk_target(item, origin, now, false));
+}
+
+pub(super) fn reveal_radio(
+    item: &PlayableItem,
+    origin: &PlayOrigin,
+    sub_view: RadioSubView,
+    now: Instant,
+    app: &mut YtmGuiApp,
+) {
+    if let MediaSource::Radio { stationuuid, .. } = &item.source {
+        let _ = select_station_in(app, stationuuid, sub_view);
+    }
+    app.active_tab = GuiTab::Radio;
+    app.radio.sub_view = sub_view;
+    app.reveal.target = Some(mk_target(item, origin, now, false));
+}
+
+pub(super) fn reveal_without_origin(
+    item: &PlayableItem,
+    origin: &PlayOrigin,
+    now: Instant,
+    app: &mut YtmGuiApp,
+) {
+    match &item.source {
+        MediaSource::LocalFile { path } => {
+            if app.local_lib.tracks.iter().any(|t| t.path == *path) {
+                reveal_local(item, origin, LocalSubView::Songs, None, now, app);
+            } else {
+                open_local_link(item, MetadataLinkTarget::Artist(0), app);
+            }
+        }
+        MediaSource::Video { is_local: true, .. } => {
+            open_local_link(item, MetadataLinkTarget::Artist(0), app)
+        }
+        MediaSource::Radio { stationuuid, .. } => {
+            let sub = select_station_by_id(app, stationuuid).unwrap_or(RadioSubView::Country);
+            reveal_radio(item, origin, sub, now, app);
+        }
+        MediaSource::YouTube { .. }
+        | MediaSource::Video {
+            is_local: false, ..
+        } => open_remote_link(item, MetadataLinkTarget::Artist(0), app),
+    }
+}
+
+pub(super) fn select_station_by_id(app: &mut YtmGuiApp, uuid: &str) -> Option<RadioSubView> {
+    [
+        RadioSubView::Favorites,
+        RadioSubView::Recent,
+        RadioSubView::Country,
+    ]
+    .into_iter()
+    .find(|&sub| select_station_in(app, uuid, sub))
+}
+
+fn select_station_in(app: &mut YtmGuiApp, uuid: &str, sub: RadioSubView) -> bool {
+    let found = match sub {
+        RadioSubView::Favorites => app
+            .radio
+            .favorites
+            .iter()
+            .find(|s| s.stationuuid == uuid)
+            .cloned(),
+        RadioSubView::Recent => app
+            .radio
+            .recent
+            .iter()
+            .find(|s| s.stationuuid == uuid)
+            .cloned(),
+        RadioSubView::Country | RadioSubView::Explore | RadioSubView::Search => app
+            .radio
+            .country_stations
+            .data()
+            .and_then(|list| list.iter().find(|s| s.stationuuid == uuid).cloned()),
+    };
+    if let Some(st) = found {
+        app.radio.selected_station = Some(st);
+        true
+    } else {
+        false
+    }
+}

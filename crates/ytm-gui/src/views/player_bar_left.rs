@@ -95,11 +95,17 @@ pub(super) fn render_left_track_info(
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
                 ui.set_max_width(info_w);
-                ui.add(
+                let title_resp = ui.add(
                     egui::Label::new(crate::fonts::semibold(&track.title).strong())
                         .truncate()
                         .sense(egui::Sense::click()),
                 );
+                if title_resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if title_resp.clicked() {
+                    out.actions.push(PlayAction::RevealCurrent);
+                }
                 let artist_name = track.primary_artist_name().unwrap_or("");
                 let sub_line = match &track.album {
                     Some(al) if !al.name.is_empty() && !artist_name.is_empty() => {
@@ -114,10 +120,11 @@ pub(super) fn render_left_track_info(
                             .truncate()
                             .sense(egui::Sense::click()),
                     );
-                    if sub_resp.clicked()
-                        && let Some(bid) = track.artists.first().and_then(|a| a.browse_id.as_ref())
-                    {
-                        out.actions.push(PlayAction::OpenBrowse(bid.clone()));
+                    if sub_resp.clicked() {
+                        out.actions.push(PlayAction::OpenTrackLink {
+                            item: track.clone(),
+                            target: crate::reveal::MetadataLinkTarget::Artist(0),
+                        });
                     }
                 }
             },

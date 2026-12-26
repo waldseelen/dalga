@@ -87,8 +87,11 @@ pub fn handle_table_keyboard(
         }
         *last_clicked = Some(t.position);
     } else if enter && let Some(idx) = *focused_row {
-        return Some(PlayAction::PlayFromList {
+        return Some(PlayAction::PlayFromOrigin {
             tracks: visible.iter().copied().cloned().collect(),
+            origin: crate::play_origin::ListOrigin::YouTubePlaylist {
+                playlist_id: pl.id.clone(),
+            },
             start_idx: idx,
         });
     }

@@ -28,11 +28,13 @@ pub(crate) fn browse_loaded(
     match result {
         Ok(page) => {
             app.browse_from_cache = false;
+            crate::reveal::on_browse_loaded(app, &browse_id, Ok(&page));
             app.browse_state = AsyncState::Ready(page);
             app.status_bus
                 .clear_category(crate::contracts::StatusCategory::Network);
         }
         Err(e) => {
+            crate::reveal::on_browse_loaded(app, &browse_id, Err(&e));
             if app.browse_state.data().is_some() && browse_id == app.browse_target {
                 app.offline_mode = true;
                 let now = app.now_ms();

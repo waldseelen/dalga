@@ -10,7 +10,7 @@ use crate::contracts::ThemeMode;
 use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::{Icon, icon_button, paint_icon};
 use crate::interaction::search_box_with_clear;
-use crate::navigation::NavHistory;
+use crate::navigation::{NavEntry, NavHistory};
 use crate::search_controller::SearchController;
 use crate::state::{AsyncState, GuiAppConfig, GuiTab, WorkerCmd};
 use crate::status_bus::StatusBus;
@@ -29,6 +29,7 @@ pub struct TopBarCtx<'a> {
     pub active_tab: &'a mut GuiTab,
     pub selected_playlist_id: &'a mut Option<String>,
     pub nav_history: &'a mut NavHistory,
+    pub pending_nav: &'a mut Option<NavEntry>,
     pub ui_scale: &'a mut f32,
     pub gui_config: &'a mut GuiAppConfig,
     pub search_controller: &'a mut SearchController,
@@ -101,7 +102,8 @@ fn render_left_brand(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &TopBar
         && let Some(entry) = ctx.nav_history.go_back()
     {
         *ctx.active_tab = entry.tab;
-        *ctx.selected_playlist_id = entry.playlist_id;
+        *ctx.selected_playlist_id = entry.playlist_id.clone();
+        *ctx.pending_nav = Some(entry);
     }
     if icon_button(
         ui,
@@ -114,7 +116,8 @@ fn render_left_brand(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &TopBar
         && let Some(entry) = ctx.nav_history.go_forward()
     {
         *ctx.active_tab = entry.tab;
-        *ctx.selected_playlist_id = entry.playlist_id;
+        *ctx.selected_playlist_id = entry.playlist_id.clone();
+        *ctx.pending_nav = Some(entry);
     }
     if let Some(tex) = crate::brand::logo_texture_for_mode(ui.ctx(), ctx.palette.dark_mode) {
         ui.add(egui::Image::new((tex.id(), egui::vec2(28.0, 28.0))).corner_radius(6.0));

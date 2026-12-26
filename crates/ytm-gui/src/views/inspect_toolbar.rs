@@ -173,8 +173,11 @@ pub(crate) fn show_playlist_header(
             ))
             .clicked()
         {
-            play_actions.push(PlayAction::PlayFromList {
+            play_actions.push(PlayAction::PlayFromOrigin {
                 tracks: p.pl.tracks.clone(),
+                origin: crate::play_origin::ListOrigin::YouTubePlaylist {
+                    playlist_id: p.pl.id.clone(),
+                },
                 start_idx: 0,
             });
         }

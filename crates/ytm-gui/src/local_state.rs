@@ -3,6 +3,8 @@ use std::sync::{Arc, Weak};
 
 use ytm_store::{LocalPlaylist, LocalTrack};
 
+use crate::media_source::PlayableItem;
+use crate::play_origin::ListOrigin;
 use crate::text_match::contains_ignore_ascii_case;
 
 /// Sub-views inside the Local Library workspace (Task 28.3).
@@ -149,6 +151,22 @@ impl SongRows {
             self.library = Some(Arc::downgrade(library));
         }
         Arc::clone(&self.rows)
+    }
+}
+
+/// Start playing local `items` while preserving the local sub-view they came from.
+pub(crate) fn play_local_items(
+    app: &mut crate::app::YtmGuiApp,
+    items: Vec<PlayableItem>,
+    origin: ListOrigin,
+    start_idx: usize,
+) {
+    if let Some(cur) = app
+        .play_queue
+        .start_with_items_from(items, origin, start_idx, 1)
+        .cloned()
+    {
+        crate::playback_ops::start_playing_item(&cur, app);
     }
 }
 

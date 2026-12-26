@@ -99,10 +99,16 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                         } else {
                             None
                         };
-                    app.playlist_cache.insert(pl_id, pl);
+                    crate::reveal::on_playlist_loaded(app, &pl_id, Ok(&pl));
+                    app.playlist_cache.insert(pl_id.clone(), pl);
                     if let Some(tracks) = tracks_for_shuffle {
                         crate::playback_ops::dispatch_play_actions(
-                            vec![crate::playback_ops::PlayAction::PlayPlaylistShuffled { tracks }],
+                            vec![crate::playback_ops::PlayAction::PlayPlaylistShuffledFrom {
+                                tracks,
+                                origin: crate::play_origin::ListOrigin::YouTubePlaylist {
+                                    playlist_id: pl_id,
+                                },
+                            }],
                             app,
                         );
                     }
@@ -111,6 +117,7 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                     if !app.playlist_cache.contains_key(&playlist_id) {
                         app.draft_cache.invalidate_playlist(&playlist_id);
                     }
+                    crate::reveal::on_playlist_loaded(app, &playlist_id, Err(&e));
                     app.playlist_errors.insert(playlist_id, e);
                 }
             }

@@ -3,6 +3,10 @@ use ytm_core::Track;
 pub use crate::play_queue_types::{PlayQueueSnapshot, RepeatMode};
 
 use crate::media_source::PlayableItem;
+use crate::play_origin::{ListOrigin, PlayOrigin, align_origins};
+
+#[path = "play_queue_origin.rs"]
+mod origin_ops;
 
 const MAX_RECENTLY_PLAYED: usize = 50;
 
@@ -13,7 +17,9 @@ const MAX_RECENTLY_PLAYED: usize = 50;
 #[derive(Debug, Clone, Default)]
 pub struct PlayQueue {
     tracks: Vec<PlayableItem>,
+    origins: Vec<PlayOrigin>,
     original: Vec<PlayableItem>,
+    original_origins: Vec<PlayOrigin>,
     current_index: Option<usize>,
     shuffle: bool,
     repeat: RepeatMode,
@@ -97,6 +103,7 @@ impl PlayQueue {
             shuffle: self.shuffle,
             repeat: self.repeat,
             recently_played: self.recently_played.clone(),
+            origins: self.origins.clone(),
             volume,
         }
     }
@@ -105,7 +112,9 @@ impl PlayQueue {
         // Not `generation`: a session restored at startup must not cancel a pending file open.
         self.list_id += 1;
         self.tracks = snap.tracks.clone();
+        self.origins = align_origins(&snap.origins, self.tracks.len());
         self.original = snap.tracks.clone();
+        self.original_origins = self.origins.clone();
         self.shuffle = snap.shuffle;
         self.repeat = snap.repeat;
         self.recently_played = snap.recently_played.clone();
@@ -165,31 +174,17 @@ impl PlayQueue {
         start_idx: usize,
         seed: u64,
     ) -> Option<&PlayableItem> {
-        self.generation = self.generation.wrapping_add(1);
-        self.list_id += 1;
-        self.original = items;
-        if self.original.is_empty() {
-            self.tracks.clear();
-            self.current_index = None;
-            return None;
-        }
-        let clamped = start_idx.min(self.original.len() - 1);
-        if self.shuffle {
-            self.apply_shuffle_keeping(clamped, seed);
-        } else {
-            self.tracks = self.original.clone();
-            self.current_index = Some(clamped);
-        }
-        self.record_current_recent();
-        self.current_track()
+        self.start_with_items_from(items, ListOrigin::None, start_idx, seed)
     }
 
     /// Insert `item` immediately after active item (`after_current = true`) or append to end.
-    fn insert_item(&mut self, item: PlayableItem, after_current: bool) -> bool {
+    fn insert_item(&mut self, item: PlayableItem, origin: PlayOrigin, after_current: bool) -> bool {
         if self.tracks.is_empty() {
             self.list_id += 1;
             self.original = vec![item.clone()];
+            self.original_origins = vec![origin.clone()];
             self.tracks = vec![item];
+            self.origins = vec![origin];
             self.current_index = Some(0);
             self.record_current_recent();
             return true;
@@ -199,26 +194,32 @@ impl PlayQueue {
                 .current_index
                 .map_or(0, |i| (i + 1).min(self.tracks.len()));
             self.tracks.insert(idx, item.clone());
+            self.origins.insert(idx, origin.clone());
         } else {
             self.tracks.push(item.clone());
+            self.origins.push(origin.clone());
         }
         self.original.push(item);
+        self.original_origins.push(origin);
         false
     }
 
     /// Insert `track` immediately after the currently playing item (or start if empty).
     pub fn play_next(&mut self, track: Track) -> bool {
-        self.insert_item(PlayableItem::from(&track), true)
+        let origin = PlayOrigin::none_for_track(&track, 0);
+        self.insert_item(PlayableItem::from(&track), origin, true)
     }
 
     /// Append `track` to the end of the queue. Returns `true` if queue was previously empty.
     pub fn append(&mut self, track: Track) -> bool {
-        self.insert_item(PlayableItem::from(&track), false)
+        let origin = PlayOrigin::none_for_track(&track, 0);
+        self.insert_item(PlayableItem::from(&track), origin, false)
     }
 
     /// Append a multi-source [`PlayableItem`] to the end of the queue.
     pub fn append_item(&mut self, item: PlayableItem) -> bool {
-        self.insert_item(item, false)
+        let origin = PlayOrigin::none_for_playable(&item, 0);
+        self.insert_item(item, origin, false)
     }
 
     /// Replace upcoming tracks (after `current_index`) with `radio_tracks`, preserving active item.
@@ -227,8 +228,15 @@ impl PlayQueue {
         let items = into_items(radio_tracks);
         let Some(cur_idx) = self.current_index else {
             let _ = self.start_with(Vec::new(), 0, 1);
+            let origins = items
+                .iter()
+                .enumerate()
+                .map(|(i, it)| PlayOrigin::none_for_playable(it, i))
+                .collect::<Vec<_>>();
             self.original = items.clone();
+            self.original_origins = origins.clone();
             self.tracks = items;
+            self.origins = origins;
             self.current_index = (!self.tracks.is_empty()).then_some(0);
             self.record_current_recent();
             return;
@@ -239,12 +247,17 @@ impl PlayQueue {
             .and_then(PlayableItem::video_id)
             .map(str::to_string);
         self.tracks.truncate(cur_idx + 1);
-        self.tracks.extend(
-            items
-                .into_iter()
-                .filter(|t| t.video_id() != cur_vid.as_deref()),
-        );
+        self.origins.truncate(cur_idx + 1);
+        for (i, item) in items
+            .into_iter()
+            .filter(|t| t.video_id() != cur_vid.as_deref())
+            .enumerate()
+        {
+            self.origins.push(PlayOrigin::none_for_playable(&item, i));
+            self.tracks.push(item);
+        }
         self.original = self.tracks.clone();
+        self.original_origins = self.origins.clone();
     }
 
     /// Advance to the next track according to `repeat` mode.
@@ -300,7 +313,9 @@ impl PlayQueue {
             return;
         }
         let item = self.tracks.remove(from);
+        let origin = self.origins.remove(from);
         self.tracks.insert(to, item);
+        self.origins.insert(to, origin);
         self.current_index = self.current_index.map(|cur| match cur {
             c if c == from => to,
             c if from < c && c <= to => c - 1,
@@ -315,6 +330,7 @@ impl PlayQueue {
             return;
         }
         self.tracks.remove(idx);
+        self.origins.remove(idx);
         self.current_index = if self.tracks.is_empty() {
             None
         } else {
@@ -332,11 +348,14 @@ impl PlayQueue {
     pub fn clear(&mut self) {
         self.list_id += 1;
         self.tracks.clear();
+        self.origins.clear();
         self.original.clear();
+        self.original_origins.clear();
         self.current_index = None;
     }
 
     pub fn toggle_shuffle(&mut self, seed: u64) {
+        let cur_origin = self.current_origin().cloned();
         let cur_video = self
             .current_track()
             .and_then(PlayableItem::video_id)
@@ -347,42 +366,15 @@ impl PlayQueue {
         }
         if self.shuffle {
             self.original = self.tracks.clone();
+            self.original_origins = self.origins.clone();
             let anchor = self.current_index.unwrap_or(0).min(self.original.len() - 1);
             self.apply_shuffle_keeping(anchor, seed);
         } else if !self.original.is_empty() {
             self.tracks = self.original.clone();
-            self.current_index = cur_video
-                .and_then(|v| {
-                    self.tracks
-                        .iter()
-                        .position(|t| t.video_id() == Some(v.as_str()))
-                })
-                .or(Some(0));
+            self.origins = self.original_origins.clone();
+            self.current_index =
+                self.restore_unshuffled_index(cur_origin.as_ref(), cur_video.as_deref());
         }
-    }
-
-    fn apply_shuffle_keeping(&mut self, anchor_orig_idx: usize, seed: u64) {
-        let anchor = self.original[anchor_orig_idx].clone();
-        let mut rest: Vec<PlayableItem> = self
-            .original
-            .iter()
-            .enumerate()
-            .filter(|&(i, _)| i != anchor_orig_idx)
-            .map(|(_, t)| t.clone())
-            .collect();
-        let mut state = if seed == 0 {
-            0x9E37_79B9_7F4A_7C15
-        } else {
-            seed
-        };
-        for i in (1..rest.len()).rev() {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            rest.swap(i, (state as usize) % (i + 1));
-        }
-        self.tracks = std::iter::once(anchor).chain(rest).collect();
-        self.current_index = Some(0);
     }
 }
 

@@ -243,8 +243,12 @@ fn render_header(
                     if icon_text_button(ui, Icon::Play, tr(lang, Key::BrowsePlayAll), 13.0, true)
                         .clicked()
                     {
-                        env.actions.push(PlayAction::PlayFromList {
+                        env.actions.push(PlayAction::PlayFromOrigin {
                             tracks: page.tracks.clone(),
+                            origin: crate::play_origin::ListOrigin::Browse {
+                                browse_id: page.browse_id.clone(),
+                                params: None,
+                            },
                             start_idx: 0,
                         });
                     }
