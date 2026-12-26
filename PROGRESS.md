@@ -4,6 +4,19 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-26 — Resume After Pause, YouTube Start, Sleep Timer, Early Playlists (local commits on `master`, unpushed)
+
+- **Fixed (Windows, playback):** after a pause, resume never reached mpv: commands and the event reader shared one synchronous pipe handle, and Windows holds a write until the pending read returns. Commands now have their own connection (`player_ipc_channel.rs`). Checked in the real release app with a silent file, play → pause → resume after 2 s and after 8 s: `9fc1127` and `5938edb` stayed paused in all four tries, the new build resumed in both. Note for the next check: probing mpv over a further connection straight after the key press can hide the bug.
+- **Perf (YouTube, anonymous audio only; measured by the implementation subagent, not re-run):** `loadfile` → audio median 9.0 → 4.2 s (n=5 each, 3 videos). `yt-dlp` picked the TV client, whose URL answers 403 for about 5 s; it now asks `visionos,default`. About 4.4 s of `yt-dlp` time remains. Signed-in arguments are unchanged and may still wait.
+- **Click to sound, local file:** 49 ms before, 46 ms after (debug build). Not worth more work: mpv spawn 22–27 ms, `loadfile` 9 ms. **Radio:** 448–460 ms from `loadfile`, about 435 ms of it waiting for the server; the host check took 5–25 ms. Dropped with no useful gain: starting mpv early, `analyzeduration=0.1`.
+- **Fixed:** the sleep timer never fired (the actor ignored it); it now runs in the player thread, also without a UI. Equalizer and speed were lost whenever mpv restarted; they are replayed before `loadfile`.
+- **Fixed (empty sidebar):** with a saved Radio/Local mode the app opened on YouTube without loading the library. It now opens on the saved mode, and the first YouTube tab shown loads cached lists, then checks the session. An empty sidebar says why.
+- **Perf (playlists):** an uncached list with several pages shows its first page, play only, after one request. Network gain not measured. Cached reads are not a bottleneck (all 16 cached playlists: 6.5 ms).
+- **Fixed (covers):** covers of local files were requested over HTTP; now read from the app's own covers folder.
+- **Startup, no change:** window and OpenGL creation 171–293 ms warm, our own part 29–40 ms.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 571 passed / 0 failed.
+- **Not verified:** a signed-in run (YouTube start, cached lists, long playlist); Linux; Windows media-control covers. An mpv that hangs without closing its pipe still blocks the player thread (no reply timeout).
+
 ## 2026-12-26 — Render Cost, Idle Wake-Ups, Honest Playback States, System Status (local commit on `master`, unpushed)
 
 - **Perf (render), `frame_budget` before → after, ms/frame, release:** BrowseList(200) 21 → 0.14; SearchResults(100) 5.9 → 0.12; Inspector(2000) 3.2–4.3 → 0.41; InspectorSorted(2000) 45 → 0.41; Queue(2000) 2.5–3.1 → 0.24; LocalSongsFiltered(5000) 1.3–1.4 → 0.13; LocalFavorites(5000) 1.35–1.72 → 0.26; LocalArtists(5000) 0.8–0.95 → 0.06. "Before" and "after" were separate runs and machine load differed: the first after-run gave about twice these numbers (LocalSongs, whose code did not change, read 0.25 then and 0.13 now), so read the gains as orders of magnitude. The bench now draws the real views headless (`bench_scenes.rs`).

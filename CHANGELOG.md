@@ -7,6 +7,9 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ### Added
 
+- **System status in the ribbon popup:** account, YouTube, library, playback, radio list, local files, downloads, cache and background tasks, with "not checked yet" where nothing is known.
+- **Long playlists show their first page while the rest loads** (play only until complete).
+- **Screen-reader names** for icon-only buttons in the player bar, mini player, local favourites and radio stations.
 - **Lyrics v2 core (not yet wired into the UI):** `LyricsPayload::Rich` with word timing and provider tag, schema `v8` `lyrics_meta` (per-track offset, pinned source, cached translation) with a bounded `lyrics_cache` (rows, bytes, per-payload size, TTL), bounded LRC / Enhanced LRC / TTML / `json3` parsers, quiet-window source arbiter with pinning, `segmentMap` retiming and interlude rows, LRCLIB client, provider race and an opt-in translation pipeline.
 - **Torrent and magnet downloads through the optional `aria2c` tool (`ytm-media/torrent.rs`, `worker_torrent.rs`):** paste a `magnet:` link or the full path of a `.torrent` file into the Download view; progress and cancel use the normal queue, seeding is off (`--seed-time=0`), input is strictly validated, and System Check lists `aria2c` as an optional tool (never auto-installed). The Download view says plainly when `aria2c` is missing. Live transfer is unverified.
 - **Settings:** interface size (90 / 100 / 110 / 125 %) is saved in `config.toml`; the "App mode" row no longer shows a bare dash; opt-in "Allow local-network radio streams" (off by default) for RFC 1918 / `*.local` stations.
@@ -14,6 +17,12 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ### Fixed
 
+- **Windows: resume after pause works again;** commands no longer wait behind the event reader of the mpv pipe.
+- **Sleep timer fires,** also while the window is hidden. **Equalizer and speed** survive an mpv restart.
+- **Anonymous YouTube playback starts sooner** (no wait for a URL that is not available yet).
+- **The app opens on the saved mode,** and an empty playlist sidebar says why it is empty.
+- **Covers of local files load.** Late search and browse answers no longer replace newer ones. A dropped radio stream is retried.
+- **Lists, search and queue draw much faster, an idle window no longer redraws,** and the launch splash is off.
 - **The close button always has a visible result; quit never leaves a frozen window (`window_lifecycle.rs`, `win_reveal.rs`, `shutdown_guard.rs`):** after the window was hidden to the tray and revealed again by launching Dalga a second time, pressing X did nothing (winit's cached visibility made `Visible(false)` a no-op). Hide now also calls `SW_HIDE` directly. Quit hides the window immediately and a 5 s deadline terminates children and exits if teardown hangs; measured WM_CLOSE to exit with mpv playing `1032 ms` before, `19 ms` after.
 - **Browse has one primary row and one contextual row** (was three stacked rows) and its labels are in the TR/EN tables.
 - **Radio streams are re-checked after DNS resolution** (a host with any blocked answer is rejected before mpv sees it); the remaining rebinding window is documented in `SPEC.md` / `MEMORY.md`.
