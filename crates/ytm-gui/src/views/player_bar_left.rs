@@ -10,6 +10,7 @@ use crate::play_queue::PlayQueue;
 use crate::playback_ops::PlayAction;
 use crate::sync_queue::SyncQueue;
 use crate::views::context_menu::{ContextMenuEnv, ContextTarget, attach_context_menu};
+use crate::views::menu_layout;
 use crate::views::player_bar::PlayerBarOutcome;
 
 pub(super) struct LeftTrackCtx<'a> {
@@ -145,16 +146,19 @@ pub(super) fn render_left_track_info(
                 out.actions.push(PlayAction::ToggleLike(Track::from(track)));
             }
             ui.menu_button("+", |ui| {
-                ui.label(tr(lang, Key::PlayerStageAddTitle));
-                for pl in playlists
-                    .iter()
-                    .filter(|p| p.access() == PlaylistAccess::EditableOwned)
-                {
-                    if ui.button(&pl.title).clicked() {
-                        out.stage_add = Some((pl.id.clone(), pl.title.clone(), Track::from(track)));
-                        ui.close_menu();
+                menu_layout::scroll(ui, |ui| {
+                    ui.label(tr(lang, Key::PlayerStageAddTitle));
+                    for pl in playlists
+                        .iter()
+                        .filter(|p| p.access() == PlaylistAccess::EditableOwned)
+                    {
+                        if ui.button(&pl.title).clicked() {
+                            out.stage_add =
+                                Some((pl.id.clone(), pl.title.clone(), Track::from(track)));
+                            ui.close_menu();
+                        }
                     }
-                }
+                });
             });
         } else {
             let fav = favorite_ids.contains(&track.source.stable_id());

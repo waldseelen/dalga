@@ -19,6 +19,7 @@ use crate::views::home_cards::{
     render_shelf_card, render_skeleton_shelves,
 };
 use crate::views::layout_helpers::{empty_note, page_header};
+use crate::views::menu_layout;
 
 pub struct BrowseCtx<'a> {
     pub lang: ResolvedLang,
@@ -258,28 +259,30 @@ fn render_header(
                         .any(|p| p.access() == PlaylistAccess::EditableOwned);
                     if has_editable {
                         ui.menu_button(tr(lang, Key::BrowseStageAll), |ui| {
-                            for dest in env
-                                .playlists
-                                .iter()
-                                .filter(|p| p.access() == PlaylistAccess::EditableOwned)
-                            {
-                                if ui.button(&dest.title).clicked() {
-                                    let count = page.tracks.len();
-                                    let eid = env.sync_queue.push(StagedOp::AddTracks {
-                                        playlist_id: dest.id.clone(),
-                                        playlist_title: dest.title.clone(),
-                                        tracks: page.tracks.clone(),
-                                        allow_duplicates: false,
-                                    });
-                                    *env.toast = Some(ToastState::staged(
-                                        tr(lang, Key::BrowseStagedFmt)
-                                            .replacen("{}", &count.to_string(), 1)
-                                            .replacen("{}", &dest.title, 1),
-                                        Some(eid),
-                                    ));
-                                    ui.close_menu();
+                            menu_layout::scroll(ui, |ui| {
+                                for dest in env
+                                    .playlists
+                                    .iter()
+                                    .filter(|p| p.access() == PlaylistAccess::EditableOwned)
+                                {
+                                    if ui.button(&dest.title).clicked() {
+                                        let count = page.tracks.len();
+                                        let eid = env.sync_queue.push(StagedOp::AddTracks {
+                                            playlist_id: dest.id.clone(),
+                                            playlist_title: dest.title.clone(),
+                                            tracks: page.tracks.clone(),
+                                            allow_duplicates: false,
+                                        });
+                                        *env.toast = Some(ToastState::staged(
+                                            tr(lang, Key::BrowseStagedFmt)
+                                                .replacen("{}", &count.to_string(), 1)
+                                                .replacen("{}", &dest.title, 1),
+                                            Some(eid),
+                                        ));
+                                        ui.close_menu();
+                                    }
                                 }
-                            }
+                            });
                         });
                     }
                 });

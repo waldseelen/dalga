@@ -233,6 +233,10 @@ impl eframe::App for YtmGuiApp {
             crate::app_frame::sync_theme_and_input(ctx, self, current_art_url.as_deref());
         let lang = self.lang();
         crate::transport::poll_os_media_bridge(self);
+        if crate::win_hidden_pump::hidden() {
+            crate::app_events::finish_frame(self, ctx, navigated_via_history);
+            return;
+        }
 
         let now_ms = self.now_ms();
         let palette = self.theme_state.palette;
@@ -358,16 +362,7 @@ impl eframe::App for YtmGuiApp {
         }
         self.gui_config.nav_collapsed = nav_collapsed;
         if prev_selected != self.selected_playlist_id {
-            self.inspect_selected.clear();
-            self.inspect_last_clicked = None;
-            self.inspect_focused_row = None;
-            self.inspect_sort = InspectSortState::default();
-            self.dedupe_plan = AsyncState::Idle;
-            self.dedupe_ui.reset_for_new_plan();
-            self.smart_route_state.plan_state = AsyncState::Idle;
-            self.sort_plan = AsyncState::Idle;
-            self.health_report = AsyncState::Idle;
-            self.genre_plan = AsyncState::Idle;
+            crate::app_frame::reset_playlist_tools(self);
         }
 
         if self.sync_drawer_open {

@@ -200,7 +200,7 @@ pub(crate) fn library_loaded(app: &mut YtmGuiApp) {
 pub(crate) fn remember(app: &mut YtmGuiApp, ctx: &egui::Context) {
     let closing = app.explicit_quit || ctx.input(|i| i.viewport().close_requested());
     if let Some(after) = tick(app, Instant::now(), closing) {
-        ctx.request_repaint_after(after);
+        crate::win_hidden_pump::repaint_after(ctx, after);
     }
 }
 

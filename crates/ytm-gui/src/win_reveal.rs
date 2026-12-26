@@ -11,6 +11,13 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 #[cfg(windows)]
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 
+/// Handle of the main window, once it is known.
+#[cfg(windows)]
+pub(crate) fn main_hwnd() -> Option<windows_sys::Win32::Foundation::HWND> {
+    let raw = MAIN_HWND.load(Ordering::SeqCst);
+    (raw != 0).then_some(raw as windows_sys::Win32::Foundation::HWND)
+}
+
 /// Return whether the primary Dalga window is currently visible on Windows.
 #[cfg(windows)]
 #[must_use]

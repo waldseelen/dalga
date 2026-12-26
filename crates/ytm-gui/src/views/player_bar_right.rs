@@ -5,13 +5,14 @@ use ytm_core::{PlaylistSummary, Track};
 
 use crate::media_source::PlayableItem;
 
-use crate::audio_fx::AudioEffects;
-use crate::i18n::{Key, ResolvedLang, tr};
+use crate::audio_fx::{AudioEffects, EqPreset};
+use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::{Icon, Named};
 use crate::play_queue::PlayQueue;
 use crate::playback_ops::PlayAction;
 use crate::player::PlayerSnapshot;
 use crate::right_drawer::RightDrawerTab;
+use crate::views::menu_layout;
 use crate::views::player_bar::PlayerBarOutcome;
 
 pub(super) struct RightControlsCtx<'a> {
@@ -183,48 +184,58 @@ pub(super) fn render_right_controls(
         out.toggle_queue_drawer = true;
     }
     ui.menu_button("•••", |ui| {
-        if let Some(badge) = format_codec_badge(snap) {
-            ui.colored_label(
-                egui::Color32::from_rgb(115, 200, 150),
-                format!("Stream: {badge}"),
-            );
-            ui.separator();
-        }
-        if let Some(track) = current
-            && track.source.is_remote_account()
-        {
-            if ui.button(tr(lang, Key::PlayerRadio)).clicked() {
-                out.actions.push(PlayAction::StartRadio(Track::from(track)));
-                ui.close_menu();
+        menu_layout::scroll(ui, |ui| {
+            if let Some(badge) = format_codec_badge(snap) {
+                ui.colored_label(
+                    egui::Color32::from_rgb(115, 200, 150),
+                    format!("{}: {badge}", txt(lang, "Yayın", "Stream")),
+                );
+                ui.separator();
             }
-            if let Some(fav_id) = favourite_playlist_id
-                && !fav_id.is_empty()
+            if let Some(track) = current
+                && track.source.is_remote_account()
             {
-                let fav_title = playlists
-                    .iter()
-                    .find(|p| p.id == fav_id)
-                    .map(|p| p.title.as_str())
-                    .unwrap_or("Favourite Playlist");
-                if ui.button(format!("+ {fav_title}")).clicked() {
-                    out.stage_add = Some((
-                        fav_id.to_string(),
-                        fav_title.to_string(),
-                        Track::from(track),
-                    ));
+                if ui.button(tr(lang, Key::PlayerRadio)).clicked() {
+                    out.actions.push(PlayAction::StartRadio(Track::from(track)));
                     ui.close_menu();
                 }
+                if let Some(fav_id) = favourite_playlist_id
+                    && !fav_id.is_empty()
+                {
+                    let fav_title = playlists
+                        .iter()
+                        .find(|p| p.id == fav_id)
+                        .map(|p| p.title.as_str())
+                        .unwrap_or(txt(lang, "Favori liste", "Favourite Playlist"));
+                    if ui.button(format!("+ {fav_title}")).clicked() {
+                        out.stage_add = Some((
+                            fav_id.to_string(),
+                            fav_title.to_string(),
+                            Track::from(track),
+                        ));
+                        ui.close_menu();
+                    }
+                }
+                let links = txt(lang, "YouTube Bağlantıları", "YouTube Links");
+                menu_layout::section(ui, links, |ui| render_yt_menu(ui, lang, track, snap, out));
+                ui.separator();
             }
-            ui.menu_button("YouTube Links", |ui| {
-                render_yt_menu(ui, lang, track, snap, out)
+            let fx = txt(
+                lang,
+                "Ses Efektleri / EQ / Zamanlayıcı",
+                "Audio FX / EQ / Timer",
+            );
+            menu_layout::section(ui, fx, |ui| {
+                render_fx_menu(ui, lang, current_effects, snap.sleep_deadline, out);
             });
-            ui.separator();
-        }
-        ui.menu_button("Audio FX / EQ / Timer", |ui| {
-            render_fx_menu(ui, lang, current_effects, snap.sleep_deadline, out);
         });
     })
     .response
-    .on_hover_text("Radio, YouTube links, Audio FX & Codec info");
+    .on_hover_text(txt(
+        lang,
+        "Radyo, YouTube bağlantıları, ses efektleri ve codec bilgisi",
+        "Radio, YouTube links, Audio FX & Codec info",
+    ));
 
     if show_codec_badge && let Some(badge) = format_codec_badge(snap) {
         ui.colored_label(egui::Color32::from_rgb(115, 200, 150), badge)
@@ -265,6 +276,16 @@ fn render_yt_menu(
     }
 }
 
+fn preset_label(lang: ResolvedLang, preset: EqPreset) -> &'static str {
+    match preset {
+        EqPreset::Flat => txt(lang, "Düz", "Flat"),
+        EqPreset::BassBoost => txt(lang, "Bas Güçlendirme", "Bass Boost"),
+        EqPreset::Vocal => txt(lang, "Vokal", "Vocal"),
+        EqPreset::Custom5Band => txt(lang, "Özel (5 bant)", "Custom (5-band)"),
+        EqPreset::Custom10Band => txt(lang, "Özel (10 bant)", "Custom (10-band)"),
+    }
+}
+
 fn render_fx_menu(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
@@ -273,9 +294,12 @@ fn render_fx_menu(
     out: &mut PlayerBarOutcome,
 ) {
     ui.label(crate::fonts::semibold(tr(lang, Key::PlayerEqPreset)).strong());
-    for preset in crate::audio_fx::EqPreset::ALL {
+    for preset in EqPreset::ALL {
         let selected = current_effects.eq_preset == preset;
-        if ui.selectable_label(selected, preset.label()).clicked() {
+        if ui
+            .selectable_label(selected, preset_label(lang, preset))
+            .clicked()
+        {
             current_effects.eq_preset = preset;
             out.apply_audio_filters = Some(preset.filter_string().to_string());
             ui.close_menu();
@@ -301,18 +325,20 @@ fn render_fx_menu(
     if let Some(deadline) = sleep_deadline {
         let left = deadline.saturating_duration_since(Instant::now());
         ui.label(format!(
-            "Remaining: {}",
+            "{}: {}",
+            txt(lang, "Kalan", "Remaining"),
             crate::audio_fx::format_remaining(left)
         ));
         // Paused playback draws no frames by itself; this runs only while the menu is open.
         ui.ctx().request_repaint_after(Duration::from_secs(1));
-        if ui.button("Cancel").clicked() {
+        if ui.button(txt(lang, "İptal", "Cancel")).clicked() {
             out.cancel_sleep_timer = true;
             ui.close_menu();
         }
     } else {
         for &mins in &[15, 30, 45, 60, 90, 120] {
-            if ui.button(format!("{mins} min")).clicked() {
+            let unit = txt(lang, "dk", "min");
+            if ui.button(format!("{mins} {unit}")).clicked() {
                 out.set_sleep_timer = Some(Duration::from_secs(mins * 60));
                 ui.close_menu();
             }

@@ -240,6 +240,14 @@ fn spawn_mpv(
             let _ = child.wait();
             format!("mpv IPC connect failed: {err}")
         })?;
+    // On Windows mpv opens a media session of its own that hides Dalga's (raw stream name, no
+    // next/previous). Sent as a command: an mpv too old to know the option would refuse to start.
+    if cfg!(windows) {
+        let _ = write_json_line(
+            &mut events,
+            &json!({ "command": ["set_property", "media-controls", false] }),
+        );
+    }
     let props = [
         "time-pos",
         "duration",

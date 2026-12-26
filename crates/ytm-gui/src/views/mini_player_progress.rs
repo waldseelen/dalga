@@ -2,7 +2,7 @@ use eframe::egui;
 
 use crate::i18n::ResolvedLang;
 use crate::player::PlayerSnapshot;
-use crate::views::clock_label::clock_slot;
+use crate::views::clock_label::{clock_slot, clock_width};
 use crate::views::inspect_helpers::format_duration;
 use crate::views::player_bar::PlayerBarOutcome;
 
@@ -30,6 +30,10 @@ pub(super) fn render_mini_progress(
             let pos_str = format_duration(snap.position_sec.max(0.0) as u64);
             let dur_str = format_duration(snap.duration_sec.max(0.0) as u64);
             clock_slot(ui, &pos_str, &dur_str, egui::Align::Max);
+            // The slider takes what the duration and the resize grip leave.
+            let grip_width = if native_chrome { 16.0 } else { 0.0 };
+            let taken = clock_width(ui, &dur_str) + grip_width + 2.0 * ui.spacing().item_spacing.x;
+            ui.spacing_mut().slider_width = (ui.available_width() - taken).max(40.0);
             let slider = ui.add_enabled(
                 has_current && snap.duration_sec > 0.0,
                 egui::Slider::new(&mut pos, 0.0..=max_dur)

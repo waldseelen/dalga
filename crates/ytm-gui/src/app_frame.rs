@@ -6,7 +6,7 @@ use crate::browser_launch::open_url_in_browser;
 use crate::i18n::ResolvedLang;
 use crate::navigation::apply_global_input;
 use crate::playback_ops::{dispatch_play_actions, toggle_mute_state};
-use crate::state::WorkerCmd;
+use crate::state::{AsyncState, InspectSortState, WorkerCmd};
 
 pub(crate) fn sync_theme_and_input(
     ctx: &egui::Context,
@@ -323,8 +323,23 @@ pub(crate) fn finish_frame(
         search_due: search_due.into_iter().flatten().min(),
     };
     if let Some(after) = wake.next() {
-        ctx.request_repaint_after(after);
+        crate::win_hidden_pump::repaint_after(ctx, after);
     }
+    crate::win_hidden_pump::end_frame(ctx);
+}
+
+/// Another playlist was opened: selection, sorting and tool results belong to the old one.
+pub(crate) fn reset_playlist_tools(app: &mut YtmGuiApp) {
+    app.inspect_selected.clear();
+    app.inspect_last_clicked = None;
+    app.inspect_focused_row = None;
+    app.inspect_sort = InspectSortState::default();
+    app.dedupe_plan = AsyncState::Idle;
+    app.dedupe_ui.reset_for_new_plan();
+    app.smart_route_state.plan_state = AsyncState::Idle;
+    app.sort_plan = AsyncState::Idle;
+    app.health_report = AsyncState::Idle;
+    app.genre_plan = AsyncState::Idle;
 }
 
 /// Write a changed interface scale (keyboard zoom or Settings) to `config.toml` through the worker.

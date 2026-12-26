@@ -243,3 +243,7 @@ pub fn show(ui: &mut egui::Ui, bar: PlayerBarCtx<'_>) -> PlayerBarOutcome {
 
     out
 }
+
+#[cfg(test)]
+#[path = "menu_layout_tests.rs"]
+mod menu_layout_tests;

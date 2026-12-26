@@ -3,6 +3,7 @@
 use eframe::egui;
 use ytm_core::{PlaylistAccess, Track};
 
+use crate::i18n::txt;
 use crate::icons::{Icon, icon_button, icon_text_button};
 use crate::navigation::ToastState;
 use crate::playback_ops::PlayAction;
@@ -10,6 +11,7 @@ use crate::sync_queue::StagedOp;
 use crate::views::context_menu::{ContextMenuEnv, ContextTarget, attach_context_menu};
 use crate::views::home_cards::{ShelfUiEnv, paint_art_box};
 use crate::views::inspect_helpers::format_duration;
+use crate::views::menu_layout;
 
 pub(crate) fn render_track_row(
     ui: &mut egui::Ui,
@@ -135,26 +137,29 @@ pub(crate) fn render_track_row(
                 .iter()
                 .any(|p| p.access() == PlaylistAccess::EditableOwned);
             if has_editable {
-                ui.menu_button("+ Stage", |ui| {
-                    for dest in env
-                        .playlists
-                        .iter()
-                        .filter(|p| p.access() == PlaylistAccess::EditableOwned)
-                    {
-                        if ui.button(&dest.title).clicked() {
-                            let eid = env.sync_queue.push(StagedOp::AddTracks {
-                                playlist_id: dest.id.clone(),
-                                playlist_title: dest.title.clone(),
-                                tracks: vec![track.clone()],
-                                allow_duplicates: false,
-                            });
-                            *env.toast = Some(ToastState::staged(
-                                format!("Staged '{}' -> '{}'", track.title, dest.title),
-                                Some(eid),
-                            ));
-                            ui.close_menu();
+                ui.menu_button(txt(env.lang, "+ Beklet", "+ Stage"), |ui| {
+                    menu_layout::scroll(ui, |ui| {
+                        for dest in env
+                            .playlists
+                            .iter()
+                            .filter(|p| p.access() == PlaylistAccess::EditableOwned)
+                        {
+                            if ui.button(&dest.title).clicked() {
+                                let eid = env.sync_queue.push(StagedOp::AddTracks {
+                                    playlist_id: dest.id.clone(),
+                                    playlist_title: dest.title.clone(),
+                                    tracks: vec![track.clone()],
+                                    allow_duplicates: false,
+                                });
+                                let staged = txt(env.lang, "Beklemeye alındı", "Staged");
+                                *env.toast = Some(ToastState::staged(
+                                    format!("{staged} '{}' -> '{}'", track.title, dest.title),
+                                    Some(eid),
+                                ));
+                                ui.close_menu();
+                            }
                         }
-                    }
+                    });
                 });
             }
             if icon_button(ui, Icon::Radio, 12.0, true, "Start Radio").clicked() {

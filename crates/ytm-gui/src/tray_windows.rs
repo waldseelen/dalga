@@ -107,7 +107,7 @@ impl WindowsTray {
                     }
                     _ => {
                         let _ = cmd_tx.send(cmd);
-                        egui_ctx.request_repaint();
+                        crate::win_hidden_pump::wake(&egui_ctx);
                     }
                 }
             }

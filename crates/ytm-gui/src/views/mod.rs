@@ -33,6 +33,7 @@ mod lyrics_feed;
 pub mod lyrics_panel;
 mod lyrics_panel_model;
 pub(crate) mod lyrics_strip;
+pub(crate) mod menu_layout;
 pub mod mini_player_search;
 pub mod mini_player_view;
 pub mod mode_picker;

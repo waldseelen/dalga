@@ -51,3 +51,8 @@ Durable, non-obvious protocol traps and systems invariants verified against real
 
 ## Trap 13: A Windows Named Pipe Handle Cannot Read and Write at Once
 - A synchronous pipe handle serialises its I/O, duplicates (`try_clone`) included: a write waits while another thread sits in `read`. An idle or paused mpv sends nothing, so the write never finishes. Use one connection for events and another for commands.
+
+## Trap 14: A Hidden Window Gets No Frames on Windows
+- `request_repaint` ends in `RedrawWindow`, which does nothing for a window hidden with `SW_HIDE`; `eframe` 0.31 then stays in `ControlFlow::Poll` and burns a core. Minimized windows are fine. While hidden, use `win_hidden_pump::{wake, repaint_after}` instead of the egui calls.
+- An immediate child viewport (Mini Player) cannot paint itself: `eframe` answers its `WM_PAINT` by requesting a redraw of the hidden parent. `win_hidden_pump::follow_child` subclasses the child window and posts the parent's `WM_PAINT`.
+- A submenu with no room beside its parent is pushed back on top of it, and a menu popup never grows past its last size: unfold groups inside one popup and give its `ScrollArea` a `min_scrolled_height` (`views/menu_layout.rs`).

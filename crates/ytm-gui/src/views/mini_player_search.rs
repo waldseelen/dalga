@@ -43,6 +43,21 @@ pub(crate) fn render_mini_expanded_search(
         app.gui_config.recent_searches = app.search_controller.record_recent(&query_buf);
     }
 
+    // The slot for three hits is always there: the window must not jump while typing.
+    let row = ui.spacing().interact_size.y;
+    let slot = 3.0 * row + 2.0 * ui.spacing().item_spacing.y;
+    ui.vertical(|ui| {
+        ui.set_min_height(slot);
+        render_hits(ui, app, lang, actions);
+    });
+}
+
+fn render_hits(
+    ui: &mut egui::Ui,
+    app: &mut YtmGuiApp,
+    lang: ResolvedLang,
+    actions: &mut Vec<PlayAction>,
+) {
     let preview = app.search_controller.grouped_preview();
     let top_songs: Vec<Track> = preview.songs.into_iter().take(3).cloned().collect();
     if top_songs.is_empty() {
@@ -50,6 +65,7 @@ pub(crate) fn render_mini_expanded_search(
     } else {
         for (idx, t) in top_songs.iter().enumerate() {
             ui.horizontal(|ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 if icon_button(ui, Icon::Play, 12.0, true, tr(lang, Key::CtxPlayNow)).clicked() {
                     actions.push(PlayAction::PlayFromList {
                         tracks: top_songs.clone(),

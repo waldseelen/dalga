@@ -1,0 +1,125 @@
+//! Draws the Mini Player panel without a screen: nothing may end outside its window.
+
+use std::sync::mpsc;
+
+use eframe::egui;
+use ytm_core::{LyricsPayload, SearchPage, TimedLyricLine, Track};
+
+use super::*;
+use crate::contracts::{MiniPlayerGeometry, MiniPlayerMode};
+use crate::media_source::PlayableItem;
+use crate::state::AsyncState;
+
+const LONG: &str = "An Extremely Long Track Title That Cannot Possibly Fit In The Mini Player";
+
+fn track(title: &str) -> Track {
+    Track {
+        video_id: "vid".into(),
+        title: title.into(),
+        ..Track::from(&PlayableItem::from_local_path(std::path::Path::new(
+            "song.mp3",
+        )))
+    }
+}
+
+fn app_with(mode: MiniPlayerMode, title: &str) -> YtmGuiApp {
+    let (cmd_tx, _) = mpsc::channel();
+    let (_, evt_rx) = mpsc::channel();
+    let mut app = YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".to_string(), None);
+    let item = PlayableItem::from(&track(title));
+    app.play_queue.start_with_items(vec![item], 0, 1);
+    app.mini_player.open = true;
+    app.mini_player.mode = mode;
+    // An old saved window that is far too small.
+    app.gui_config.mini_player_layouts.insert(
+        "default".into(),
+        MiniPlayerGeometry {
+            x: 0.0,
+            y: 0.0,
+            width: MINI_MIN_WIDTH,
+            height: MINI_MIN_HEIGHT,
+            mode,
+        },
+    );
+    if mode == MiniPlayerMode::Expanded {
+        app.search_controller.live_page = Some(SearchPage {
+            tracks: vec![track(LONG), track("Second"), track("Third")],
+            cards: Vec::new(),
+            continuation: None,
+        });
+    }
+    app
+}
+
+/// Lyrics arrive after the track's first frame.
+fn load_lyrics(app: &mut YtmGuiApp) {
+    let line = |at: u64, text: &str| TimedLyricLine {
+        start_ms: at,
+        end_ms: at + 1000,
+        text: text.into(),
+    };
+    app.lyrics_payload = AsyncState::Ready(Some(LyricsPayload::Synced(vec![
+        line(0, "Here they come"),
+        line(1000, "and there they go"),
+    ])));
+}
+
+/// Visible texts and their rectangles.
+fn texts(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+    match shape {
+        egui::Shape::Text(t) => out.push((
+            t.galley.text().to_string(),
+            t.galley.rect.translate(t.pos.to_vec2()),
+        )),
+        egui::Shape::Vec(all) => all.iter().for_each(|s| texts(s, out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn everything_fits_whatever_was_saved() {
+    for mode in [MiniPlayerMode::Compact, MiniPlayerMode::Expanded] {
+        for lyrics in [false, true] {
+            for font_scale in [1.0, 1.25] {
+                let case = format!("{mode:?} lyrics={lyrics} font={font_scale}");
+                let mut app = app_with(mode, LONG);
+                let ctx = egui::Context::default();
+                egui_extras::install_image_loaders(&ctx);
+                crate::fonts::install(&ctx);
+                crate::theme::apply_theme(&ctx, true, font_scale);
+                let mut size = egui::Vec2::ZERO;
+                let mut shapes = Vec::new();
+                for frame in 0..5 {
+                    if lyrics && frame == 1 {
+                        load_lyrics(&mut app);
+                    }
+                    let saved = app.gui_config.mini_player_layouts.get("default").copied();
+                    size = app.mini_player.desired_size(saved.as_ref());
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        ..Default::default()
+                    };
+                    shapes = ctx.run(input, |ctx| mini_panel(ctx, ctx, &mut app)).shapes;
+                }
+                let mut seen = Vec::new();
+                shapes.iter().for_each(|s| texts(&s.shape, &mut seen));
+                let inside = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                for (text, rect) in &seen {
+                    assert!(
+                        inside.expand(0.5).contains_rect(*rect),
+                        "{case}: {text:?} at {rect:?} outside {size:?}"
+                    );
+                }
+                let needed = app.mini_player.content_height;
+                assert!(
+                    needed.is_some_and(|h| (h - size.y).abs() <= 1.0),
+                    "{case}: window {size:?}, content {needed:?}"
+                );
+                assert!(seen.iter().any(|(t, _)| t == "00:00"), "{case}: no clock");
+                if lyrics {
+                    assert!(seen.iter().any(|(t, _)| t == "Here they come"), "{case}");
+                }
+            }
+        }
+    }
+}

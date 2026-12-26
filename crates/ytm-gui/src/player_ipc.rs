@@ -142,7 +142,7 @@ pub(crate) fn spawn_ipc_reader(
                 )
                 && let Some(c) = &ctx
             {
-                c.request_repaint();
+                crate::win_hidden_pump::wake(c);
             }
         }
     });

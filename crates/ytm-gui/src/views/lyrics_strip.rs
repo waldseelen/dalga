@@ -22,21 +22,19 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let pos_ms = lyric_position_ms(playback_ms, app.lyrics_ui.offset_ms);
     let (active, _) = active_row(&rows, pos_ms);
     let next = active.map_or(0, |i| i + 1);
-    if let Some(row) = active.and_then(|i| rows.get(i)) {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(row.text)
-                    .small()
-                    .strong()
-                    .color(pal.accent_primary),
-            )
-            .truncate(),
-        );
-    }
-    if let Some(row) = rows.get(next) {
-        ui.add(
-            egui::Label::new(egui::RichText::new(row.text).small().color(pal.text_muted))
-                .truncate(),
-        );
-    }
+    // Both lines keep their place: the window is sized to them.
+    let current = active.and_then(|i| rows.get(i)).map_or(" ", |row| row.text);
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(current)
+                .small()
+                .strong()
+                .color(pal.accent_primary),
+        )
+        .truncate(),
+    );
+    let following = rows.get(next).map_or(" ", |row| row.text);
+    ui.add(
+        egui::Label::new(egui::RichText::new(following).small().color(pal.text_muted)).truncate(),
+    );
 }

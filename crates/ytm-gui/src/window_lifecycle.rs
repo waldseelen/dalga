@@ -169,6 +169,7 @@ fn begin_quit() {
 pub(crate) fn set_main_window_visible(ctx: &egui::Context, app: &mut YtmGuiApp, visible: bool) {
     tracing::info!(visible, "Main window visibility change requested");
     app.main_window_visible = visible;
+    crate::win_hidden_pump::set_hidden(ctx, !visible);
     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(visible));
     if !visible {
         crate::win_reveal::hide_main_window();

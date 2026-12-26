@@ -5,6 +5,15 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Windows media panel and media keys:** the panel shows one Dalga entry with title, artist and cover. Before, mpv added its own entry (raw stream name, no next/previous) in front of it. A loading track is shown as playing, and the position slider moves and can be dragged.
+- **Windows, hidden to the tray:** media keys, tray commands and the step to the next track work without opening the window, and playback there no longer uses a full CPU core.
+- An unreadable cover no longer keeps the old title in the media panel.
+- **Menus:** the player bar's "•••" menu and the track context menu no longer open submenus on top of their own entries; groups unfold inside the menu, which scrolls when it is taller than the window. Long playlist lists scroll too, and a reopened menu starts at the top. These menus' remaining English texts follow the interface language.
+- **Mini Player layout:** the window is as tall as its contents, whatever size was saved (the old default was too small too), so the controls are no longer cut off. Long search results are shortened, and the progress slider uses the free width.
+- **Windows, Mini Player with the main window hidden to the tray:** it redraws and reacts to the mouse; before, it stayed frozen and used a full CPU core.
+
 ## [v0.8.0] — 2026-12-26
 
 ### Added

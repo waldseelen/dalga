@@ -104,6 +104,7 @@ mod tray_windows;
 pub mod views;
 #[cfg(windows)]
 pub mod win_clipboard;
+mod win_hidden_pump;
 pub mod win_reveal;
 mod window_attention;
 pub mod window_lifecycle;
