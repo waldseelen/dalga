@@ -123,3 +123,74 @@ fn everything_fits_whatever_was_saved() {
         }
     }
 }
+
+#[test]
+fn compact_mini_player_stays_near_360x112_with_default_font() {
+    let mut app = app_with(MiniPlayerMode::Compact, "Short Title");
+    let ctx = egui::Context::default();
+    egui_extras::install_image_loaders(&ctx);
+    crate::fonts::install(&ctx);
+    crate::theme::apply_theme(&ctx, false, 1.0);
+    let mut size = egui::vec2(360.0, crate::mini_player::MINI_COMPACT_HEIGHT);
+    for _ in 0..4 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| mini_panel(ctx, ctx, &mut app));
+        size = app.mini_player.desired_size(None);
+    }
+    assert!(
+        (size.x - 360.0).abs() < 0.5,
+        "default width should be 360, got {}",
+        size.x
+    );
+    assert!(
+        size.y >= 100.0 && size.y <= 128.0,
+        "compact height should stay near 112, got {}",
+        size.y
+    );
+}
+
+#[test]
+fn mini_player_radio_shows_live_badge_without_seek_duration() {
+    let (cmd_tx, _) = mpsc::channel();
+    let (_, evt_rx) = mpsc::channel();
+    let mut app = YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".to_string(), None);
+    let radio = PlayableItem {
+        title: "TRT FM".into(),
+        artists: vec![ytm_core::ArtistRef {
+            name: "TRT".into(),
+            browse_id: None,
+        }],
+        album: None,
+        duration_sec: None,
+        artwork: None,
+        set_video_id: None,
+        source: crate::media_source::MediaSource::Radio {
+            stationuuid: "st-1".into(),
+            url: "https://example.com/live.mp3".into(),
+        },
+    };
+    app.play_queue.start_with_items(vec![radio.clone()], 0, 1);
+    app.player.mark_loading(&radio);
+    app.player.play_for_test();
+    app.mini_player.open = true;
+
+    let ctx = egui::Context::default();
+    egui_extras::install_image_loaders(&ctx);
+    crate::fonts::install(&ctx);
+    crate::theme::apply_theme(&ctx, true, 1.0);
+    let mut shapes = Vec::new();
+    for _ in 0..3 {
+        let size = app.mini_player.desired_size(None);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        shapes = ctx.run(input, |ctx| mini_panel(ctx, ctx, &mut app)).shapes;
+    }
+    let mut seen = Vec::new();
+    shapes.iter().for_each(|s| texts(&s.shape, &mut seen));
+    assert!(seen.iter().any(|(t, _)| t == "LIVE"), "{seen:?}");
+}

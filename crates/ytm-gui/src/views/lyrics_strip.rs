@@ -1,13 +1,17 @@
 //! Mini Player lyrics strip: the current and the next timed line, when timed lyrics exist.
+//!
+//! Kept exclusively in the Mini Player (main player uses the Queue/Lyrics drawer to keep the
+//! floating player bar calm and strictly bounded in height).
 
 use eframe::egui;
 use ytm_core::lyrics::timeline::lyric_position_ms;
 
 use crate::app::YtmGuiApp;
 use crate::state::AsyncState;
+use crate::tokens;
 use crate::views::lyrics_panel_model::{active_row, rows};
 
-/// Draw up to two lines under the Mini Player track title. Draws nothing without timed lyrics.
+/// Draw up to two lines under the Mini Player track info. Draws nothing without timed lyrics.
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     crate::views::lyrics_feed::request_providers(app, app.lang());
     let AsyncState::Ready(Some(payload)) = &app.lyrics_payload else {
@@ -27,14 +31,18 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     ui.add(
         egui::Label::new(
             egui::RichText::new(current)
-                .small()
-                .strong()
-                .color(pal.accent_primary),
+                .size(tokens::FONT_CAPTION)
+                .color(pal.text_primary),
         )
         .truncate(),
     );
     let following = rows.get(next).map_or(" ", |row| row.text);
     ui.add(
-        egui::Label::new(egui::RichText::new(following).small().color(pal.text_muted)).truncate(),
+        egui::Label::new(
+            egui::RichText::new(following)
+                .size(tokens::FONT_CAPTION)
+                .color(pal.text_subtle),
+        )
+        .truncate(),
     );
 }
