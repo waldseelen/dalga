@@ -19,7 +19,9 @@ mod process;
 #[path = "player_respawn.rs"]
 mod respawn;
 
-use respawn::{SpawnCtx, capture_resume_state, respawn_preserving_position, spawn_held_back};
+use respawn::{
+    SpawnCtx, capture_resume_state, load_file, respawn_preserving_position, spawn_held_back,
+};
 
 use process::RealMpvRuntime;
 
@@ -265,32 +267,26 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 {
                     snap.awaiting_loadfile = false;
                 }
-                let ok = runtime.send(&json!({ "command": ["set_property", "start", "none"] }))
-                    && runtime.send(&json!({ "command": ["set_property", "pause", false] }))
-                    && runtime.send(&json!({ "command": ["loadfile", target, "replace"] }));
-                if !ok {
-                    runtime.shutdown();
-                    set_spawn_error(
-                        &snapshot,
-                        ctx.as_ref(),
-                        PlaybackErrorKind::Other("mpv IPC write failed".into()),
-                    );
-                }
+                load_file(&target, runtime, &snapshot, ctx.as_ref());
             }
             ActorCmd::Reload => {
-                if let Some(source) = current_source.clone() {
-                    let target = load_target(&source);
-                    let ok = runtime.send(&json!({ "command": ["set_property", "start", "none"] }))
-                        && runtime.send(&json!({ "command": ["set_property", "pause", false] }))
-                        && runtime.send(&json!({ "command": ["loadfile", target, "replace"] }));
-                    if !ok {
-                        runtime.shutdown();
-                        set_spawn_error(
-                            &snapshot,
-                            ctx.as_ref(),
-                            PlaybackErrorKind::Other("mpv IPC write failed".into()),
-                        );
+                // A retry asked for just before the sleep timer fired must not start anything.
+                if snapshot.lock().is_ok_and(|s| s.asleep) {
+                    continue;
+                }
+                // Vetted again: the LAN switch may have changed since the station was started.
+                match current_source
+                    .clone()
+                    .map(crate::player_target::vet_radio_source)
+                {
+                    Some(Ok(source)) => {
+                        load_file(&load_target(&source), runtime, &snapshot, ctx.as_ref());
                     }
+                    Some(Err(message)) => {
+                        let kind = PlaybackErrorKind::Other(message);
+                        set_spawn_error(&snapshot, ctx.as_ref(), kind);
+                    }
+                    None => {}
                 }
             }
             ActorCmd::PrefetchNext { video_id } => {

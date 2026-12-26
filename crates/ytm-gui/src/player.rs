@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use eframe::egui;
 use serde_json::json;
@@ -15,6 +15,8 @@ pub use crate::player_ipc::PlaybackErrorKind;
 
 #[path = "player_actor.rs"]
 mod actor;
+#[path = "player_sleep.rs"]
+mod sleep;
 
 #[cfg(test)]
 pub(crate) use actor::should_defer_configure;
@@ -115,6 +117,8 @@ pub struct PlayerSnapshot {
     pub live_since: Option<Instant>,
     /// When the armed sleep timer pauses playback; `None` while disarmed. The actor owns it.
     pub sleep_deadline: Option<Instant>,
+    /// The sleep timer fired and nobody has asked for playback since.
+    pub asleep: bool,
 }
 
 impl Default for PlayerSnapshot {
@@ -140,6 +144,7 @@ impl Default for PlayerSnapshot {
             awaiting_loadfile: false,
             live_since: None,
             sleep_deadline: None,
+            asleep: false,
         }
     }
 }
@@ -154,7 +159,7 @@ impl PlayerSnapshot {
     }
 
     /// Forget what is loaded or loading.
-    fn halt(&mut self) {
+    pub(crate) fn halt(&mut self) {
         self.state = PlayerState::Stopped;
         // A stopped stream must not come back when its reload delay runs out.
         self.retry.reset();
@@ -200,6 +205,7 @@ impl PlayerController {
         let vid = item.video_id().unwrap_or_default().to_string();
         let dur = f64::from(item.duration_sec.unwrap_or(0));
         if let Ok(mut snap) = self.snapshot.lock() {
+            snap.wake(Instant::now());
             snap.state = PlayerState::Loading {
                 video_id: vid,
                 title: item.title.clone(),
@@ -272,6 +278,7 @@ impl PlayerController {
             let mut snap = self.snapshot.lock().expect("lock");
             // Pausing or manually retrying ends the click being timed.
             snap.latency.clear();
+            snap.wake(Instant::now());
             snap.state.clone()
         };
         let paused = matches!(state, PlayerState::Paused { .. });
@@ -330,16 +337,6 @@ impl PlayerController {
         let _ = self.cmd_tx.send(ActorCmd::SetPlaybackSpeed(speed));
     }
 
-    /// Start sleep timer with given duration.
-    pub fn set_sleep_timer(&self, duration: Duration) {
-        let _ = self.cmd_tx.send(ActorCmd::SetSleepTimer(duration));
-    }
-
-    /// Cancel sleep timer.
-    pub fn cancel_sleep_timer(&self) {
-        let _ = self.cmd_tx.send(ActorCmd::CancelSleepTimer);
-    }
-
     /// Toggle separate borderless mpv video window on the single mpv instance (Task 29.1/29.2).
     pub fn set_video_mode(&self, enabled: bool) {
         let _ = self.cmd_tx.send(ActorCmd::SetVideoMode(enabled));
@@ -359,14 +356,6 @@ impl PlayerController {
         let _ = self.cmd_tx.send(ActorCmd::Stop);
     }
 
-    #[cfg(test)]
-    pub(crate) fn pause_for_test(&self) {
-        if let Ok(mut snap) = self.snapshot.lock() {
-            let video_id = snap.state.video_id().unwrap_or_default().to_string();
-            snap.state = PlayerState::Paused { video_id };
-        }
-    }
-
     /// Track whether the window is focused/visible so background `time-pos` repaints throttle down.
     pub fn set_window_active(&self, active: bool) {
         if let Ok(mut snap) = self.snapshot.lock() {
@@ -384,3 +373,7 @@ impl Drop for PlayerController {
 #[cfg(test)]
 #[path = "player_state_tests.rs"]
 mod state_tests;
+
+#[cfg(test)]
+#[path = "player_sleep_tests.rs"]
+mod sleep_tests;

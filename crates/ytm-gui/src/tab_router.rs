@@ -125,9 +125,9 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     let tracks = page.tracks.clone();
                     let play = PlayAction::PlayFromList { tracks, start_idx };
                     dispatch_play_actions(vec![play], app);
-                    let generation = app.play_queue.generation();
+                    let list = app.play_queue.list_id();
                     if let Some(id) = app.selected_playlist_id.as_deref() {
-                        app.draft_cache.preview_played(id, generation);
+                        app.draft_cache.preview_played(id, list);
                     }
                 }
             } else if searching_all {

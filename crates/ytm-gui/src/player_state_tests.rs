@@ -32,3 +32,20 @@ fn stop_cancels_a_pending_stream_reload() {
     ctrl.stop();
     assert!(snapshot.lock().unwrap().retry_at.is_none());
 }
+
+impl super::PlayerController {
+    pub(crate) fn pause_for_test(&self) {
+        if let Ok(mut snap) = self.snapshot.lock() {
+            let video_id = snap.state.video_id().unwrap_or_default().to_string();
+            snap.state = super::PlayerState::Paused { video_id };
+        }
+    }
+
+    /// As if mpv had reported the loaded file.
+    pub(crate) fn play_for_test(&self) {
+        if let Ok(mut snap) = self.snapshot.lock() {
+            let video_id = snap.state.video_id().unwrap_or_default().to_string();
+            snap.state = super::PlayerState::Playing { video_id };
+        }
+    }
+}

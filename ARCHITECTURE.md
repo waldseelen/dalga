@@ -75,7 +75,7 @@ ytm-cli (`dalga-cli` + Ratatui TUI)                        ──┼──> ytm-
 - **Tray, Window Lifecycle & Mini Player:** `tray.rs` (`TrayBackend`, `TrayController`), `tray_linux.rs` (`ksni`), `tray_windows.rs` (`tray-icon`), `window_lifecycle.rs` (`resolve_close_request`), `mini_player.rs` (edge snap, monitor clamping, idle opacity).
 - **Brand, Theme & Icons:** `brand.rs` (centralized `Dalga` strings & embedded Concept A logos), `contracts.rs` (`ThemeMode`, `AccentPalette`, `UiLang`, `MiniPlayerMode`, `CloseAction`, `StatusPriority`, `StatusMessage`), `theme.rs`, `icons.rs`.
 - **Credentials & Config:** `auth_store.rs` (`0600` `auth.json` primary, `YTM_USE_SECRET_SERVICE=1` opt-in, `$XDG_RUNTIME_DIR` tmpfs `mpv` cookie jar).
-- **Playback & OS Media:** `player.rs`, `player_actor.rs`, `player_process.rs`, `player_ipc.rs`, `play_queue.rs`, `playback_ops.rs`, `media_controls.rs` (`souvlaki` MPRIS2 / Win32 `HWND` SMTC), `artwork.rs` (bounded HTTP + 50 MiB disk LRU).
+- **Playback & OS Media:** `player.rs`, `player_actor.rs`, `player_process.rs`, `player_ipc.rs`, `player_ipc_channel.rs` (command pipe), `player_actor_fx.rs` (effects, sleep deadline), `player_sleep.rs`, `play_queue.rs`, `playback_ops.rs`, `media_controls.rs` (`souvlaki` MPRIS2 / Win32 `HWND` SMTC), `artwork.rs` (bounded HTTP + 50 MiB disk LRU).
 - **State & Sync:** `state.rs`, `state_forms.rs`, `sync_queue.rs`, `sync_ops.rs`, `sync_draft.rs`, `draft_cache.rs`, `playlist_meta_modal.rs`.
 - **3-Lane Async Worker (`worker*.rs`):**
   - `worker.rs`: `Interactive` / `BackgroundJob` / `MutationSerial` dispatcher.

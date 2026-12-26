@@ -66,6 +66,7 @@ fn fall_asleep<R: MpvRuntime>(
             return;
         }
         snap.sleep_deadline = None;
+        snap.asleep = true;
         match &snap.state {
             PlayerState::Playing { video_id }
             | PlayerState::Buffering { video_id }

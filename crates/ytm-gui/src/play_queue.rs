@@ -21,6 +21,9 @@ pub struct PlayQueue {
     recently_played: Vec<PlayableItem>,
     /// Bumped whenever a new list replaces the queue.
     generation: u64,
+    /// Bumped whenever the queued songs stop being the list playback was started from: a new
+    /// list, clear, radio replacing what is upcoming, a restored session, a first song added.
+    list_id: u64,
 }
 
 fn into_items(tracks: Vec<Track>) -> Vec<PlayableItem> {
@@ -31,6 +34,11 @@ impl PlayQueue {
     #[must_use]
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    #[must_use]
+    pub(crate) fn list_id(&self) -> u64 {
+        self.list_id
     }
 
     #[must_use]
@@ -94,6 +102,8 @@ impl PlayQueue {
     }
 
     pub fn restore_from_snapshot(&mut self, snap: &PlayQueueSnapshot) {
+        // Not `generation`: a session restored at startup must not cancel a pending file open.
+        self.list_id += 1;
         self.tracks = snap.tracks.clone();
         self.original = snap.tracks.clone();
         self.shuffle = snap.shuffle;
@@ -156,6 +166,7 @@ impl PlayQueue {
         seed: u64,
     ) -> Option<&PlayableItem> {
         self.generation = self.generation.wrapping_add(1);
+        self.list_id += 1;
         self.original = items;
         if self.original.is_empty() {
             self.tracks.clear();
@@ -176,6 +187,7 @@ impl PlayQueue {
     /// Insert `item` immediately after active item (`after_current = true`) or append to end.
     fn insert_item(&mut self, item: PlayableItem, after_current: bool) -> bool {
         if self.tracks.is_empty() {
+            self.list_id += 1;
             self.original = vec![item.clone()];
             self.tracks = vec![item];
             self.current_index = Some(0);
@@ -211,6 +223,7 @@ impl PlayQueue {
 
     /// Replace upcoming tracks (after `current_index`) with `radio_tracks`, preserving active item.
     pub fn replace_upcoming(&mut self, radio_tracks: Vec<Track>) {
+        self.list_id += 1;
         let items = into_items(radio_tracks);
         let Some(cur_idx) = self.current_index else {
             let _ = self.start_with(Vec::new(), 0, 1);
@@ -317,6 +330,7 @@ impl PlayQueue {
 
     /// Clear all queued tracks and stop selection.
     pub fn clear(&mut self) {
+        self.list_id += 1;
         self.tracks.clear();
         self.original.clear();
         self.current_index = None;

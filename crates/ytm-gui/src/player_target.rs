@@ -38,6 +38,14 @@ pub(crate) fn vet_radio_source(
     })
 }
 
+/// Held by tests that depend on the process-wide LAN switch.
+#[cfg(test)]
+pub(crate) fn lan_policy_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{radio_url_allowed, vet_radio_source};
@@ -52,6 +60,7 @@ mod tests {
 
     #[test]
     fn non_public_radio_targets_are_blocked_before_mpv() {
+        let _policy = super::lan_policy_lock();
         for bad in [
             "http://169.254.169.254/latest/meta-data/",
             "http://127.0.0.1:8080/x",

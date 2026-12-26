@@ -166,7 +166,6 @@ pub(crate) fn finish_frame(
             active_tab: &mut app.active_tab,
             recent_persisted: &mut app.gui_config.recent_searches,
             local_tracks: &app.local_lib.tracks,
-            cmd_tx: &app.cmd_tx,
         },
     );
     if app.gui_config.recent_searches.len() != prev_recent_len
@@ -249,6 +248,7 @@ pub(crate) fn finish_frame(
 
     app.drain_toast_to_bus();
     app.open_youtube_if_shown();
+    app.search_controller.send_catalog(&app.cmd_tx);
     crate::window_lifecycle::process_tray_and_close(ctx, app);
     crate::views::mini_player_view::show_mini_player_viewport(ctx, app);
     #[cfg(feature = "screenshot-harness")]
@@ -288,13 +288,23 @@ pub(crate) fn finish_frame(
     }
 
     // Paused playback and a message that stays up are not work: nothing on screen changes.
+    let playing =
+        snap.state.is_active() && !matches!(snap.state, crate::player::PlayerState::Paused { .. });
     let busy = app.batch_progress.is_some()
         || app.session.is_loading()
         || app.library.is_loading()
         || crate::account_view::in_progress(app.connect_stage)
         || !app.loading_playlists.is_empty()
-        || (snap.state.is_active()
-            && !matches!(snap.state, crate::player::PlayerState::Paused { .. }));
+        || playing;
+    // Sent here, not by the Radio view: after a tab switch inside the debounce window the overdue
+    // search would otherwise ask for a new frame forever. Every deadline below needs a consumer
+    // that runs on every frame.
+    if let Some((req_id, query)) = app.radio.take_due_global_search(std::time::Instant::now()) {
+        let _ = app
+            .cmd_tx
+            .send(WorkerCmd::RadioSearchGlobal { req_id, query });
+    }
+
     let now = std::time::Instant::now();
     let until = |at: std::time::Instant| at.saturating_duration_since(now);
     let search_due = [
@@ -303,7 +313,8 @@ pub(crate) fn finish_frame(
     ];
     let wake = crate::frame_schedule::WakeUps {
         busy,
-        window_active,
+        // The Mini Player's clock is on screen even when the main window is not.
+        window_active: window_active || (app.mini_player.open && playing),
         status_expiry: app.status_bus.next_expiry_in(now_ms),
         stream_retry: snap.retry_at.map(until),
         search_due: search_due.into_iter().flatten().min(),

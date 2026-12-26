@@ -304,6 +304,8 @@ fn render_fx_menu(
             "Remaining: {}",
             crate::audio_fx::format_remaining(left)
         ));
+        // Paused playback draws no frames by itself; this runs only while the menu is open.
+        ui.ctx().request_repaint_after(Duration::from_secs(1));
         if ui.button("Cancel").clicked() {
             out.cancel_sleep_timer = true;
             ui.close_menu();
@@ -315,5 +317,37 @@ fn render_fx_menu(
                 ui.close_menu();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn delay_with(deadline: Option<Instant>) -> Duration {
+        let ctx = egui::Context::default();
+        crate::fonts::install(&ctx);
+        let mut effects = AudioEffects::default();
+        let mut delay = Duration::ZERO;
+        for _ in 0..5 {
+            let out = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut out = PlayerBarOutcome::default();
+                    render_fx_menu(ui, ResolvedLang::En, &mut effects, deadline, &mut out);
+                });
+            });
+            delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        }
+        delay
+    }
+
+    #[test]
+    fn an_open_sleep_timer_menu_counts_down_even_when_paused() {
+        let armed = delay_with(Some(Instant::now() + Duration::from_secs(900)));
+        assert!(armed <= Duration::from_secs(1), "{armed:?}");
+        assert!(
+            delay_with(None) > Duration::from_secs(3600),
+            "disarmed is idle"
+        );
     }
 }

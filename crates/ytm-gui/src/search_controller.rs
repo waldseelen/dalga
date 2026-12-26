@@ -39,20 +39,30 @@ pub struct SearchController {
     pub catalog_started: bool,
     /// A "load more" request is running.
     pub catalog_more: bool,
+    /// [`Self::send_catalog`] still has to send `catalog_request`.
+    catalog_unsent: bool,
 }
 
 impl SearchController {
-    /// Run a full catalog search from any search field.
-    pub fn start_catalog(&mut self, query: &str, filter: SearchFilter, tx: &Sender<WorkerCmd>) {
-        let query = query.trim().to_string();
-        self.catalog_request = Some((query.clone(), filter));
+    /// Run a full catalog search from any search field. It is sent at the end of the frame, after
+    /// `OpenYouTube` when this is the first use of YouTube: the worker answers in send order.
+    pub fn start_catalog(&mut self, query: &str, filter: SearchFilter) {
+        self.catalog_request = Some((query.trim().to_string(), filter));
         self.catalog_started = true;
         self.catalog_more = false;
-        let _ = tx.send(WorkerCmd::SearchCatalog {
-            query,
-            filter,
-            continuation: None,
-        });
+        self.catalog_unsent = true;
+    }
+
+    pub(crate) fn send_catalog(&mut self, tx: &Sender<WorkerCmd>) {
+        if std::mem::take(&mut self.catalog_unsent)
+            && let Some((query, filter)) = &self.catalog_request
+        {
+            let _ = tx.send(WorkerCmd::SearchCatalog {
+                query: query.clone(),
+                filter: *filter,
+                continuation: None,
+            });
+        }
     }
 
     /// Fetch the next page of the current search, once at a time.

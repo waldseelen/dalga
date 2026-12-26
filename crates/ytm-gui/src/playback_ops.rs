@@ -205,7 +205,11 @@ pub fn poll_track_end_advance(app: &mut YtmGuiApp) {
     }
     if snap.ended_counter > app.last_ended_counter {
         app.last_ended_counter = snap.ended_counter;
-        if let Some(next_item) = app.play_queue.advance().cloned() {
+        if snap.sleeping(Instant::now()) {
+            // Sleep timer: the next press of play gets the next track; nothing starts now.
+            app.play_queue.advance();
+            app.player.stop();
+        } else if let Some(next_item) = app.play_queue.advance().cloned() {
             start_playing_item(&next_item, app);
         } else {
             app.player.stop();

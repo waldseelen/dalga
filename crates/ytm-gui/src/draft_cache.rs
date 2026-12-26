@@ -24,8 +24,9 @@ pub struct DraftCache {
 #[derive(Debug, Clone)]
 pub(crate) struct Preview {
     pub(crate) playlist: Arc<Playlist>,
-    /// Set when the queue was started from this page; the rest is appended to that queue.
-    pub(crate) queue_generation: Option<u64>,
+    /// [`PlayQueue::list_id`](crate::play_queue::PlayQueue) of the queue started from this page;
+    /// the rest of the list is appended while the queue still is that one.
+    pub(crate) queue_list: Option<u64>,
 }
 
 const MAX_PREVIEWS: usize = 4;
@@ -83,12 +84,22 @@ impl DraftCache {
     }
 
     pub(crate) fn set_preview(&mut self, playlist_id: String, playlist: Playlist) {
+        // A page that was played is what the queue holds: a repeat of it changes nothing.
+        if self
+            .preview(&playlist_id)
+            .is_some_and(|p| p.queue_list.is_some())
+        {
+            return;
+        }
         if self.previews.len() >= MAX_PREVIEWS {
-            self.previews.clear();
+            // Keep only the latest one played from, whose remaining tracks may still be due.
+            let playing = self.previews.values().filter_map(|p| p.queue_list).max();
+            self.previews
+                .retain(|_, p| p.queue_list.is_some() && p.queue_list == playing);
         }
         let preview = Preview {
             playlist: Arc::new(playlist),
-            queue_generation: None,
+            queue_list: None,
         };
         self.previews.insert(playlist_id, preview);
     }
@@ -97,9 +108,9 @@ impl DraftCache {
         self.previews.get(playlist_id)
     }
 
-    pub(crate) fn preview_played(&mut self, playlist_id: &str, queue_generation: u64) {
+    pub(crate) fn preview_played(&mut self, playlist_id: &str, queue_list: u64) {
         if let Some(preview) = self.previews.get_mut(playlist_id) {
-            preview.queue_generation = Some(queue_generation);
+            preview.queue_list = Some(queue_list);
         }
     }
 
@@ -169,5 +180,24 @@ mod tests {
 
         cache.invalidate_playlist("PL1");
         assert!(cache.get("PL1", queue.revision()).is_none());
+    }
+
+    #[test]
+    fn the_preview_being_played_survives_newer_pages() {
+        let mut cache = DraftCache::default();
+        cache.set_preview("PLAYED".into(), mk_playlist("PLAYED", "p"));
+        cache.preview_played("PLAYED", 3);
+        for i in 0..MAX_PREVIEWS + 1 {
+            cache.set_preview(format!("PL{i}"), mk_playlist("x", "x"));
+        }
+        assert!(
+            cache.preview("PLAYED").is_some(),
+            "its rest must still be added"
+        );
+        assert!(cache.previews.len() <= MAX_PREVIEWS);
+        // A second first page must not forget that the queue came from the first one.
+        cache.set_preview("PLAYED".into(), mk_playlist("PLAYED", "again"));
+        let kept = cache.preview("PLAYED").and_then(|p| p.queue_list);
+        assert_eq!(kept, Some(3));
     }
 }

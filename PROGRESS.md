@@ -4,6 +4,17 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-26 — Fixes From an Independent Review (local commit on `master`, unpushed)
+
+- Reviewed `9fc1127..95582bb` with a second model: 13 findings, 9 fixed, each with a test that failed before.
+- **Regressions from this work, fixed:** a radio search left within 400 ms of typing made the window redraw without pause; the rest of an early-shown playlist could be added to another queue (`PlayQueue::list_id`) or be lost when several long lists loaded at once; a top-bar search from Radio/Local mode was sent before the saved login was opened.
+- **Player:** mpv gets 5 s to answer a command, then it is killed, an error is shown and the next play starts a new one (extra cost about 16 µs per command, measured by the implementation subagent). After the sleep timer fires nothing starts by itself (`player_sleep.rs`). A reload checks the radio address again, so switching off local-network streams takes effect.
+- **UI:** the Mini Player keeps its 500 ms clock while the main window is in the background; the sleep countdown runs while paused.
+- **Checked live** (release build, silent file, scratch profile): resume after 2 s and 8 s; a deliberately frozen mpv was gone within 7 s and the next play started a new one.
+- **Not fixed:** cover URLs on Linux with special characters; a failed session stays on screen after switching from Radio to YouTube mode; the cookie file path is handed to mpv in Radio mode too (needed to resume a YouTube track); the artwork cache folder ignores `DALGA_DATA_ROOT`; mpv's own reconnect skips the radio address check.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 586 passed / 0 failed, `frame_budget --check` BUDGET OK.
+- **Not verified:** a signed-in run; Linux; the sleep timer and Mini Player in the live app.
+
 ## 2026-12-26 — Resume After Pause, YouTube Start, Sleep Timer, Early Playlists (local commits on `master`, unpushed)
 
 - **Fixed (Windows, playback):** after a pause, resume never reached mpv: commands and the event reader shared one synchronous pipe handle, and Windows holds a write until the pending read returns. Commands now have their own connection (`player_ipc_channel.rs`). Checked in the real release app with a silent file, play → pause → resume after 2 s and after 8 s: `9fc1127` and `5938edb` stayed paused in all four tries, the new build resumed in both. Note for the next check: probing mpv over a further connection straight after the key press can hide the bug.
@@ -15,7 +26,7 @@ Sole authority for dates, release status, and gate verification outputs.
 - **Fixed (covers):** covers of local files were requested over HTTP; now read from the app's own covers folder.
 - **Startup, no change:** window and OpenGL creation 171–293 ms warm, our own part 29–40 ms.
 - **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 571 passed / 0 failed.
-- **Not verified:** a signed-in run (YouTube start, cached lists, long playlist); Linux; Windows media-control covers. An mpv that hangs without closing its pipe still blocks the player thread (no reply timeout).
+- **Not verified:** a signed-in run (YouTube start, cached lists, long playlist); Linux; Windows media-control covers.
 
 ## 2026-12-26 — Render Cost, Idle Wake-Ups, Honest Playback States, System Status (local commit on `master`, unpushed)
 

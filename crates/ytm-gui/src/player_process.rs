@@ -16,7 +16,7 @@ use crate::player_ipc_channel::{CommandPipe, connect_mpv_ipc};
 use crate::player_preload::ANON_AUDIO_CLIENTS;
 use crate::process_util::silent_std_command;
 
-use super::MpvRuntime;
+use super::{MpvRuntime, set_spawn_error};
 
 struct MpvProcess {
     child: Child,
@@ -29,10 +29,6 @@ struct MpvProcess {
 impl MpvProcess {
     fn is_alive(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
-    }
-
-    fn send(&mut self, value: &Value) -> bool {
-        self.commands.send(value).is_ok()
     }
 
     fn shutdown(&mut self) {
@@ -96,7 +92,27 @@ impl MpvRuntime for RealMpvRuntime {
     }
 
     fn send(&mut self, value: &Value) -> bool {
-        self.proc.as_mut().is_some_and(|p| p.send(value))
+        let Some(proc) = self.proc.as_mut() else {
+            return false;
+        };
+        match proc.commands.send(value) {
+            Ok(()) => true,
+            Err(err) => {
+                // Raised here because most callers ignore a failed send. The next play finds no
+                // process and starts a new one.
+                if err.kind() == std::io::ErrorKind::TimedOut {
+                    tracing::warn!("mpv stopped answering; killing it");
+                    self.shutdown();
+                    let message = "mpv stopped responding — press play to restart it".into();
+                    set_spawn_error(
+                        &self.snapshot,
+                        self.ctx.as_ref(),
+                        PlaybackErrorKind::Other(message),
+                    );
+                }
+                false
+            }
+        }
     }
 
     fn shutdown(&mut self) {
@@ -263,6 +279,8 @@ fn spawn_mpv(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use crate::player::PlayerState;
 
     #[test]
     fn anonymous_playback_keeps_the_default_player_clients() {
@@ -319,5 +337,33 @@ mod tests {
         assert!(video.iter().any(|a| a == "--force-window=yes"));
         assert!(video.iter().any(|a| a == "--vid=auto"));
         assert!(!video.iter().any(|a| a == "--no-video"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_hung_mpv_is_killed_and_shown_as_a_playback_error() {
+        let (_server, stream) = crate::player_ipc_channel::tests::hung_mpv("runtime");
+        let snapshot = Arc::new(Mutex::new(PlayerSnapshot::default()));
+        let mut runtime = RealMpvRuntime::new(Arc::clone(&snapshot), None);
+        // Any process that stays up stands in for mpv.
+        let child = silent_std_command("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("ping");
+        runtime.proc = Some(MpvProcess {
+            child,
+            commands: CommandPipe::new(stream, Duration::from_millis(200)).expect("pipe"),
+            ipc_endpoint: String::new(),
+            _job: None,
+        });
+        assert!(runtime.is_alive());
+        assert!(!runtime.send(&json!({ "command": ["stop"] })));
+        assert!(!runtime.is_alive(), "the next play must start a new mpv");
+        let state = snapshot.lock().expect("lock").state.clone();
+        assert!(
+            matches!(&state, PlayerState::Error(m) if m.contains("stopped responding")),
+            "{state:?}"
+        );
     }
 }

@@ -29,13 +29,24 @@ impl YtmGuiApp {
         let Some(preview) = self.draft_cache.take_preview(playlist_id) else {
             return;
         };
-        let same_queue = preview.queue_generation == Some(self.play_queue.generation())
+        let same_queue = preview.queue_list == Some(self.play_queue.list_id())
             && !self.play_queue.tracks().is_empty();
         if let Some(full) = full
             && same_queue
         {
-            for track in full.tracks.iter().skip(preview.playlist.tracks.len()) {
-                self.play_queue.append(track.clone());
+            // Add what the page did not have, counted per song: the list may have changed since
+            // its first page was read, and a playlist may hold a song twice.
+            let mut queued = std::collections::HashMap::<&str, usize>::new();
+            for track in &preview.playlist.tracks {
+                *queued.entry(&track.video_id).or_default() += 1;
+            }
+            for track in &full.tracks {
+                match queued.get_mut(track.video_id.as_str()) {
+                    Some(left) if *left > 0 => *left -= 1,
+                    _ => {
+                        self.play_queue.append(track.clone());
+                    }
+                }
             }
         }
     }

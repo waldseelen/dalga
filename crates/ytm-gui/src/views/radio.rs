@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::time::Instant;
 
 use eframe::egui::{self, Color32, RichText};
 use egui_extras::{Size, StripBuilder};
@@ -37,12 +36,6 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             req_id,
             country_code: app.radio.selected_country.clone(),
         });
-    }
-
-    if let Some((req_id, query)) = app.radio.take_due_global_search(Instant::now()) {
-        let _ = app
-            .cmd_tx
-            .send(WorkerCmd::RadioSearchGlobal { req_id, query });
     }
 
     show_header(ui, lang, app);

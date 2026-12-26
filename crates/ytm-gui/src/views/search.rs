@@ -72,7 +72,7 @@ pub fn show(
     });
 
     if run_search {
-        search.start_catalog(query, *filter, cmd_tx);
+        search.start_catalog(query, *filter);
     }
     if std::mem::take(&mut search.catalog_started) {
         *results = AsyncState::Loading(format!("Searching '{}'...", query.trim()));

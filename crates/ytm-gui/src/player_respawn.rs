@@ -108,6 +108,29 @@ pub(super) fn respawn_preserving_position<R: MpvRuntime>(
     }
 }
 
+/// Play `target` from its start. A failed write drops mpv and shows an error, keeping the more
+/// specific one if the runtime already set it.
+pub(super) fn load_file<R: MpvRuntime>(
+    target: &str,
+    runtime: &mut R,
+    snapshot: &Arc<Mutex<PlayerSnapshot>>,
+    ctx: Option<&egui::Context>,
+) {
+    let ok = runtime.send(&json!({ "command": ["set_property", "start", "none"] }))
+        && runtime.send(&json!({ "command": ["set_property", "pause", false] }))
+        && runtime.send(&json!({ "command": ["loadfile", target, "replace"] }));
+    if !ok {
+        runtime.shutdown();
+        if !snapshot
+            .lock()
+            .is_ok_and(|s| matches!(s.state, PlayerState::Error(_)))
+        {
+            let kind = PlaybackErrorKind::Other("mpv IPC write failed".into());
+            set_spawn_error(snapshot, ctx, kind);
+        }
+    }
+}
+
 /// Error shown instead of re-launching mpv while the spawn backoff is running.
 pub(super) fn spawn_held_back(wait: Duration) -> PlaybackErrorKind {
     PlaybackErrorKind::Other(format!(

@@ -179,3 +179,41 @@ fn every_spawned_mpv_gets_the_equalizer_and_speed_before_its_file() {
         }
     }
 }
+
+#[test]
+fn a_reload_checks_the_stream_host_again_like_a_play() {
+    let _policy = crate::player_target::lan_policy_lock();
+    let snapshot = playing();
+    let station = MediaSource::Radio {
+        stationuuid: "u".into(),
+        url: "http://nas.local:8000/live".into(),
+    };
+    let loads = |ops: &[Value]| ops.iter().filter(|op| op[0] == "loadfile").count();
+    let ops = run_live(&snapshot, |tx, ops| {
+        // Frames drawn by other tests write the default (off) back, so ask until it loaded.
+        for attempt in 0.. {
+            assert!(attempt < 100, "the station never loaded");
+            ytm_core::set_allow_lan_streams(true);
+            tx.send(ActorCmd::Play {
+                source: station.clone(),
+            })
+            .unwrap();
+            tx.send(ActorCmd::Ipc(json!({ "command": ["played", attempt] })))
+                .unwrap();
+            assert!(wait_for(ops, &json!(["played", attempt])));
+            if loads(&ops.lock().unwrap()) > 0 {
+                break;
+            }
+        }
+        ytm_core::set_allow_lan_streams(false);
+        tx.send(ActorCmd::Reload).unwrap();
+        tx.send(ActorCmd::Ipc(json!({ "command": ["after"] })))
+            .unwrap();
+        assert!(wait_for(ops, &json!(["after"])));
+    });
+    assert_eq!(loads(&ops), 1, "{ops:?}");
+    assert!(matches!(
+        snapshot.lock().unwrap().state,
+        PlayerState::Error(_)
+    ));
+}

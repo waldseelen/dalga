@@ -156,8 +156,7 @@ fn render_search_slot(
             ctx.search_controller.dropdown_open = false;
             *ctx.catalog_query = q.clone();
             *ctx.active_tab = GuiTab::Search;
-            ctx.search_controller
-                .start_catalog(&q, ctx.catalog_filter, ctx.cmd_tx);
+            ctx.search_controller.start_catalog(&q, ctx.catalog_filter);
         }
     });
     if search_resp.response.clicked()

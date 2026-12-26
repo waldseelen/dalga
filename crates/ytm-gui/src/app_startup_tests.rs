@@ -102,8 +102,8 @@ fn only_the_latest_catalog_search_is_shown_and_a_failed_next_page_keeps_it() {
         continuation: Some("next".into()),
     };
     let tx = app.cmd_tx.clone();
-    app.search_controller.start_catalog("daft", Top, &tx);
-    app.search_controller.start_catalog("daft", Songs, &tx);
+    app.search_controller.start_catalog("daft", Top);
+    app.search_controller.start_catalog("daft", Songs);
     app.apply_event(answer("daft", Top, false, Ok(empty())));
     assert!(app.catalog_results.data().is_none());
     app.apply_event(answer("daft", Songs, false, Ok(empty())));
@@ -185,8 +185,8 @@ fn a_first_page_is_only_a_preview_and_the_rest_joins_the_queue() {
     // Played from the preview.
     let tracks = page.playlist.tracks.clone();
     app.play_queue.start_with(tracks, 1, 1);
-    let generation = app.play_queue.generation();
-    app.draft_cache.preview_played("PL1", generation);
+    let list = app.play_queue.list_id();
+    app.draft_cache.preview_played("PL1", list);
     app.apply_event(WorkerEvent::PlaylistLoaded {
         playlist_id: "PL1".into(),
         result: Ok(playlist_of("PL1", 5)),
@@ -194,4 +194,74 @@ fn a_first_page_is_only_a_preview_and_the_rest_joins_the_queue() {
     assert!(app.draft_cache.preview("PL1").is_none());
     assert_eq!(app.play_queue.tracks().len(), 5);
     assert_eq!(app.play_queue.current_index(), Some(1));
+}
+
+/// Play the first page of "PL1", let `change` touch the queue, then deliver `full`.
+fn preview_then(
+    change: impl FnOnce(&mut YtmGuiApp),
+    full: ytm_core::Playlist,
+) -> (YtmGuiApp, Vec<String>) {
+    let (mut app, _rx) = app();
+    app.loading_playlists.insert("PL1".into());
+    app.apply_event(WorkerEvent::PlaylistFirstPage {
+        playlist_id: "PL1".into(),
+        playlist: playlist_of("PL1", 2),
+    });
+    let tracks = app
+        .draft_cache
+        .preview("PL1")
+        .expect("preview")
+        .playlist
+        .tracks
+        .clone();
+    app.play_queue.start_with(tracks, 0, 1);
+    let list = app.play_queue.list_id();
+    app.draft_cache.preview_played("PL1", list);
+    change(&mut app);
+    app.apply_event(WorkerEvent::PlaylistLoaded {
+        playlist_id: "PL1".into(),
+        result: Ok(full),
+    });
+    let queued = app
+        .play_queue
+        .tracks()
+        .iter()
+        .filter_map(|t| t.video_id().map(str::to_string))
+        .collect();
+    (app, queued)
+}
+
+#[test]
+fn the_rest_of_a_preview_never_joins_another_queue() {
+    let other = || {
+        let mut track = playlist_of("OTHER", 1).tracks[0].clone();
+        track.video_id = "other".into();
+        track
+    };
+    let full = || playlist_of("PL1", 4);
+    let (_, queued) = preview_then(
+        |app| {
+            app.play_queue.clear();
+            app.play_queue.append(other());
+        },
+        full(),
+    );
+    assert_eq!(queued, [other().video_id], "cleared, then one song added");
+
+    let (_, queued) = preview_then(|app| app.play_queue.replace_upcoming(vec![other()]), full());
+    assert_eq!(queued.len(), 2, "radio queue: {queued:?}");
+}
+
+#[test]
+fn a_full_list_that_changed_under_its_first_page_adds_each_song_once() {
+    let mut full = playlist_of("PL1", 3);
+    // A new song went to the top, and one of the page's songs is in the list twice.
+    full.tracks
+        .insert(0, playlist_of("NEW", 1).tracks[0].clone());
+    full.tracks.push(full.tracks[1].clone());
+    let mut wanted: Vec<String> = full.tracks.iter().map(|t| t.video_id.clone()).collect();
+    let (_, mut queued) = preview_then(|_| {}, full);
+    wanted.sort();
+    queued.sort();
+    assert_eq!(queued, wanted);
 }

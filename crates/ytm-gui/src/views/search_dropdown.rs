@@ -1,5 +1,3 @@
-use std::sync::mpsc::Sender;
-
 use eframe::egui;
 use ytm_core::SearchFilter;
 
@@ -7,7 +5,7 @@ use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, paint_icon};
 use crate::playback_ops::PlayAction;
 use crate::search_controller::SearchController;
-use crate::state::{GuiTab, WorkerCmd};
+use crate::state::GuiTab;
 use crate::theme::Palette;
 
 #[derive(Clone)]
@@ -29,7 +27,6 @@ pub struct SearchDropdownCtx<'a> {
     pub active_tab: &'a mut GuiTab,
     pub recent_persisted: &'a mut Vec<String>,
     pub local_tracks: &'a [ytm_store::LocalTrack],
-    pub cmd_tx: &'a Sender<WorkerCmd>,
 }
 
 /// Render the instant search dropdown anchored directly below the top-bar search input.
@@ -44,7 +41,6 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
         active_tab,
         recent_persisted,
         local_tracks,
-        cmd_tx,
     } = dd;
     let mut actions = Vec::new();
     if !ctrl.dropdown_open || !anchor_rect.is_positive() {
@@ -224,7 +220,7 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
                 *recent_persisted = ctrl.record_recent(&q);
                 *catalog_query = q.clone();
                 *active_tab = GuiTab::Search;
-                ctrl.start_catalog(&q, catalog_filter, cmd_tx);
+                ctrl.start_catalog(&q, catalog_filter);
             }
             DropdownItem::Track(t) => {
                 *recent_persisted = ctrl.record_recent(&ctrl.query.clone());

@@ -190,7 +190,14 @@ pub(crate) fn apply_ipc_event_throttled(
             false
         }
         "end-file" if !snap.awaiting_loadfile => {
-            match event.get("reason").and_then(Value::as_str).unwrap_or("") {
+            let reason = event.get("reason").and_then(Value::as_str).unwrap_or("");
+            // After the sleep timer a failed or dropped stream is not retried: a reload would
+            // start it again. A file that played to its end is still counted below.
+            if snap.asleep && (reason == "error" || (reason == "eof" && snap.is_live)) {
+                snap.halt();
+                return true;
+            }
+            match reason {
                 // A live stream has no end: the station closed the connection.
                 "eof" if snap.is_live => stream_failed(&mut snap, PlaybackErrorKind::Network, now),
                 "eof" => {
@@ -298,6 +305,7 @@ fn apply_property_change(
                 snap.state = if paused {
                     PlayerState::Paused { video_id: vid }
                 } else {
+                    snap.asleep = false; // resumed, e.g. from the video window
                     PlayerState::Playing { video_id: vid }
                 };
                 return true;
