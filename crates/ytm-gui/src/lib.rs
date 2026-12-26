@@ -102,6 +102,7 @@ mod tray_linux;
 #[cfg(windows)]
 mod tray_windows;
 pub mod views;
+#[cfg(windows)]
 pub mod win_clipboard;
 pub mod win_reveal;
 mod window_attention;

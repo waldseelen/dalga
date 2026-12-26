@@ -43,7 +43,7 @@ fn strip_verbatim(path: &Path) -> std::path::PathBuf {
 }
 
 /// SID string (`S-1-5-21-...`) of the user this process runs as, elevated or not.
-fn current_user_sid_string() -> io::Result<String> {
+pub(crate) fn current_user_sid_string() -> io::Result<String> {
     let mut token: HANDLE = ptr::null_mut();
     // SAFETY: `token` receives a process-token handle that is closed below on every path.
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {

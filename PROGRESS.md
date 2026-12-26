@@ -7,7 +7,8 @@ Sole authority for dates, release status, and gate verification outputs.
 ## 2026-12-26 — `v0.8.0` Release (owner approved push, tag and CI run)
 
 - **Workspace version:** `0.7.0 → 0.8.0` (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `README.md`, `release.yml` default tag). Notes come from the `v0.8.0` section of `CHANGELOG.md`.
-- **Linux:** not built on this host; the release run is its first build and test, and nothing is published if it fails.
+- **First release run (51960962511) failed, nothing was published.** Linux: `win_clipboard` was compiled on every platform; now Windows only. Windows runner: three ACL tests expected a spelled-out SID, but it runs as the built-in Administrator, which Windows abbreviates to `LA`; the file protection itself was right. The tag was moved to the fixed commit.
+- **Linux check on this host:** `cargo check --workspace --all-targets --target x86_64-unknown-linux-gnu` exit 0 (types only, with stubs for system libraries). Linux tests run only in the release run.
 
 ## 2026-12-26 — YouTube Resolved Before the Click, Reopen on the Last View (local commit on `master`, unpushed)
 

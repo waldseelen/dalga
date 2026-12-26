@@ -321,13 +321,16 @@ mod secret_tests {
 #[cfg(all(test, windows))]
 mod acl_tests {
     use super::*;
-    use crate::win_acl::dacl_sddl;
+    use crate::win_acl::{current_user_sid_string, dacl_sddl};
 
     fn assert_private(sddl: &str) {
         assert!(sddl.starts_with("D:P"), "DACL must be protected: {sddl}");
+        // Windows abbreviates the built-in Administrator account (RID 500) to `LA`.
+        let sid = current_user_sid_string().expect("own sid");
+        let user = if sid.ends_with("-500") { "LA" } else { &sid };
         assert!(
-            sddl.contains("(A;;FA;;;S-1-5-"),
-            "explicit user SID ACE: {sddl}"
+            sddl.contains(&format!("(A;;FA;;;{user})")),
+            "current user ACE: {sddl}"
         );
         assert!(sddl.contains(";;;SY)"), "SYSTEM ACE: {sddl}");
         for broad in [";;;OW)", ";;;BU)", ";;;AU)", ";;;WD)", ";;;IU)", ";;;BA)"] {
