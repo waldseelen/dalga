@@ -13,7 +13,7 @@ mod mini_player_contents;
 use mini_player_contents::render_mini_contents;
 
 /// Space between the window border and its contents.
-const PADDING: f32 = 10.0;
+const PADDING: f32 = 8.0;
 
 /// Render the borderless, always-on-top Mini Player secondary viewport when open.
 pub(crate) fn show_mini_player_viewport(ctx: &egui::Context, app: &mut YtmGuiApp) {
@@ -61,9 +61,13 @@ pub(crate) fn show_mini_player_viewport(ctx: &egui::Context, app: &mut YtmGuiApp
             let mut open = app.mini_player.open;
             let pal = app.theme_state.palette;
             let win_frame = egui::Frame::window(&mini_ctx.style())
-                .fill(pal.bg_panel)
+                .fill(pal.bg_floating)
                 .stroke(egui::Stroke::new(1.0_f32, pal.border_subtle))
-                .inner_margin(10.0);
+                .corner_radius(egui::CornerRadius::same(crate::tokens::RADIUS_OVERLAY))
+                .shadow(crate::views::player_bar::layout::floating_shadow(
+                    pal.dark_mode,
+                ))
+                .inner_margin(PADDING);
             egui::Window::new("Dalga Mini")
                 .open(&mut open)
                 .title_bar(false)
@@ -159,7 +163,7 @@ fn mini_panel(mini_ctx: &egui::Context, main_ctx: &egui::Context, app: &mut YtmG
     let alpha = effective_idle_alpha(app.gui_config.mini_player_opacity_on_idle, hovered, focused);
     let pal = app.theme_state.palette;
     let frame = egui::Frame::central_panel(&mini_ctx.style())
-        .fill(pal.bg_panel.gamma_multiply(alpha))
+        .fill(pal.bg_floating.gamma_multiply(alpha))
         .stroke(egui::Stroke::new(1.0_f32, pal.border_subtle))
         .inner_margin(PADDING);
 

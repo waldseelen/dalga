@@ -1,20 +1,31 @@
-//! What the Mini Player window shows.
+//! Compact V2 Mini Player contents: minimal header, cover + metadata links + transport, seek rail.
 
-use eframe::egui;
-use ytm_core::Track;
+use eframe::egui::{self, CornerRadius, Rect, Stroke, Vec2};
 
 use crate::app::YtmGuiApp;
 use crate::contracts::MiniPlayerMode;
 use crate::i18n::{Key, tr};
-use crate::icons::{Icon, Named, icon_button, paint_icon};
-use crate::playback_ops::{PlayAction, apply_player_bar_outcome};
-use crate::player::PlayerState;
+use crate::icons::Icon;
+use crate::playback_ops::apply_player_bar_outcome;
+use crate::theme::Palette;
+use crate::tokens;
 use crate::views::mini_player_search::render_mini_expanded_search;
 use crate::views::player_bar::PlayerBarOutcome;
+use crate::views::player_bar::widgets::{
+    MetaOpts, monochrome_play_button, neutral_icon_button_sized, player_track_metadata,
+};
 use crate::window_lifecycle::set_main_window_visible;
 
+#[path = "mini_player_header.rs"]
+mod header;
 #[path = "mini_player_progress.rs"]
 mod mini_player_progress;
+
+use header::{mini_btn, render_header};
+
+const COVER_SIZE: f32 = 42.0;
+const TRANSPORT_BTN_SIZE: f32 = 26.0;
+const TRANSPORT_PLAY_SIZE: f32 = 30.0;
 
 pub(super) fn render_mini_contents(
     ui: &mut egui::Ui,
@@ -26,188 +37,176 @@ pub(super) fn render_mini_contents(
     let lang = app.lang();
     let pal = app.theme_state.palette;
     let mut bar_out = PlayerBarOutcome::default();
-    ui.spacing_mut().item_spacing.y = crate::tokens::SPACE_SM;
+    ui.spacing_mut().item_spacing.y = 4.0;
 
-    // Header drag strip + mode toggle + restore main + close
-    ui.horizontal(|ui| {
-        let drag_w = (ui.available_width() - 84.0).max(80.0);
-        let (drag_rect, drag_resp) =
-            ui.allocate_exact_size(egui::vec2(drag_w, 20.0), egui::Sense::click_and_drag());
-        let mut drag_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(drag_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        paint_icon(&mut drag_ui, Icon::DragHandle, 13.0, pal.text_muted);
-        drag_ui.strong(crate::brand::APP_NAME);
-        if native_chrome && drag_resp.drag_started() {
-            mini_ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-        }
-
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icon_button(ui, Icon::Close, 13.0, true, tr(lang, Key::DrawerClose)).clicked() {
-                app.mini_player.open = false;
-            }
-            if icon_button(
-                ui,
-                Icon::ExternalLink,
-                13.0,
-                true,
-                tr(lang, Key::MiniPlayerRestoreMain),
-            )
-            .clicked()
-            {
-                set_main_window_visible(main_ctx, app, true);
-            }
-            let (exp_icon, exp_tip) = match app.mini_player.mode {
-                MiniPlayerMode::Compact => (Icon::Search, tr(lang, Key::MiniPlayerExpand)),
-                MiniPlayerMode::Expanded => (Icon::ChevronUp, tr(lang, Key::MiniPlayerCollapse)),
-            };
-            if icon_button(ui, exp_icon, 13.0, true, exp_tip).clicked() {
-                app.mini_player.mode = match app.mini_player.mode {
-                    MiniPlayerMode::Compact => MiniPlayerMode::Expanded,
-                    MiniPlayerMode::Expanded => MiniPlayerMode::Compact,
-                };
-            }
-        });
-    });
-
-    // Track info + like + cover
     let snap = app.player.snapshot();
     let current = app.play_queue.current_track().cloned();
+    let has_current = current.is_some();
+
+    render_header(
+        ui,
+        &pal,
+        main_ctx,
+        app,
+        current.as_ref(),
+        native_chrome.then_some(mini_ctx),
+        &mut bar_out,
+    );
+
     let art_tex = current
         .as_ref()
         .and_then(|t| t.effective_thumbnail_url())
         .and_then(|url| app.artwork.texture_for(mini_ctx, &url).cloned());
+    let mut show_main = false;
+
     ui.horizontal(|ui| {
-        if let Some(tex) = &art_tex {
-            ui.add(egui::Image::new((tex.id(), egui::vec2(44.0, 44.0))).corner_radius(4.0));
-        } else {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
-            ui.painter()
-                .rect_filled(rect, 4.0, ui.visuals().widgets.inactive.bg_fill);
-            paint_icon(ui, Icon::Music, 18.0, pal.text_muted);
-        }
-        ui.vertical(|ui| {
-            if let Some(track) = &current {
-                ui.add(egui::Label::new(crate::fonts::semibold(&track.title).strong()).truncate());
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(track.primary_artist_name().unwrap_or("-")).small(),
-                    )
-                    .truncate(),
-                );
-            } else {
-                ui.label(crate::fonts::semibold(tr(lang, Key::PlayerNotPlaying)).strong());
-                ui.small(tr(lang, Key::PlayerPlayHint));
+        ui.spacing_mut().item_spacing.x = tokens::SPACE_MD;
+        render_cover(ui, &pal, art_tex.as_ref());
+        let transport_w = TRANSPORT_BTN_SIZE * 2.0 + TRANSPORT_PLAY_SIZE + 8.0;
+        let info_w = (ui.available_width() - transport_w - tokens::SPACE_MD).max(60.0);
+        ui.allocate_ui_with_layout(
+            Vec2::new(info_w, COVER_SIZE),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.set_max_width(info_w);
+                ui.add_space(3.0);
+                if let Some(track) = &current {
+                    if player_track_metadata(
+                        ui,
+                        &pal,
+                        track,
+                        MetaOpts {
+                            show_album: false,
+                            max_width: info_w,
+                            id_salt: egui::Id::new("mini_player_meta"),
+                        },
+                        &mut bar_out.actions,
+                    ) {
+                        show_main = true;
+                    }
+                } else {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(tr(lang, Key::PlayerNotPlaying))
+                                .size(tokens::FONT_BODY)
+                                .color(pal.text_muted),
+                        )
+                        .truncate(),
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(tr(lang, Key::PlayerPlayHint))
+                                .size(tokens::FONT_CAPTION)
+                                .color(pal.text_subtle),
+                        )
+                        .truncate(),
+                    );
+                }
+            },
+        );
+
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if neutral_icon_button_sized(
+                ui,
+                &pal,
+                mini_btn(
+                    Icon::Next,
+                    TRANSPORT_BTN_SIZE,
+                    tokens::ICON_SM,
+                    tr(lang, Key::PlayerNext),
+                    false,
+                    has_current,
+                ),
+            )
+            .clicked()
+            {
+                bar_out.next = true;
+            }
+            if monochrome_play_button(
+                ui,
+                &pal,
+                TRANSPORT_PLAY_SIZE,
+                &snap.state,
+                lang,
+                has_current,
+            )
+            .clicked()
+            {
+                bar_out.toggle_pause = true;
+            }
+            if neutral_icon_button_sized(
+                ui,
+                &pal,
+                mini_btn(
+                    Icon::Prev,
+                    TRANSPORT_BTN_SIZE,
+                    tokens::ICON_SM,
+                    tr(lang, Key::PlayerPrev),
+                    false,
+                    has_current,
+                ),
+            )
+            .clicked()
+            {
+                bar_out.previous = true;
             }
         });
     });
+
+    if show_main {
+        set_main_window_visible(main_ctx, app, true);
+    }
+
     crate::views::lyrics_strip::show(ui, app);
 
-    // Transport + Like + Shuffle + Repeat
-    let has_current = current.is_some();
-    ui.horizontal(|ui| {
-        if let Some(track) = &current {
-            if track.source.is_remote_account() {
-                let liked = app
-                    .play_queue
-                    .is_liked(track.video_id().unwrap_or_default());
-                let heart_col = if liked {
-                    egui::Color32::from_rgb(235, 85, 115)
-                } else {
-                    ui.visuals().weak_text_color()
-                };
-                if ui
-                    .add(egui::Button::image(Icon::Heart.image(14.0, heart_col)))
-                    .named_toggle(liked, tr(lang, Key::PlayerLike))
-                    .clicked()
-                {
-                    bar_out
-                        .actions
-                        .push(PlayAction::ToggleLike(Track::from(track)));
-                }
-            } else {
-                let fav = app.favorite_ids.contains(&track.source.stable_id());
-                let heart_col = if fav {
-                    egui::Color32::from_rgb(235, 85, 115)
-                } else {
-                    ui.visuals().weak_text_color()
-                };
-                if ui
-                    .add(egui::Button::image(Icon::Heart.image(14.0, heart_col)))
-                    .named(if fav {
-                        tr(lang, Key::PlayerUnlike)
-                    } else {
-                        tr(lang, Key::PlayerLike)
-                    })
-                    .clicked()
-                {
-                    bar_out.toggle_local_favorite = Some(track.source.clone());
-                }
-            }
-        }
-        if ui
-            .add(
-                egui::Button::image(Icon::Shuffle.image(14.0, ui.visuals().text_color()))
-                    .selected(app.play_queue.is_shuffle()),
-            )
-            .named_toggle(app.play_queue.is_shuffle(), tr(lang, Key::PlayerShuffle))
-            .clicked()
-        {
-            bar_out.toggle_shuffle = true;
-        }
-        if icon_button(ui, Icon::Prev, 14.0, has_current, tr(lang, Key::PlayerPrev)).clicked() {
-            bar_out.previous = true;
-        }
-        let is_busy = matches!(
-            snap.state,
-            PlayerState::Loading { .. }
-                | PlayerState::Buffering { .. }
-                | PlayerState::Retrying { .. }
-        );
-        let play_icon = match &snap.state {
-            PlayerState::Playing { .. } => Icon::Pause,
-            PlayerState::Error(_) | PlayerState::Offline => Icon::Refresh,
-            _ => Icon::Play,
-        };
-        if is_busy {
-            ui.add(egui::Spinner::new().size(15.0));
-        } else if icon_button(
-            ui,
-            play_icon,
-            15.0,
-            has_current,
-            tr(lang, Key::ShortcutPlayPause),
-        )
-        .clicked()
-        {
-            bar_out.toggle_pause = true;
-        }
-        if icon_button(ui, Icon::Next, 14.0, has_current, tr(lang, Key::PlayerNext)).clicked() {
-            bar_out.next = true;
-        }
-        let rep = app.play_queue.repeat_mode();
-        if icon_button(ui, rep.icon_kind(), 14.0, true, tr(lang, Key::PlayerRepeat)).clicked() {
-            bar_out.cycle_repeat = true;
-        }
-    });
-
-    // Seekable progress row + resize grip
     mini_player_progress::render_mini_progress(
         ui,
+        &pal,
         lang,
         &snap,
         has_current,
         &mut bar_out,
-        native_chrome,
-        mini_ctx,
+        native_chrome.then_some(mini_ctx),
     );
-    // Expanded search reusing app.search_controller
+
     if app.mini_player.mode == MiniPlayerMode::Expanded {
         ui.separator();
         render_mini_expanded_search(ui, app, lang, &mut bar_out.actions);
     }
 
     apply_player_bar_outcome(bar_out, app);
+}
+
+fn render_cover(ui: &mut egui::Ui, pal: &Palette, art_tex: Option<&egui::TextureHandle>) {
+    let size = Vec2::splat(COVER_SIZE);
+    let radius = CornerRadius::same(tokens::RADIUS_ART);
+    if let Some(tex) = art_tex {
+        let uv = crate::artwork_hires::cover_crop_uv(tex.size_vec2(), size);
+        let resp = ui.add(
+            egui::Image::new((tex.id(), size))
+                .uv(uv)
+                .corner_radius(radius),
+        );
+        ui.painter().rect_stroke(
+            resp.rect,
+            radius,
+            Stroke::new(1.0_f32, pal.border_subtle),
+            egui::StrokeKind::Inside,
+        );
+    } else {
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        ui.painter().rect_filled(rect, radius, pal.bg_elevated);
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0_f32, pal.border_subtle),
+            egui::StrokeKind::Inside,
+        );
+        let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(tokens::ICON_MD));
+        Icon::Music
+            .image(tokens::ICON_MD, pal.text_subtle)
+            .paint_at(ui, icon_rect);
+    }
 }

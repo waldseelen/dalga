@@ -1,20 +1,23 @@
 //! Clicks the menus open at the smallest window: no entry may be covered or cut off.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use eframe::egui;
 use ytm_core::Track;
 
 use super::PlayerBarOutcome;
-use super::left::{LeftTrackCtx, render_left_track_info};
 use super::right::{RightControlsCtx, render_right_controls};
 use crate::audio_fx::AudioEffects;
+use crate::contracts::AccentPalette;
 use crate::i18n::ResolvedLang;
 use crate::media_source::PlayableItem;
 use crate::play_queue::PlayQueue;
 use crate::player::PlayerSnapshot;
 use crate::right_drawer::RightDrawerTab;
 use crate::sync_queue::SyncQueue;
+use crate::theme::Palette;
 use crate::views::context_menu::{ContextMenuEnv, ContextTarget, attach_context_menu};
 
 const SCREEN: egui::Vec2 = egui::vec2(560.0, 480.0);
@@ -40,7 +43,6 @@ impl<F: FnMut(&egui::Context)> Screen<F> {
         }
     }
 
-    /// One frame, returning the texts that can be seen (those scrolled out of view are not).
     fn frame(&mut self, events: Vec<egui::Event>) -> Texts {
         self.time += 0.5;
         let input = egui::RawInput {
@@ -59,7 +61,7 @@ impl<F: FnMut(&egui::Context)> Screen<F> {
 
     fn settle(&mut self) -> Texts {
         for _ in 0..3 {
-            self.frame(Vec::new());
+            let _ = self.frame(Vec::new());
         }
         self.frame(Vec::new())
     }
@@ -71,15 +73,25 @@ impl<F: FnMut(&egui::Context)> Screen<F> {
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        self.frame(vec![egui::Event::PointerMoved(at)]);
-        self.frame(vec![press(true)]);
-        self.frame(vec![press(false)]);
+        let _ = self.frame(vec![egui::Event::PointerMoved(at)]);
+        let _ = self.frame(vec![press(true)]);
+        let _ = self.frame(vec![press(false)]);
         self.settle()
     }
 
     fn click_text(&mut self, seen: &Texts, label: &str) -> Texts {
         let at = find(seen, label).center();
         self.click(at, egui::PointerButton::Primary)
+    }
+
+    fn wheel_at(&mut self, at: egui::Pos2, dy: f32) -> Texts {
+        let _ = self.frame(vec![egui::Event::PointerMoved(at)]);
+        let _ = self.frame(vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, dy),
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        self.settle()
     }
 }
 
@@ -88,7 +100,6 @@ fn texts(shape: &egui::Shape, clip: egui::Rect, out: &mut Texts) {
         egui::Shape::Text(t) => {
             let rect = t.galley.rect.translate(t.pos.to_vec2());
             if clip.expand(0.5).contains(rect.center()) {
-                // What the scroll area shows of it.
                 out.push((t.galley.text().to_string(), rect.intersect(clip)));
             }
         }
@@ -142,31 +153,42 @@ fn thirty_playlists() -> Vec<ytm_core::PlaylistSummary> {
         .collect()
 }
 
-/// The right end of the player bar, holding the "•••" menu.
+/// The right end of the player bar, holding the `…` SVG menu button at the far right.
 fn player_menu(
     ctx: &egui::Context,
     item: &PlayableItem,
     queue: &PlayQueue,
     snap: &PlayerSnapshot,
+    playlists: &[ytm_core::PlaylistSummary],
     effects: &mut AudioEffects,
+    more_btn_pos: &Cell<egui::Pos2>,
 ) {
+    let pal = Palette::ultra_dark(AccentPalette::Emerald);
     egui::TopBottomPanel::bottom("bar").show(ctx, |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let right_edge = ui.max_rect().right();
+            let center_y = ui.max_rect().center().y;
+            more_btn_pos.set(egui::pos2(right_edge - 16.0, center_y));
             render_right_controls(
                 ui,
                 RightControlsCtx {
                     lang: ResolvedLang::En,
+                    pal: &pal,
                     current: Some(item),
+                    liked: false,
                     queue,
                     snap,
                     muted: false,
                     right_drawer: RightDrawerTab::default(),
+                    mini_player_open: false,
                     favourite_playlist_id: None,
-                    playlists: &[],
+                    playlists,
                     current_effects: effects,
-                    show_secondary_inline: false,
-                    show_codec_badge: false,
+                    show_volume_rail: false,
                     volume_width: 0.0,
+                    show_right_extras_inline: false,
+                    shuffle_repeat_in_menu: true,
+                    like_in_menu: true,
                 },
                 &mut PlayerBarOutcome::default(),
             );
@@ -181,29 +203,24 @@ fn the_player_menu_never_covers_its_own_entries() {
     let queue = PlayQueue::default();
     let snap = PlayerSnapshot::default();
     let mut effects = AudioEffects::default();
+    let more_at = Rc::new(Cell::new(egui::Pos2::ZERO));
+    let more_ref = Rc::clone(&more_at);
     let mut screen = Screen::new(|ctx| {
-        player_menu(ctx, &item, &queue, &snap, &mut effects);
+        player_menu(ctx, &item, &queue, &snap, &[], &mut effects, &more_ref);
     });
-    let closed = screen.settle();
-    let open = screen.click_text(&closed, "•••");
-    let entries = ["Radio", "YouTube Links", "Audio FX / EQ / Timer"];
+    let _closed = screen.settle();
+    let open = screen.click(more_at.get(), egui::PointerButton::Primary);
+    let entries = ["Radio", "Add to playlist", "YouTube Links"];
     assert_readable(&open, &entries);
 
     let links = screen.click_text(&open, "YouTube Links");
     assert_readable(&links, &entries);
+    let links = screen.wheel_at(find(&links, "YouTube Links").center(), -600.0);
     find(&links, "Copy link");
 
     let fx = screen.click_text(&links, "Audio FX / EQ / Timer");
     assert_readable(&fx, &[]);
-    // Taller than the window now: the last timer is reached by scrolling.
-    let over_menu = find(&fx, "Flat").center();
-    screen.frame(vec![egui::Event::PointerMoved(over_menu)]);
-    screen.frame(vec![egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -2000.0),
-        modifiers: egui::Modifiers::NONE,
-    }]);
-    let scrolled = screen.settle();
+    let scrolled = screen.wheel_at(find(&fx, "Audio FX / EQ / Timer").center(), -2000.0);
     assert_readable(&scrolled, &[]);
     find(&scrolled, "120 min");
 }
@@ -257,63 +274,45 @@ fn a_reopened_menu_starts_at_its_first_entry() {
     let queue = PlayQueue::default();
     let snap = PlayerSnapshot::default();
     let mut effects = AudioEffects::default();
+    let more_at = Rc::new(Cell::new(egui::Pos2::ZERO));
+    let more_ref = Rc::clone(&more_at);
     let mut screen = Screen::new(|ctx| {
-        player_menu(ctx, &item, &queue, &snap, &mut effects);
+        player_menu(ctx, &item, &queue, &snap, &[], &mut effects, &more_ref);
     });
-    let closed = screen.settle();
-    let open = screen.click_text(&closed, "•••");
+    let _closed = screen.settle();
+    let open = screen.click(more_at.get(), egui::PointerButton::Primary);
     let fx = screen.click_text(&open, "Audio FX / EQ / Timer");
-    screen.frame(vec![egui::Event::PointerMoved(find(&fx, "Flat").center())]);
-    screen.frame(vec![egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -2000.0),
-        modifiers: egui::Modifiers::NONE,
-    }]);
-    let scrolled = screen.settle();
-    // Close with the button that opened it, then open it again.
-    let shut = screen.click_text(&scrolled, "•••");
+    let _scrolled = screen.wheel_at(find(&fx, "Audio FX / EQ / Timer").center(), -2000.0);
+    let shut = screen.click(more_at.get(), egui::PointerButton::Primary);
     assert!(shut.iter().all(|(t, _)| t != "Radio"), "{shut:?}");
-    let again = screen.click_text(&shut, "•••");
+    let again = screen.click(more_at.get(), egui::PointerButton::Primary);
     find(&again, "Radio");
 }
 
 #[test]
-fn a_long_playlist_list_scrolls_inside_the_window() {
+fn a_long_playlist_list_in_more_menu_scrolls_inside_the_window() {
     let playlists = thirty_playlists();
     let item = PlayableItem::from(&track());
     let queue = PlayQueue::default();
-    let favorites = std::collections::HashSet::new();
-    let mut staged = SyncQueue::default();
-    let mut toast = None;
+    let snap = PlayerSnapshot::default();
+    let mut effects = AudioEffects::default();
+    let more_at = Rc::new(Cell::new(egui::Pos2::ZERO));
+    let more_ref = Rc::clone(&more_at);
     let mut screen = Screen::new(|ctx| {
-        egui::TopBottomPanel::bottom("bar").show(ctx, |ui| {
-            render_left_track_info(
-                ui,
-                LeftTrackCtx {
-                    lang: ResolvedLang::En,
-                    current: Some(&item),
-                    queue: &queue,
-                    playlists: &playlists,
-                    art_tex: None,
-                    sync_queue: &mut staged,
-                    toast: &mut toast,
-                    favorite_ids: &favorites,
-                },
-                &mut PlayerBarOutcome::default(),
-            );
-        });
+        player_menu(
+            ctx,
+            &item,
+            &queue,
+            &snap,
+            &playlists,
+            &mut effects,
+            &more_ref,
+        );
     });
-    let closed = screen.settle();
-    let open = screen.click_text(&closed, "+");
-    screen.frame(vec![egui::Event::PointerMoved(
-        find(&open, "Playlist number 1").center(),
-    )]);
-    screen.frame(vec![egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -3000.0),
-        modifiers: egui::Modifiers::NONE,
-    }]);
-    let scrolled = screen.settle();
+    let _closed = screen.settle();
+    let open = screen.click(more_at.get(), egui::PointerButton::Primary);
+    let expanded = screen.click_text(&open, "Add to playlist");
+    let scrolled = screen.wheel_at(find(&expanded, "Playlist number 1").center(), -3000.0);
     find(&scrolled, "Playlist number 29");
     assert_readable(&scrolled, &[]);
 }

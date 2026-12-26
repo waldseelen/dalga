@@ -3,10 +3,10 @@ use eframe::egui;
 use crate::contracts::{MiniPlayerGeometry, MiniPlayerMode};
 
 pub const MINI_DEFAULT_WIDTH: f32 = 360.0;
-pub const MINI_COMPACT_HEIGHT: f32 = 136.0;
-pub const MINI_EXPANDED_HEIGHT: f32 = 318.0;
+pub const MINI_COMPACT_HEIGHT: f32 = 112.0;
+pub const MINI_EXPANDED_HEIGHT: f32 = 296.0;
 pub const MINI_MIN_WIDTH: f32 = 300.0;
-pub const MINI_MIN_HEIGHT: f32 = 124.0;
+pub const MINI_MIN_HEIGHT: f32 = 96.0;
 pub const MINI_SNAP_THRESHOLD: f32 = 18.0;
 pub const MINI_EDGE_MARGIN: f32 = 12.0;
 
