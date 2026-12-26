@@ -153,6 +153,7 @@ impl YtmGuiApp {
             explicit_quit: false,
             first_frame_logged: false,
             egui_ctx,
+            recall: Default::default(),
         }
     }
 }

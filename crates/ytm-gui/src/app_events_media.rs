@@ -72,12 +72,12 @@ impl YtmGuiApp {
 pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
     match ev {
         WorkerEvent::GuiConfigLoaded(cfg) => {
-            // The saved mode picks the first tab. Only the first config has no mode before it.
+            // The view left open, else the saved mode, picks the first tab. Only the first config
+            // has no mode before it.
             if app.gui_config.app_mode.is_none()
                 && let Some(mode) = cfg.app_mode
             {
-                app.active_tab = mode.tab();
-                app.nav_history = crate::navigation::NavHistory::new(app.active_tab, None);
+                crate::last_view::open(app, mode, cfg.last_view.as_deref());
             }
             app.mutation_policy = cfg.mutation_policy;
             app.audio_quality = cfg.audio_quality;
@@ -95,6 +95,7 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
                 request_local_index_and_favorites(app);
             }
             app.gui_config = cfg;
+            crate::last_view::watch(app);
         }
         WorkerEvent::GuiConfigSaved { folders_changed } => {
             app.tray_ctrl

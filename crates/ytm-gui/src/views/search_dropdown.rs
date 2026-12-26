@@ -204,7 +204,14 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
                         };
                         ui.horizontal(|ui| {
                             paint_icon(ui, icon, 13.0, palette.text_muted);
-                            if ui.selectable_label(selected, label).clicked() {
+                            let row = ui.selectable_label(selected, label);
+                            if let DropdownItem::Track(track) = item {
+                                crate::play_ahead::mark(&row, &track.video_id);
+                                if selected {
+                                    crate::play_ahead::mark_focused(ui.ctx(), &track.video_id);
+                                }
+                            }
+                            if row.clicked() {
                                 chosen = Some(item.clone());
                             }
                         });

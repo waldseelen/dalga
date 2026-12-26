@@ -13,7 +13,7 @@ use crate::player_ipc::{
     resolve_mpv_binary, spawn_ipc_reader, write_json_line,
 };
 use crate::player_ipc_channel::{CommandPipe, connect_mpv_ipc};
-use crate::player_preload::ANON_AUDIO_CLIENTS;
+use crate::player_preload::{ANON_AUDIO_CLIENTS, SIGNED_IN_CLIENTS};
 use crate::process_util::silent_std_command;
 
 use super::{MpvRuntime, set_spawn_error};
@@ -172,10 +172,9 @@ pub(crate) fn build_mpv_args(
         ));
     }
     if let Some(jar) = cookie_jar {
-        args.push(
-            "--ytdl-raw-options-append=extractor-args=youtube:player_client=web_music,tv,android"
-                .into(),
-        );
+        args.push(format!(
+            "--ytdl-raw-options-append=extractor-args={SIGNED_IN_CLIENTS}"
+        ));
         args.push(format!(
             "--ytdl-raw-options-append=cookies={}",
             jar.display()

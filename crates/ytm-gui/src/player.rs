@@ -12,6 +12,7 @@ use crate::media_source::{MediaSource, PlayableItem};
 use crate::play_latency::PlayLatency;
 use crate::playback_retry::RetryState;
 pub use crate::player_ipc::PlaybackErrorKind;
+use crate::player_preload::Urgency;
 
 #[path = "player_actor.rs"]
 mod actor;
@@ -119,6 +120,8 @@ pub struct PlayerSnapshot {
     pub sleep_deadline: Option<Instant>,
     /// The sleep timer fired and nobody has asked for playback since.
     pub asleep: bool,
+    /// mpv was given a resolved stream URL, not the page: if it fails, load the page once.
+    pub direct_stream: bool,
 }
 
 impl Default for PlayerSnapshot {
@@ -145,6 +148,7 @@ impl Default for PlayerSnapshot {
             live_since: None,
             sleep_deadline: None,
             asleep: false,
+            direct_stream: false,
         }
     }
 }
@@ -221,6 +225,7 @@ impl PlayerController {
             snap.current_source = Some(item.source.clone());
             snap.latency.begin(&item.source, Instant::now());
             snap.awaiting_loadfile = true;
+            snap.direct_stream = false;
             snap.reset_media();
         }
     }
@@ -264,11 +269,21 @@ impl PlayerController {
         let _ = self.cmd_tx.send(ActorCmd::Reload);
     }
 
-    /// Pre-append the upcoming `video_id` into `mpv` for gapless transition.
+    /// Resolve the stream URL of the queue item after this one.
     pub fn prefetch_next(&self, video_id: &str) {
         if !video_id.trim().is_empty() {
             let _ = self.cmd_tx.send(ActorCmd::PrefetchNext {
                 video_id: video_id.to_string(),
+            });
+        }
+    }
+
+    /// Resolve the stream URL of a row the person is about to play.
+    pub(crate) fn resolve_ahead(&self, video_id: &str, urgency: Urgency) {
+        if !video_id.trim().is_empty() {
+            let _ = self.cmd_tx.send(ActorCmd::ResolveAhead {
+                video_id: video_id.to_string(),
+                urgency,
             });
         }
     }

@@ -216,6 +216,9 @@ fn render_queue_table(
                             .truncate()
                             .sense(egui::Sense::click()),
                         );
+                        if let Some(id) = t.video_id() {
+                            crate::play_ahead::mark(&resp, id);
+                        }
                         if resp.double_clicked() {
                             *jump_to = Some(idx);
                         }

@@ -93,6 +93,8 @@ pub enum WorkerCmd {
     SaveStagedOps(Vec<StagedEntry>),
     SavePlaybackSession(Box<crate::play_queue::PlayQueueSnapshot>),
     UpdateGuiConfig(GuiAppConfig),
+    /// Store the open view in `config.toml`, without a message.
+    SaveLastView(String),
     SetLikeStatus {
         video_id: String,
         liked: bool,

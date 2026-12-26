@@ -7,6 +7,9 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ### Added
 
+- **YouTube tracks start almost at once** when the pointer rested on them or they were selected a few seconds before: the stream is resolved ahead of the click.
+- **The app reopens where you left off:** tab, sub-view and open playlist.
+- **Turkish text** on the main screens, tabs, tooltips, search and queue.
 - **System status in the ribbon popup:** account, YouTube, library, playback, radio list, local files, downloads, cache and background tasks, with "not checked yet" where nothing is known.
 - **Long playlists show their first page while the rest loads** (play only until complete).
 - **Screen-reader names** for icon-only buttons in the player bar, mini player, local favourites and radio stations.

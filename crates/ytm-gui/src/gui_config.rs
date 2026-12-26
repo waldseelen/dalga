@@ -101,6 +101,9 @@ pub struct GuiAppConfig {
     pub system_check_done: bool,
     #[serde(default)]
     pub app_mode: Option<AppMode>,
+    /// The view open last (tab, sub-view, playlist); unknown values are ignored on load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_view: Option<String>,
     #[serde(default)]
     pub nav_collapsed: bool,
     #[serde(default)]
@@ -141,6 +144,7 @@ impl Default for GuiAppConfig {
             watched_folders: Vec::new(),
             system_check_done: false,
             app_mode: None,
+            last_view: None,
             nav_collapsed: false,
             custom_log_dir: None,
             inspect_columns: Box::default(),

@@ -192,6 +192,7 @@ async fn handle_cmd(
             crate::worker_config::save_config(&state.paths, &state.config, tx);
             emit_audio_config(state, tx);
         }
+        WorkerCmd::SaveLastView(view) => crate::worker_config::save_last_view(state, view),
         WorkerCmd::UpdateGuiConfig(new_cfg) => {
             crate::worker_config::apply_update(state, new_cfg, tx);
         }

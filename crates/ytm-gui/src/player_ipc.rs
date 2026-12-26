@@ -200,6 +200,12 @@ pub(crate) fn apply_ipc_event_throttled(
             match reason {
                 // A live stream has no end: the station closed the connection.
                 "eof" if snap.is_live => stream_failed(&mut snap, PlaybackErrorKind::Network, now),
+                // A resolved URL that does not open (e.g. 403): reload, which asks for the page.
+                "error" if snap.direct_stream && snap.state.is_connecting() => {
+                    snap.direct_stream = false;
+                    snap.retry_at = Some(now);
+                    true
+                }
                 "eof" => {
                     snap.ended_counter = snap.ended_counter.saturating_add(1);
                     snap.latency.skip_next();

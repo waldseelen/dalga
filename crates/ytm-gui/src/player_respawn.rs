@@ -64,6 +64,9 @@ pub(super) fn respawn_preserving_position<R: MpvRuntime>(
         };
         snap.last_error_kind = None;
         snap.position_sec = resume.saved_pos;
+        // A click that was still waiting for its URL is loaded from here.
+        snap.awaiting_loadfile = false;
+        snap.direct_stream = false;
     }
     if let Err(wait) = gate.check(Instant::now()) {
         set_spawn_error(snapshot, ctx, spawn_held_back(wait));

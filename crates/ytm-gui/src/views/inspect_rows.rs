@@ -191,6 +191,7 @@ pub fn render_inspect_rows(
                             },
                         );
                         let r = title_resp.response.interact(egui::Sense::click());
+                        crate::play_ahead::mark(&r, &t.video_id);
                         if r.double_clicked() {
                             out.play_actions.push(PlayAction::PlayFromList {
                                 tracks: visible.iter().copied().cloned().collect(),
@@ -301,6 +302,12 @@ pub fn render_inspect_rows(
                     row.col(|ui| render_status_cell(ui, &t.availability));
                 }
             }
+        }
+        // Resolve ahead for the row pointed at or under the keyboard cursor.
+        let whole = row.response();
+        crate::play_ahead::mark(&whole, &t.video_id);
+        if is_focused {
+            crate::play_ahead::mark_focused(&whole.ctx, &t.video_id);
         }
     });
 

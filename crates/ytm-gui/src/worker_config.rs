@@ -118,6 +118,7 @@ fn deliberate_settings(cfg: &GuiAppConfig) -> Option<String> {
         }),
         system_check_done: defaults.system_check_done,
         app_mode: defaults.app_mode,
+        last_view: defaults.last_view,
         theme_mode: defaults.theme_mode,
         ..cfg.clone()
     })
@@ -133,7 +134,19 @@ fn background_values_changed(old: &GuiAppConfig, new: &GuiAppConfig) -> bool {
         || old.inspect_columns != new.inspect_columns
         || old.system_check_done != new.system_check_done
         || old.app_mode != new.app_mode
+        || old.last_view != new.last_view
         || old.theme_mode != new.theme_mode
+}
+
+/// Keep the open view. It is written often, so it says nothing, not even on failure.
+pub(crate) fn save_last_view(state: &mut crate::worker::BackendState, view: String) {
+    if state.config.last_view.as_ref() == Some(&view) {
+        return;
+    }
+    state.config.last_view = Some(view);
+    if let Err(e) = crate::auth_store::save_gui_config(&state.paths, &state.config) {
+        tracing::warn!(error = %e, "the open view could not be saved");
+    }
 }
 
 /// Apply and save the UI's settings. The UI already shows them, so only what it cannot know is

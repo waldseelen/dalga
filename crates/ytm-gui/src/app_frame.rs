@@ -251,6 +251,9 @@ pub(crate) fn finish_frame(
     app.search_controller.send_catalog(&app.cmd_tx);
     crate::window_lifecycle::process_tray_and_close(ctx, app);
     crate::views::mini_player_view::show_mini_player_viewport(ctx, app);
+    // After every list has marked its rows.
+    crate::play_ahead::run(app, ctx);
+    crate::last_view::remember(app, ctx);
     #[cfg(feature = "screenshot-harness")]
     if (!app.mini_player.open || ctx.embed_viewports())
         && crate::screenshot_seed::maybe_capture_screenshot(ctx, ctx)

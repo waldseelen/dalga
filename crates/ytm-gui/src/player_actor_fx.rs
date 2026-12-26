@@ -3,7 +3,7 @@
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use serde_json::json;
@@ -29,24 +29,33 @@ impl Effects {
     }
 }
 
-/// The next command, pausing playback if the sleep timer runs out first. Only an armed timer
-/// makes the actor wake on its own; otherwise it blocks, with or without a UI.
+/// The next command, pausing playback if the sleep timer runs out first. `Some(None)` means
+/// `poll` passed without one. Only an armed timer or a `poll` makes the actor wake on its own;
+/// otherwise it blocks, with or without a UI. `None` ends the actor.
 pub(super) fn next_command<R: MpvRuntime>(
     cmd_rx: &Receiver<ActorCmd>,
     snapshot: &Arc<Mutex<PlayerSnapshot>>,
     ctx: Option<&egui::Context>,
     runtime: &mut R,
-) -> Option<ActorCmd> {
+    poll: Option<Duration>,
+) -> Option<Option<ActorCmd>> {
     loop {
-        let Some(deadline) = snapshot.lock().ok().and_then(|snap| snap.sleep_deadline) else {
-            return cmd_rx.recv().ok();
+        let deadline = snapshot.lock().ok().and_then(|snap| snap.sleep_deadline);
+        let sleep_in = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+        let Some(wait) = [sleep_in, poll].into_iter().flatten().min() else {
+            return cmd_rx.recv().ok().map(Some);
         };
-        match cmd_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-            Ok(cmd) => return Some(cmd),
+        match cmd_rx.recv_timeout(wait) {
+            Ok(cmd) => return Some(Some(cmd)),
             Err(RecvTimeoutError::Disconnected) => return None,
             Err(RecvTimeoutError::Timeout) => {
-                fall_asleep(snapshot, runtime, Instant::now());
-                request_repaint(ctx);
+                if deadline.is_some_and(|d| Instant::now() >= d) {
+                    fall_asleep(snapshot, runtime, Instant::now());
+                    request_repaint(ctx);
+                }
+                if poll.is_some() {
+                    return Some(None);
+                }
             }
         }
     }

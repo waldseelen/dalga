@@ -40,6 +40,7 @@ pub(crate) fn render_track_row(
         ],
         egui::Stroke::new(1.0_f32, ui.visuals().widgets.noninteractive.bg_stroke.color),
     );
+    crate::play_ahead::mark(&row_resp, &track.video_id);
     if row_resp.double_clicked() {
         env.actions.push(PlayAction::PlayFromList {
             tracks: list.to_vec(),
@@ -90,6 +91,7 @@ pub(crate) fn render_track_row(
                         .sense(egui::Sense::click()),
                 )
                 .on_hover_text("Double-click to play • Right-click for menu");
+            crate::play_ahead::mark(&title_resp, &track.video_id);
             if title_resp.double_clicked() {
                 env.actions.push(PlayAction::PlayFromList {
                     tracks: list.to_vec(),

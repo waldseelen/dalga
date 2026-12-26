@@ -41,6 +41,11 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             req_id,
             country_code: app.radio.selected_country.clone(),
         });
+        // Reopened on Explore: its tags are otherwise loaded by the tab click.
+        if app.radio.sub_view == RadioSubView::Explore {
+            app.radio.top_tags = AsyncState::Loading("Loading top tags...".to_string());
+            let _ = app.cmd_tx.send(WorkerCmd::RadioLoadTopTags);
+        }
     }
 
     show_header(ui, lang, app);

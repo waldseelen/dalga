@@ -68,6 +68,9 @@ pub(crate) fn render_continue_card(ui: &mut egui::Ui, queue: &PlayQueue, env: &m
         .response
         .interact(egui::Sense::click());
 
+    if let Some(id) = track.video_id() {
+        crate::play_ahead::mark(&resp, id);
+    }
     attach_context_menu(
         &resp,
         || ContextTarget::Track {
@@ -185,6 +188,11 @@ pub(crate) fn render_shelf_card(ui: &mut egui::Ui, card: &BrowseCard, env: &mut 
         .response
         .interact(egui::Sense::click());
 
+    if card.kind == BrowseCardKind::Track
+        && let Some(id) = &card.video_id
+    {
+        crate::play_ahead::mark(&resp, id);
+    }
     if resp.clicked() {
         match card.kind {
             BrowseCardKind::Track => {

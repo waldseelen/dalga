@@ -1,70 +1,32 @@
-use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::auth_store::{AudioQuality, remove_mpv_cookie_jar_at};
+use crate::auth_store::remove_mpv_cookie_jar_at;
 use crate::media_source::MediaSource;
-use crate::playback_retry::SpawnGate;
 use crate::player::{PlaybackErrorKind, PlayerSnapshot, PlayerState};
 use crate::player_preload::PreloadCache;
 
 #[path = "player_actor_fx.rs"]
 mod fx;
+#[path = "player_actor_play.rs"]
+mod play;
 #[path = "player_process.rs"]
 mod process;
 #[path = "player_respawn.rs"]
 mod respawn;
+#[path = "player_actor_types.rs"]
+mod types;
 
-use respawn::{
-    SpawnCtx, capture_resume_state, load_file, respawn_preserving_position, spawn_held_back,
-};
+use play::{JOIN_POLL, Loader};
+use respawn::{SpawnCtx, capture_resume_state, respawn_preserving_position, spawn_held_back};
+use types::ActorCfg;
+pub(crate) use types::{ActorCmd, MpvRuntime, should_defer_configure};
 
 use process::RealMpvRuntime;
-
-pub(crate) enum ActorCmd {
-    Configure {
-        cookie_jar: Option<PathBuf>,
-        quality: AudioQuality,
-    },
-    ApplyPendingConfigure,
-    Play {
-        source: MediaSource,
-    },
-    /// Re-issue the current source load after a transient stream failure (R6).
-    Reload,
-    PrefetchNext {
-        video_id: String,
-    },
-    Ipc(Value),
-    SetAudioFilters(String),
-    SetPlaybackSpeed(f64),
-    SetSleepTimer(Duration),
-    CancelSleepTimer,
-    SetVideoMode(bool),
-    Stop,
-    Shutdown,
-}
-
-pub(crate) trait MpvRuntime {
-    fn is_alive(&mut self) -> bool;
-    fn spawn(
-        &mut self,
-        vol: f64,
-        cookie_jar: Option<&Path>,
-        quality: AudioQuality,
-        video_mode: bool,
-    ) -> Result<(), PlaybackErrorKind>;
-    fn send(&mut self, value: &Value) -> bool;
-    fn shutdown(&mut self);
-}
-
-pub(crate) fn should_defer_configure(state: &PlayerState) -> bool {
-    state.is_active()
-}
 
 fn watch_url(video_id: &str) -> String {
     format!("https://www.youtube.com/watch?v={video_id}")
@@ -99,32 +61,6 @@ fn set_spawn_error(
     request_repaint(ctx);
 }
 
-#[derive(Default)]
-struct ActorCfg {
-    cookie_jar: Option<PathBuf>,
-    quality: AudioQuality,
-    pending: Option<(Option<PathBuf>, AudioQuality)>,
-    prefetched_video_id: Option<String>,
-    preload_cache: PreloadCache,
-    spawn_gate: SpawnGate,
-    effects: fx::Effects,
-}
-
-impl ActorCfg {
-    fn apply_pending<R: MpvRuntime>(&mut self, runtime: &mut R, snap: &Arc<Mutex<PlayerSnapshot>>) {
-        if let Some((jar, qual)) = self.pending.take() {
-            self.cookie_jar = jar;
-            self.quality = qual;
-            self.prefetched_video_id = None;
-            self.preload_cache.clear();
-            if let Ok(mut s) = snap.lock() {
-                s.pending_configure = None;
-            }
-            runtime.shutdown();
-        }
-    }
-}
-
 pub(crate) fn run_mpv_actor(
     cmd_rx: Receiver<ActorCmd>,
     snapshot: Arc<Mutex<PlayerSnapshot>>,
@@ -140,11 +76,46 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
     ctx: Option<egui::Context>,
     runtime: &mut R,
 ) {
-    let mut cfg = ActorCfg::default();
+    let cache = PreloadCache::default();
+    run_mpv_actor_resolving(cmd_rx, snapshot, ctx, runtime, cache, play::JOIN_LIMIT);
+}
+
+/// The actor with its resolver and join limit given by the caller.
+pub(crate) fn run_mpv_actor_resolving<R: MpvRuntime>(
+    cmd_rx: Receiver<ActorCmd>,
+    snapshot: Arc<Mutex<PlayerSnapshot>>,
+    ctx: Option<egui::Context>,
+    runtime: &mut R,
+    preload_cache: PreloadCache,
+    join_limit: Duration,
+) {
+    let mut cfg = ActorCfg {
+        preload_cache,
+        ..ActorCfg::default()
+    };
     let mut current_source: Option<MediaSource> = None;
     let mut video_mode = false;
+    // A click waiting for its stream URL.
+    let mut joining = None;
 
-    while let Some(cmd) = fx::next_command(&cmd_rx, &snapshot, ctx.as_ref(), runtime) {
+    loop {
+        let poll = joining.as_ref().map(|_| JOIN_POLL);
+        let Some(wake) = fx::next_command(&cmd_rx, &snapshot, ctx.as_ref(), runtime, poll) else {
+            break;
+        };
+        if joining.is_some() {
+            Loader {
+                cache: &cfg.preload_cache,
+                runtime: &mut *runtime,
+                snapshot: &snapshot,
+                ctx: ctx.as_ref(),
+                join_limit,
+            }
+            .settle(&mut joining);
+        }
+        let Some(cmd) = wake else {
+            continue;
+        };
         match cmd {
             ActorCmd::Shutdown => break,
             ActorCmd::Configure {
@@ -176,6 +147,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 if cfg.pending.is_none() {
                     continue;
                 }
+                joining = None;
                 let resume = capture_resume_state(&snapshot);
                 cfg.apply_pending(runtime, &snapshot);
                 let spawn_ctx = SpawnCtx {
@@ -196,8 +168,10 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 request_repaint(ctx.as_ref());
             }
             ActorCmd::Play { source } => {
-                // Skipping: a lookahead resolve for the old queue position is now wasted work.
-                cfg.preload_cache.cancel_in_flight();
+                joining = None;
+                // A lookahead resolve for anything but this click is now wasted work.
+                let keep = source.video_id().filter(|_| !video_mode);
+                cfg.preload_cache.cancel_except(keep);
                 let requested = source.clone();
                 // The vetted (normalised) source replaces the original, so mpv, Reload and
                 // respawn all use exactly the string that passed the SSRF guard.
@@ -249,38 +223,46 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                     }
                 }
                 cfg.prefetched_video_id = None;
-                let target = match &source {
-                    MediaSource::YouTube { video_id } if !video_mode => cfg
-                        .preload_cache
-                        .get(video_id)
-                        .unwrap_or_else(|| load_target(&source)),
-                    _ => load_target(&source),
+                current_source = Some(source.clone());
+                let mut loader = Loader {
+                    cache: &cfg.preload_cache,
+                    runtime: &mut *runtime,
+                    snapshot: &snapshot,
+                    ctx: ctx.as_ref(),
+                    join_limit,
                 };
-                tracing::debug!(
-                    source_kind = crate::play_latency::source_kind(&source),
-                    "mpv loadfile"
-                );
-                current_source = Some(source);
-                // Events from here on belong to the new file, unless a newer item was marked.
-                if let Ok(mut snap) = snapshot.lock()
-                    && snap.current_source.as_ref() == Some(&requested)
-                {
-                    snap.awaiting_loadfile = false;
+                match source.video_id() {
+                    Some(id) if !video_mode => {
+                        let id = id.to_string();
+                        joining = loader.youtube(source, id);
+                    }
+                    _ => loader.load(&requested, &load_target(&source), false),
                 }
-                load_file(&target, runtime, &snapshot, ctx.as_ref());
             }
             ActorCmd::Reload => {
                 // A retry asked for just before the sleep timer fired must not start anything.
                 if snapshot.lock().is_ok_and(|s| s.asleep) {
                     continue;
                 }
+                joining = None;
                 // Vetted again: the LAN switch may have changed since the station was started.
                 match current_source
                     .clone()
                     .map(crate::player_target::vet_radio_source)
                 {
                     Some(Ok(source)) => {
-                        load_file(&load_target(&source), runtime, &snapshot, ctx.as_ref());
+                        // A ready URL that failed is not used again; mpv resolves the page anew.
+                        if let Some(id) = source.video_id() {
+                            cfg.preload_cache.reject(id);
+                        }
+                        Loader {
+                            cache: &cfg.preload_cache,
+                            runtime: &mut *runtime,
+                            snapshot: &snapshot,
+                            ctx: ctx.as_ref(),
+                            join_limit,
+                        }
+                        .load(&source, &load_target(&source), false);
                     }
                     Some(Err(message)) => {
                         let kind = PlaybackErrorKind::Other(message);
@@ -292,8 +274,17 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
             ActorCmd::PrefetchNext { video_id } => {
                 if !video_mode && cfg.prefetched_video_id.as_deref() != Some(video_id.as_str()) {
                     cfg.prefetched_video_id = Some(video_id.clone());
+                    cfg.preload_cache.prefetch_next(cfg.request(video_id));
+                }
+            }
+            ActorCmd::ResolveAhead { video_id, urgency } => {
+                // The item on the player is loading or loaded already.
+                let current = snapshot.lock().is_ok_and(|s| {
+                    s.state.is_active() && s.state.video_id() == Some(video_id.as_str())
+                });
+                if !video_mode && !current {
                     cfg.preload_cache
-                        .prefetch(video_id, cfg.cookie_jar.clone(), cfg.quality);
+                        .prefetch_intent(cfg.request(video_id), urgency);
                 }
             }
             ActorCmd::Ipc(val) => {
@@ -323,6 +314,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 if video_mode == enable {
                     continue;
                 }
+                joining = None;
                 let resume = capture_resume_state(&snapshot);
                 video_mode = enable;
                 cfg.prefetched_video_id = None;
@@ -348,6 +340,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                 request_repaint(ctx.as_ref());
             }
             ActorCmd::Stop => {
+                joining = None;
                 cfg.prefetched_video_id = None;
                 let _ = runtime.send(&json!({ "command": ["stop"] }));
                 cfg.apply_pending(runtime, &snapshot);
@@ -355,6 +348,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
         }
     }
 
+    cfg.preload_cache.clear();
     runtime.shutdown();
     if let Some(jar) = cfg.cookie_jar.as_deref() {
         remove_mpv_cookie_jar_at(jar);
@@ -372,3 +366,7 @@ mod spawn_gate_tests;
 #[cfg(test)]
 #[path = "player_actor_fx_tests.rs"]
 mod fx_tests;
+
+#[cfg(test)]
+#[path = "player_join_tests.rs"]
+mod join_tests;

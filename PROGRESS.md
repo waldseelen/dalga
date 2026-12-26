@@ -4,6 +4,17 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-26 — YouTube Resolved Before the Click, Reopen on the Last View (local commit on `master`, unpushed)
+
+- **Perf (click to sound, signed in, owner's account, release build, `ao=null`):** before 5,676 and 5,560 ms (owner's own session, `click to audio` log), of which about 5.55 s was `yt-dlp`. Now, restored track: 126 ms when played 9 s after launch (URL ready), 3,269 ms when played 2.5 s after launch (joined the running resolve). n=1 each.
+- **How:** a click, a pointer resting 250 ms or keyboard focus on a YouTube row starts the resolve (`play_ahead.rs`, one rule for all lists); a play joins a running resolve for up to 10 s, then falls back to mpv's own path. The restored track is resolved after launch only when YouTube is in use. A URL that fails to open is replaced once by the watch page.
+- **Dropped:** other player clients. Signed-in resolves took 4.6–5.1 s whichever was asked (3 videos); `tv` alone failed; clients without login are faster but lose the Premium format (774, about 256 kbps).
+- **Fixed:** a cancelled `yt-dlp` lived on in its second process on Windows. Each background resolve gets its own copy of the cookie jar (`player_resolve.rs`), because `yt-dlp` rewrites the jar on exit and may now be killed at that moment.
+- **Reopen:** `last_view` in `config.toml` keeps tab, sub-view and open playlist. Checked live for a YouTube tab with a saved Radio mode: login and library were loaded.
+- **Owner's session, new build:** `run_native` → first frame 157–187 ms warm; playlist of 1,934 tracks: first page 984 ms, complete 14,571 ms.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 608 passed / 0 failed, `frame_budget --check` BUDGET OK.
+- **Not verified:** hover and row clicks in the live app (tests only); a 403 from a real stream URL; Linux, where a cancelled resolve kills only the direct process.
+
 ## 2026-12-26 — Screen Pass: Turkish Text, Clear Labels, Theme Colours (local commit on `master`, unpushed)
 
 - Tab names, tooltips, search, queue, playlist view and the pending-changes bar follow the interface language; one-off texts use `i18n::txt(lang, tr, en)`. Still English only: the inside of Sort, Set Algebra, Snapshots and other Studio tools.

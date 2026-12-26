@@ -57,7 +57,9 @@ pub(crate) fn render_mini_expanded_search(
                     });
                 }
                 let label = format!("{} — {}", t.title, t.primary_artist_name().unwrap_or("-"));
-                if ui.selectable_label(false, label).clicked() {
+                let row = ui.selectable_label(false, label);
+                crate::play_ahead::mark(&row, &t.video_id);
+                if row.clicked() {
                     actions.push(PlayAction::PlayFromList {
                         tracks: top_songs.clone(),
                         start_idx: idx,

@@ -29,7 +29,8 @@ pub enum BoundedRunError {
 /// Run `cmd` to completion, but kill it when `timeout` passes or `cancel` turns true.
 ///
 /// stdout/stderr are drained on helper threads so a chatty child cannot block on a full pipe; the
-/// child is always killed and reaped on the error paths (no orphan processes).
+/// child is always killed and reaped on the error paths (no orphan processes). On Windows the
+/// processes it started end with it: `yt-dlp.exe` does its work in a second one.
 pub fn run_bounded(
     mut cmd: std::process::Command,
     timeout: std::time::Duration,
@@ -41,6 +42,8 @@ pub fn run_bounded(
 
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(BoundedRunError::Spawn)?;
+    #[cfg(windows)]
+    let job = WinJobObject::attach_child(&child);
     fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
         std::thread::spawn(move || {
             let mut buf = Vec::new();
@@ -77,6 +80,9 @@ pub fn run_bounded(
             None
         };
         if let Some(reason) = stop {
+            // Before the joins: a surviving grandchild would keep the pipes open.
+            #[cfg(windows)]
+            drop(job);
             let _ = child.kill();
             let _ = child.wait();
             let _ = out.join();
@@ -232,6 +238,24 @@ mod tests {
         let res = run_bounded(sleeper(), std::time::Duration::from_millis(300), &cancel);
         assert!(matches!(res, Err(BoundedRunError::TimedOut)), "{res:?}");
         // Before the bound a hung yt-dlp blocked its thread for the child's full lifetime (30 s here).
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    /// `yt-dlp.exe` does its work in a second process that inherits the output pipes.
+    #[cfg(windows)]
+    #[test]
+    fn cancelling_also_ends_the_processes_the_child_started() {
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let later = std::sync::Arc::clone(&cancel);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            later.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let mut cmd = silent_std_command("cmd");
+        cmd.args(["/C", "ping -n 30 127.0.0.1"]);
+        let started = std::time::Instant::now();
+        let res = run_bounded(cmd, std::time::Duration::from_secs(20), &cancel);
+        assert!(matches!(res, Err(BoundedRunError::Cancelled)), "{res:?}");
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 

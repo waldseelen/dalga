@@ -51,6 +51,7 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                     app.selected_playlist_id = None;
                 }
                 app.library = AsyncState::Ready(list);
+                crate::last_view::library_loaded(app);
             } else if let Err(e) = res {
                 if app.library.data().is_some() {
                     app.offline_mode = true;
@@ -375,6 +376,7 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                 // Files opened from the command line, or a queue already in use, win.
                 if app.play_queue.current_track().is_none() {
                     app.play_queue.restore_from_snapshot(&snap);
+                    crate::play_ahead::restored(app);
                 }
                 app.player.set_volume(snap.volume);
             }

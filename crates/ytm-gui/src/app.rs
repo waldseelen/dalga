@@ -167,6 +167,7 @@ pub struct YtmGuiApp {
     pub(crate) explicit_quit: bool,
     pub(crate) first_frame_logged: bool,
     pub(crate) egui_ctx: Option<egui::Context>,
+    pub(crate) recall: crate::last_view::Recall,
 }
 
 impl YtmGuiApp {
@@ -175,11 +176,9 @@ impl YtmGuiApp {
         let default_export = AppPaths::from_project_dirs()
             .map(|p| p.data_dir().join("exports").display().to_string())
             .unwrap_or_else(|_| "./backups".to_string());
-        #[cfg(feature = "screenshot-harness")]
-        let skip_bootstrap = std::env::var_os("DALGA_PREVIEW_SCENE").is_some();
-        #[cfg(not(feature = "screenshot-harness"))]
-        let skip_bootstrap = false;
-        if !skip_bootstrap {
+        let demo = cfg!(feature = "screenshot-harness")
+            && std::env::var_os("DALGA_PREVIEW_SCENE").is_some();
+        if !demo {
             let _ = cmd_tx.send(WorkerCmd::Bootstrap);
         }
         let mut app =

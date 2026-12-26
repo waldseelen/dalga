@@ -77,6 +77,7 @@ pub(crate) fn render_track_row(
                 );
             })
             .response;
+        crate::play_ahead::mark(&drag_resp, &t.video_id);
         if drag_resp.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if drag_resp.hovered() {

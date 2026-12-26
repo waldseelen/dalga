@@ -27,7 +27,7 @@ pub(crate) fn show(ui: &mut egui::Ui, lang: ResolvedLang, page: &Playlist) -> Op
         .show_rows(ui, ROW_HEIGHT, page.tracks.len(), |ui, range| {
             for idx in range {
                 let track = &page.tracks[idx];
-                ui.horizontal(|ui| {
+                let line = ui.horizontal(|ui| {
                     let label = tr(lang, Key::PlayerPlay);
                     if icon_button(ui, Icon::Play, 12.0, true, label).clicked() {
                         play = Some(idx);
@@ -41,10 +41,13 @@ pub(crate) fn show(ui: &mut egui::Ui, lang: ResolvedLang, page: &Playlist) -> Op
                     let row = egui::Label::new(text)
                         .truncate()
                         .sense(egui::Sense::click());
-                    if ui.add(row).double_clicked() {
+                    let title = ui.add(row);
+                    crate::play_ahead::mark(&title, &track.video_id);
+                    if title.double_clicked() {
                         play = Some(idx);
                     }
                 });
+                crate::play_ahead::mark(&line.response, &track.video_id);
             }
         });
     play
