@@ -22,7 +22,7 @@ pub(crate) fn browse_loaded(
     browse_id: String,
     result: Result<BrowsePage, String>,
 ) {
-    if browse_id != app.browse_target && !matches!(app.browse_state, AsyncState::Loading(_)) {
+    if browse_id != app.browse_target {
         return;
     }
     match result {
@@ -49,9 +49,15 @@ pub(crate) fn browse_loaded(
 /// Watch-next payload: optionally seed the queue and arm lazy lyrics loading.
 pub(crate) fn watch_next_loaded(
     app: &mut YtmGuiApp,
+    video_id: &str,
     seed_radio: bool,
     result: Result<WatchNextResult, String>,
 ) {
+    // A late answer for a track that was skipped must not seed the queue or name its lyrics.
+    let current = app.play_queue.current_track().and_then(|t| t.video_id());
+    if current != Some(video_id) {
+        return;
+    }
     if let Ok(wn) = result {
         app.lyrics_browse_id = wn.lyrics_browse_id.clone();
         if seed_radio && !wn.tracks.is_empty() {
@@ -82,6 +88,9 @@ pub(crate) fn audio_config_updated(
 ) {
     app.cookie_bridge_active = cookie_jar.is_some();
     app.audio_quality = quality;
+    // Kept in step, or the next settings change would write the old values back.
+    app.gui_config.audio_quality = quality;
+    app.gui_config.preferred_browser = preferred_browser;
     if let Some(browser) = preferred_browser {
         app.auth_browser = browser;
     }
@@ -96,6 +105,13 @@ pub(crate) fn session_loaded(app: &mut YtmGuiApp, res: Result<SessionStatus, Ses
         app.auth_import_error = None;
         app.status_bus
             .clear_category(crate::contracts::StatusCategory::Auth);
+        // The cached Home page was shown first; now it can be refreshed.
+        if app.browse_from_cache {
+            let _ = app.cmd_tx.send(crate::state::WorkerCmd::LoadBrowse {
+                browse_id: app.browse_target.clone(),
+                params: None,
+            });
+        }
     }
     app.session = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
 }
@@ -107,7 +123,6 @@ pub(crate) fn status_message(
     message: String,
     category: Option<crate::contracts::StatusCategory>,
 ) {
-    app.batch_progress = None;
     let now = app.now_ms();
     match category {
         // A failed connect is a result, not a state: it expires instead of staying up.

@@ -10,6 +10,9 @@ use crate::worker::BackendState;
 use crate::worker_exec::backup_inner;
 use crate::worker_msgs::{WorkerCmd, WorkerEvent};
 
+/// Why a command that needs an account could not run.
+pub(crate) const NOT_SIGNED_IN: &str = "Not signed in: sign in to YouTube Music first.";
+
 /// Spawn non-blocking interactive commands (Search, Browse, WatchNext, Lyrics, Snapshots, Like).
 pub(crate) fn handle_interactive_cmd(
     state: &mut BackendState,
@@ -44,7 +47,7 @@ pub(crate) fn handle_interactive_cmd(
     }
 
     let Some(client) = state.client.as_ref().map(Arc::clone) else {
-        let msg = "Not signed in: sign in to YouTube Music first.".to_string();
+        let msg = NOT_SIGNED_IN.to_string();
         match cmd {
             WorkerCmd::LoadBrowse {
                 browse_id,
@@ -85,11 +88,8 @@ pub(crate) fn handle_interactive_cmd(
                     result: Err(msg),
                 });
             }
-            _ => {
-                let _ = tx.send(WorkerEvent::StatusToast {
-                    ok: false,
-                    message: msg,
-                });
+            other => {
+                let _ = tx.send(unanswerable(other, msg));
             }
         }
         return;
@@ -196,6 +196,7 @@ pub(crate) fn handle_interactive_cmd(
                     .await
                     .map_err(|e| e.to_string());
                 let _ = tx.send(WorkerEvent::WatchNextLoaded {
+                    video_id,
                     seed_radio,
                     result: res,
                 });
@@ -245,6 +246,51 @@ pub(crate) fn handle_interactive_cmd(
     });
 }
 
+/// The failed answer for a command that needs an account. Each goes back to the view that asked,
+/// so typing or skipping tracks without an account never piles up error messages.
+fn unanswerable(cmd: WorkerCmd, reason: String) -> WorkerEvent {
+    match cmd {
+        WorkerCmd::SearchTracks(_) => WorkerEvent::SearchResults(Err(reason)),
+        WorkerCmd::FetchSearchSuggestions { req_id, .. } => WorkerEvent::SearchSuggestionsLoaded {
+            req_id,
+            result: Err(reason),
+        },
+        WorkerCmd::SearchInstantLive { req_id, .. } => WorkerEvent::InstantLiveLoaded {
+            req_id,
+            result: Err(reason),
+        },
+        WorkerCmd::SearchCatalog {
+            query,
+            filter,
+            continuation,
+        } => WorkerEvent::CatalogSearchResults {
+            query,
+            filter,
+            append: continuation.is_some(),
+            result: Err(reason),
+        },
+        WorkerCmd::LoadBrowseContinuation { browse_id, .. } => {
+            WorkerEvent::BrowseContinuationLoaded {
+                browse_id,
+                result: Err(reason),
+            }
+        }
+        WorkerCmd::LoadWatchNext {
+            video_id,
+            seed_radio,
+            ..
+        } => WorkerEvent::WatchNextLoaded {
+            video_id,
+            seed_radio,
+            result: Err(reason),
+        },
+        _ => WorkerEvent::StatusToast {
+            ok: false,
+            message: reason,
+        },
+    }
+}
+
 /// Spawn a cancellable background backup job (Lane 2).
 pub(crate) fn spawn_backup_job(
     state: &mut BackendState,
@@ -255,6 +301,10 @@ pub(crate) fn spawn_backup_job(
     ctx: &egui::Context,
 ) {
     let Some(client) = state.client.as_ref().map(Arc::clone) else {
+        let _ = tx.send(WorkerEvent::StatusToast {
+            ok: false,
+            message: NOT_SIGNED_IN.to_string(),
+        });
         return;
     };
     let (job_id, _cancel) = state.allocate_job();

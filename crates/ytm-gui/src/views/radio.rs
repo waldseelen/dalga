@@ -31,7 +31,10 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             "Loading {} stations...",
             app.radio.selected_country
         ));
+        let req_id = app.radio.allocate_req_id();
+        app.radio.active_country_req_id = req_id;
         let _ = app.cmd_tx.send(WorkerCmd::RadioOpenTab {
+            req_id,
             country_code: app.radio.selected_country.clone(),
         });
     }
@@ -327,6 +330,7 @@ fn select_country(app: &mut YtmGuiApp, code: &str, force_refresh: bool) {
     let req_id = app.radio.allocate_req_id();
     app.radio.active_country_req_id = req_id;
     app.radio.selected_country = cc.clone();
+    app.gui_config.radio_country = cc.clone();
     app.radio.tag_filter = None;
     app.radio.country_stations = AsyncState::Loading(format!("Loading {cc} stations..."));
     let _ = app.cmd_tx.send(WorkerCmd::RadioSelectCountry {

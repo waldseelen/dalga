@@ -19,6 +19,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, CentralPanel, RawInput, ScrollArea};
 use ytm_core::Track;
+use ytm_gui::bench_scenes::{BenchApp, Scene};
 use ytm_gui::local_state::AlbumRows;
 use ytm_store::LocalTrack;
 
@@ -63,6 +64,18 @@ const LIST_ROWS: usize = 700;
 /// Visible rows a virtualized table materializes per frame.
 const VISIBLE_ROWS: usize = 32;
 const LIBRARY_TRACKS: usize = 5_000;
+
+const SCENES: [Scene; 9] = [
+    Scene::BrowseList(200),
+    Scene::SearchResults(100),
+    Scene::Inspector(2_000),
+    Scene::InspectorSorted(2_000),
+    Scene::Queue(2_000),
+    Scene::LocalSongs(LIBRARY_TRACKS),
+    Scene::LocalSongsFiltered(LIBRARY_TRACKS),
+    Scene::LocalFavorites(LIBRARY_TRACKS),
+    Scene::LocalArtists(LIBRARY_TRACKS),
+];
 
 struct Sample {
     ms_per_frame: f64,
@@ -172,7 +185,17 @@ fn main() {
         black_box(albums.rows(&library).len());
     });
 
+    let (mut copy, mut to_json) = ytm_gui::bench_scenes::queue_save_steps(2_000);
+    let queue_copy = measure(60, &mut copy);
+    let queue_json = measure(60, || {
+        black_box(to_json());
+    });
+
     println!("frame_budget baseline (headless egui, counting allocator)");
+    println!(
+        "  track change, 2000-item queue: copy {:.3} ms (UI) | JSON {:.3} ms (worker)",
+        queue_copy.ms_per_frame, queue_json.ms_per_frame
+    );
     println!(
         "  700-row list : {:>8.3} ms/frame | {:>8.1} allocs/frame | {:>10.1} bytes/frame",
         list.ms_per_frame, list.allocs_per_frame, list.bytes_per_frame
@@ -199,8 +222,29 @@ fn main() {
         cached.ms_per_frame, cached.allocs_per_frame, cached.bytes_per_frame
     );
 
+    println!("  real views (1280x820 central panel):");
+    let mut over_budget = Vec::new();
+    for scene in SCENES {
+        let mut app = BenchApp::new(scene);
+        let s = measure(60, || app.frame());
+        println!(
+            "    {:<26} {:>9.3} ms/frame | {:>9.0} allocs/frame | {:>12.0} bytes/frame",
+            format!("{scene:?}"),
+            s.ms_per_frame,
+            s.allocs_per_frame,
+            s.bytes_per_frame
+        );
+        if s.ms_per_frame >= LIST_FRAME_BUDGET_MS {
+            over_budget.push(format!("{scene:?} {:.3} ms", s.ms_per_frame));
+        }
+    }
+
     if check {
         let mut failed = false;
+        for scene in &over_budget {
+            eprintln!("BUDGET FAIL: {scene} >= {LIST_FRAME_BUDGET_MS} ms");
+            failed = true;
+        }
         if list.ms_per_frame >= LIST_FRAME_BUDGET_MS {
             eprintln!(
                 "BUDGET FAIL: 700-row list {:.3} ms >= {LIST_FRAME_BUDGET_MS} ms",

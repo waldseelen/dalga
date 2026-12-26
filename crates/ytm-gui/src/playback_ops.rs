@@ -95,13 +95,14 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
                     != Some(track.video_id.as_str())
                 {
                     app.play_queue.start_with(vec![track.clone()], 0, 1);
-                    start_playing_item(&PlayableItem::from(&track), app);
+                    start_item(&PlayableItem::from(&track), app, true);
+                } else {
+                    let _ = app.cmd_tx.send(WorkerCmd::LoadWatchNext {
+                        video_id: track.video_id,
+                        playlist_id: None,
+                        seed_radio: true,
+                    });
                 }
-                let _ = app.cmd_tx.send(WorkerCmd::LoadWatchNext {
-                    video_id: track.video_id,
-                    playlist_id: None,
-                    seed_radio: true,
-                });
                 app.toast = Some(ToastState::info(true, "Fetching Radio station tracks..."));
             }
             PlayAction::HarvestArtist {
@@ -152,6 +153,11 @@ fn open_browse_target(browse_id: String, params: Option<String>, app: &mut YtmGu
 
 /// Start playback of `item`, reset lyrics state, persist playback session, and request watch-next metadata.
 pub fn start_playing_item(item: &PlayableItem, app: &mut YtmGuiApp) {
+    start_item(item, app, false);
+}
+
+/// `seed_radio` fills the queue from the same watch-next answer that names the lyrics.
+fn start_item(item: &PlayableItem, app: &mut YtmGuiApp, seed_radio: bool) {
     app.last_ended_counter = app.player.snapshot().ended_counter;
     app.last_prefetched_video_id = None;
     app.lyrics_browse_id = None;
@@ -166,9 +172,9 @@ pub fn start_playing_item(item: &PlayableItem, app: &mut YtmGuiApp) {
         app.radio_ctx = None; // stale radio context never leaks to YouTube/local playback (H-D4)
     }
     let snap = app.play_queue.to_snapshot(app.player.snapshot().volume);
-    if let Ok(json) = serde_json::to_string(&snap) {
-        let _ = app.cmd_tx.send(WorkerCmd::SavePlaybackSession(json));
-    }
+    let _ = app
+        .cmd_tx
+        .send(WorkerCmd::SavePlaybackSession(Box::new(snap)));
     // Record play history + fetch watch-next only for YouTube items (radio has no video_id).
     if let Some(vid) = item.video_id() {
         let artists_json =
@@ -184,7 +190,7 @@ pub fn start_playing_item(item: &PlayableItem, app: &mut YtmGuiApp) {
         let _ = app.cmd_tx.send(WorkerCmd::LoadWatchNext {
             video_id: vid.to_string(),
             playlist_id: None,
-            seed_radio: false,
+            seed_radio,
         });
     }
 }
@@ -222,7 +228,7 @@ pub fn poll_track_end_advance(app: &mut YtmGuiApp) {
 /// Apply transport, seek, volume, mute, stage-add, shuffle/repeat, and tab-jump actions from `player_bar`.
 pub fn apply_player_bar_outcome(out: PlayerBarOutcome, app: &mut YtmGuiApp) {
     if out.toggle_pause {
-        app.player.toggle_pause();
+        crate::transport::play_pause(app);
     }
     if out.stop {
         app.player.stop();
@@ -266,15 +272,11 @@ pub fn apply_player_bar_outcome(out: PlayerBarOutcome, app: &mut YtmGuiApp) {
     if out.cycle_repeat {
         app.play_queue.cycle_repeat();
     }
-    if out.previous && !step_radio(app, false) {
-        if let Some(prev) = app.play_queue.previous().cloned() {
-            start_playing_item(&prev, app);
-        }
+    if out.previous {
+        step_queue(app, false);
     }
-    if out.next && !step_radio(app, true) {
-        if let Some(nxt) = app.play_queue.advance().cloned() {
-            start_playing_item(&nxt, app);
-        }
+    if out.next {
+        step_queue(app, true);
     }
     if out.toggle_queue_drawer {
         app.right_drawer.toggle_queue();
@@ -347,34 +349,19 @@ pub fn apply_player_bar_outcome(out: PlayerBarOutcome, app: &mut YtmGuiApp) {
     dispatch_play_actions(out.actions, app);
 }
 
-/// Poll OS media keys (`MPRIS2` / `SMTC`) and synchronize track metadata/playback state.
-pub fn poll_os_media_bridge(app: &mut YtmGuiApp) {
-    for ev in app.media_bridge.poll_events() {
-        match ev {
-            crate::media_controls::MediaKeyEvent::TogglePause
-            | crate::media_controls::MediaKeyEvent::Play
-            | crate::media_controls::MediaKeyEvent::Pause => {
-                app.player.toggle_pause();
-            }
-            crate::media_controls::MediaKeyEvent::Next => {
-                if !step_radio(app, true) {
-                    if let Some(nxt) = app.play_queue.advance().cloned() {
-                        start_playing_item(&nxt, app);
-                    }
-                }
-            }
-            crate::media_controls::MediaKeyEvent::Previous => {
-                if !step_radio(app, false) {
-                    if let Some(prev) = app.play_queue.previous().cloned() {
-                        start_playing_item(&prev, app);
-                    }
-                }
-            }
-            crate::media_controls::MediaKeyEvent::Stop => app.player.stop(),
-        }
+/// Move to the next or previous queue item, or station while a radio list is active.
+pub(crate) fn step_queue(app: &mut YtmGuiApp, forward: bool) {
+    if step_radio(app, forward) {
+        return;
     }
-    app.media_bridge
-        .sync_state(app.play_queue.current_track(), &app.player.snapshot());
+    let item = if forward {
+        app.play_queue.advance()
+    } else {
+        app.play_queue.previous()
+    };
+    if let Some(item) = item.cloned() {
+        start_playing_item(&item, app);
+    }
 }
 
 /// Toggle mute/unmute preserving the previous non-zero volume.

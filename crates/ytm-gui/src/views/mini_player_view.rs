@@ -4,7 +4,7 @@ use ytm_core::Track;
 use crate::app::YtmGuiApp;
 use crate::contracts::{MiniPlayerGeometry, MiniPlayerMode};
 use crate::i18n::{Key, tr};
-use crate::icons::{Icon, icon_button, paint_icon};
+use crate::icons::{Icon, Named, icon_button, paint_icon};
 use crate::mini_player::{
     MINI_COMPACT_HEIGHT, MINI_EDGE_MARGIN, MINI_EXPANDED_HEIGHT, MINI_MIN_HEIGHT, MINI_MIN_WIDTH,
     MINI_SNAP_THRESHOLD, default_anchor_pos, effective_idle_alpha, monitor_key,
@@ -307,7 +307,7 @@ fn render_mini_contents(
                 };
                 if ui
                     .add(egui::Button::image(Icon::Heart.image(14.0, heart_col)))
-                    .on_hover_text(tr(lang, Key::PlayerLike))
+                    .named_toggle(liked, tr(lang, Key::PlayerLike))
                     .clicked()
                 {
                     bar_out
@@ -323,7 +323,7 @@ fn render_mini_contents(
                 };
                 if ui
                     .add(egui::Button::image(Icon::Heart.image(14.0, heart_col)))
-                    .on_hover_text(if fav {
+                    .named(if fav {
                         tr(lang, Key::PlayerUnlike)
                     } else {
                         tr(lang, Key::PlayerLike)
@@ -339,7 +339,7 @@ fn render_mini_contents(
                 egui::Button::image(Icon::Shuffle.image(14.0, ui.visuals().text_color()))
                     .selected(app.play_queue.is_shuffle()),
             )
-            .on_hover_text(tr(lang, Key::PlayerShuffle))
+            .named_toggle(app.play_queue.is_shuffle(), tr(lang, Key::PlayerShuffle))
             .clicked()
         {
             bar_out.toggle_shuffle = true;
@@ -355,7 +355,7 @@ fn render_mini_contents(
         );
         let play_icon = match &snap.state {
             PlayerState::Playing { .. } => Icon::Pause,
-            PlayerState::Error(_) => Icon::Refresh,
+            PlayerState::Error(_) | PlayerState::Offline => Icon::Refresh,
             _ => Icon::Play,
         };
         if is_busy {

@@ -71,7 +71,7 @@ ytm-cli (`dalga-cli` + Ratatui TUI)                        ──┼──> ytm-
 - `main.rs`, `lib.rs`, `cli.rs`, `config.rs`, `runner.rs`, `mutations.rs`, `restore.rs`, `render.rs`, `tui.rs`, `tui_render.rs`.
 
 ### `crates/ytm-gui/src/`
-- **App Shell & Navigation:** `main.rs`, `lib.rs` (Wayland `vsync` guard + window icon), `app.rs` (`YtmGuiApp`), `app_frame.rs` (`sync_theme_and_input`, `finish_frame`), `app_events.rs` (`apply_worker_event`), `tab_bar.rs`, `tab_router.rs`, `overlays.rs`, `navigation.rs`, `interaction.rs`, `shortcuts.rs`, `command_palette.rs`, `sidebar.rs`.
+- **App Shell & Navigation:** `main.rs`, `lib.rs` (Wayland `vsync` guard + window icon), `app.rs` (`YtmGuiApp`), `app_frame.rs` (`sync_theme_and_input`, `finish_frame`), `frame_schedule.rs` (when an idle window wakes itself), `transport.rs` (play/pause, media keys), `system_status.rs` (areas in the status popup), `app_events.rs` (`apply_worker_event`), `tab_bar.rs`, `tab_router.rs`, `overlays.rs`, `navigation.rs`, `interaction.rs`, `shortcuts.rs`, `command_palette.rs`, `sidebar.rs`.
 - **Tray, Window Lifecycle & Mini Player:** `tray.rs` (`TrayBackend`, `TrayController`), `tray_linux.rs` (`ksni`), `tray_windows.rs` (`tray-icon`), `window_lifecycle.rs` (`resolve_close_request`), `mini_player.rs` (edge snap, monitor clamping, idle opacity).
 - **Brand, Theme & Icons:** `brand.rs` (centralized `Dalga` strings & embedded Concept A logos), `contracts.rs` (`ThemeMode`, `AccentPalette`, `UiLang`, `MiniPlayerMode`, `CloseAction`, `StatusPriority`, `StatusMessage`), `theme.rs`, `icons.rs`.
 - **Credentials & Config:** `auth_store.rs` (`0600` `auth.json` primary, `YTM_USE_SECRET_SERVICE=1` opt-in, `$XDG_RUNTIME_DIR` tmpfs `mpv` cookie jar).

@@ -286,3 +286,71 @@ fn previous_item_events_cannot_start_an_item_whose_loadfile_is_not_sent() {
     snap.lock().expect("lock").awaiting_loadfile = false;
     assert!(apply_ipc_event(&json!({ "event": "file-loaded" }), &snap));
 }
+
+fn live_snapshot() -> Arc<Mutex<PlayerSnapshot>> {
+    Arc::new(Mutex::new(PlayerSnapshot {
+        state: PlayerState::Loading {
+            video_id: String::new(),
+            title: "Station".into(),
+        },
+        is_live: true,
+        current_source: Some(MediaSource::Radio {
+            stationuuid: "u1".into(),
+            url: "https://radio.example/live".into(),
+        }),
+        ..PlayerSnapshot::default()
+    }))
+}
+
+#[test]
+fn a_station_that_keeps_closing_the_stream_is_retried_then_goes_offline() {
+    let snap = live_snapshot();
+    let loaded = json!({ "event": "file-loaded" });
+    let eof = json!({ "event": "end-file", "reason": "eof" });
+    for attempt in 1..=2 {
+        assert!(apply_ipc_event(&loaded, &snap));
+        assert!(apply_ipc_event(&eof, &snap));
+        let s = snap.lock().expect("lock");
+        assert_eq!(
+            s.state,
+            PlayerState::Retrying {
+                video_id: String::new(),
+                attempt
+            }
+        );
+        assert!(s.retry_at.is_some());
+        assert_eq!(s.ended_counter, 0, "radio never advances the queue");
+    }
+    apply_ipc_event(&loaded, &snap);
+    apply_ipc_event(&eof, &snap);
+    let s = snap.lock().expect("lock");
+    assert_eq!(s.state, PlayerState::Offline);
+    assert!(s.retry_at.is_none());
+}
+
+#[test]
+fn a_station_that_played_for_a_while_gets_a_fresh_retry_budget() {
+    let snap = live_snapshot();
+    let t0 = Instant::now();
+    let mut last = None;
+    let mut at = |event: Value, secs: u64| {
+        let now = t0 + Duration::from_secs(secs);
+        apply_ipc_event_throttled(&event, &snap, &mut last, now, None)
+    };
+    let eof = json!({ "event": "end-file", "reason": "eof" });
+    at(json!({ "event": "file-loaded" }), 0);
+    at(eof.clone(), 1);
+    at(json!({ "event": "file-loaded" }), 3);
+    at(
+        json!({ "event": "property-change", "name": "time-pos", "data": 15.0 }),
+        18,
+    );
+    at(eof, 19);
+    assert_eq!(
+        snap.lock().expect("lock").state,
+        PlayerState::Retrying {
+            video_id: String::new(),
+            attempt: 1
+        }
+    );
+}

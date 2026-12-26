@@ -208,19 +208,17 @@ fn spawn_local_scan(
                     report.errors.len()
                 );
                 let _ = tx.send(WorkerEvent::LocalLibraryLoaded { tracks, playlists });
-                let _ = tx.send(WorkerEvent::LocalScanFinished(summary));
+                let _ = tx.send(WorkerEvent::LocalScanFinished(Ok(summary)));
             }
             Ok(Err(e)) => {
-                let _ = tx.send(WorkerEvent::StatusToast {
-                    ok: false,
-                    message: format!("Local scan failed: {e}"),
-                });
+                let _ = tx.send(WorkerEvent::LocalScanFinished(Err(format!(
+                    "Local scan failed: {e}"
+                ))));
             }
             Err(e) => {
-                let _ = tx.send(WorkerEvent::StatusToast {
-                    ok: false,
-                    message: format!("Local scan task failed: {e}"),
-                });
+                let _ = tx.send(WorkerEvent::LocalScanFinished(Err(format!(
+                    "Local scan task failed: {e}"
+                ))));
             }
         }
         ctx.request_repaint();

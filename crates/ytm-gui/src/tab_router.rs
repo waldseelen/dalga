@@ -100,6 +100,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 &mut app.catalog_query,
                 &mut app.catalog_filter,
                 &mut app.catalog_results,
+                &mut app.search_controller,
                 playlists,
                 &mut app.sync_queue,
                 &mut app.artwork,
@@ -142,7 +143,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 pending_actions = views::inspect::show(
                     ui,
                     lang,
-                    draft_active.as_deref(),
+                    draft_active.as_ref(),
                     manifest,
                     &mut app.selected_playlist_id,
                     is_loading,

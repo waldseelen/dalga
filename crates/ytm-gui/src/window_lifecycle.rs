@@ -61,7 +61,7 @@ pub(crate) fn process_tray_and_close(ctx: &egui::Context, app: &mut YtmGuiApp) {
             TrayCommand::ToggleWindow => {
                 set_main_window_visible(ctx, app, !app.main_window_visible);
             }
-            TrayCommand::PlayPause => app.player.toggle_pause(),
+            TrayCommand::PlayPause => crate::transport::play_pause(app),
             TrayCommand::Next => {
                 if let Some(nxt) = app.play_queue.advance().cloned() {
                     start_playing_item(&nxt, app);

@@ -13,6 +13,8 @@ pub(crate) fn begin_playback(item: &PlayableItem, app: &mut YtmGuiApp) {
         return;
     };
     app.player.mark_loading(item);
+    // The previous item must not play on under the new station's name, or after it is blocked.
+    app.player.silence();
     app.radio_vet_seq = app.radio_vet_seq.wrapping_add(1);
     let token = app.radio_vet_seq;
     app.pending_radio = Some((token, item.clone()));

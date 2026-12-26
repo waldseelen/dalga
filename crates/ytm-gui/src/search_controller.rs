@@ -1,6 +1,9 @@
 use std::collections::VecDeque;
+use std::sync::mpsc::Sender;
 
-use ytm_core::{BrowseCard, BrowseCardKind, SearchPage, Track};
+use ytm_core::{BrowseCard, BrowseCardKind, SearchFilter, SearchPage, Track};
+
+use crate::state::WorkerCmd;
 
 pub const SUGGESTION_DEBOUNCE_MS: u64 = 100;
 pub const LIVE_SEARCH_DEBOUNCE_MS: u64 = 250;
@@ -30,9 +33,49 @@ pub struct SearchController {
     pub recent_queries: VecDeque<String>,
     pub dropdown_open: bool,
     pub highlighted_idx: Option<usize>,
+    /// The full search the Search tab shows or waits for; answers to any other are dropped.
+    pub catalog_request: Option<(String, SearchFilter)>,
+    /// Set by [`Self::start_catalog`] until the Search tab shows its loading state.
+    pub catalog_started: bool,
+    /// A "load more" request is running.
+    pub catalog_more: bool,
 }
 
 impl SearchController {
+    /// Run a full catalog search from any search field.
+    pub fn start_catalog(&mut self, query: &str, filter: SearchFilter, tx: &Sender<WorkerCmd>) {
+        let query = query.trim().to_string();
+        self.catalog_request = Some((query.clone(), filter));
+        self.catalog_started = true;
+        self.catalog_more = false;
+        let _ = tx.send(WorkerCmd::SearchCatalog {
+            query,
+            filter,
+            continuation: None,
+        });
+    }
+
+    /// Fetch the next page of the current search, once at a time.
+    pub fn load_more_catalog(&mut self, token: &str, tx: &Sender<WorkerCmd>) {
+        if let Some((query, filter)) = &self.catalog_request
+            && !std::mem::replace(&mut self.catalog_more, true)
+        {
+            let _ = tx.send(WorkerCmd::SearchCatalog {
+                query: query.clone(),
+                filter: *filter,
+                continuation: Some(token.to_string()),
+            });
+        }
+    }
+
+    /// True when an answer belongs to the current search.
+    #[must_use]
+    pub fn is_current_catalog(&self, query: &str, filter: SearchFilter) -> bool {
+        self.catalog_request
+            .as_ref()
+            .is_some_and(|(q, f)| q == query && *f == filter)
+    }
+
     pub fn load_recent(&mut self, recent: &[String]) {
         self.recent_queries.clear();
         for q in recent.iter().take(MAX_RECENT_SEARCHES) {
@@ -89,6 +132,25 @@ impl SearchController {
             out.fetch_live = Some((self.active_live_req, trimmed.to_string()));
         }
         out
+    }
+
+    /// Time until [`Self::poll_due`] has something to send, so the UI can wake up exactly then.
+    #[must_use]
+    pub fn due_in(&self, now_ms: u64) -> Option<std::time::Duration> {
+        if self.query.trim().is_empty() {
+            return None;
+        }
+        let wait = if !self.suggestion_sent {
+            SUGGESTION_DEBOUNCE_MS
+        } else if !self.live_sent {
+            LIVE_SEARCH_DEBOUNCE_MS
+        } else {
+            return None;
+        };
+        let due_at = self.last_edit_ms.saturating_add(wait);
+        Some(std::time::Duration::from_millis(
+            due_at.saturating_sub(now_ms),
+        ))
     }
 
     /// Apply suggestion items only when `req_id` matches the latest active suggestion request.
@@ -161,6 +223,19 @@ pub struct GroupedSearchPreview<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn due_in_names_the_next_debounce_deadline_then_goes_quiet() {
+        let ms = std::time::Duration::from_millis;
+        let mut ctrl = SearchController::default();
+        assert_eq!(ctrl.due_in(0), None);
+        ctrl.on_query_change("daft", 1_000);
+        assert_eq!(ctrl.due_in(1_040), Some(ms(60)));
+        assert!(ctrl.poll_due(1_100).fetch_suggestions.is_some());
+        assert_eq!(ctrl.due_in(1_100), Some(ms(150)));
+        assert!(ctrl.poll_due(1_250).fetch_live.is_some());
+        assert_eq!(ctrl.due_in(1_250), None);
+    }
 
     #[test]
     fn debounce_coalesces_keystrokes_and_ignores_stale_responses() {

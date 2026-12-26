@@ -104,6 +104,7 @@ fn render_input_and_probe_cards(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     });
                 } else {
                     app.media_dl.probe_state = AsyncState::Loading(tr(lang, Key::DlProbing).into());
+                    app.media_dl.probed_url.clone_from(&url_trimmed);
                     let _ = app.cmd_tx.send(WorkerCmd::MediaProbe { url: url_trimmed });
                 }
             }
@@ -295,7 +296,7 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                         enqueue_batch.push((
                             info.title.clone(),
                             DownloadSpec {
-                                url: app.media_dl.url_input.trim().to_string(),
+                                url: app.media_dl.probed_url.clone(),
                                 out_dir,
                                 preset,
                                 embed_metadata: true,

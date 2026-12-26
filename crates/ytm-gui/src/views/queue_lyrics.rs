@@ -127,19 +127,10 @@ fn render_queue_table(
     actions: &mut Vec<PlayAction>,
 ) {
     let lang = app.lang();
-    let playlists = app
-        .library
-        .data()
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-        .to_vec();
+    let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
     let cur_idx = app.play_queue.current_index();
-    let len = app.play_queue.tracks().len();
-    let tracks = app.play_queue.tracks().to_vec();
-    // Build the shared queue snapshot once per frame; per-row menus clone an
-    // `Arc` (refcount) instead of a full `Vec<Track>` every frame (§2.4).
-    let shared: std::sync::Arc<[Track]> =
-        std::sync::Arc::from(tracks.iter().map(Track::from).collect::<Vec<_>>());
+    let tracks = app.play_queue.tracks();
+    let len = tracks.len();
     let table_h = ui.available_height().max(120.0);
 
     ui.allocate_ui(egui::vec2(ui.available_width(), table_h), |ui| {
@@ -203,14 +194,14 @@ fn render_queue_table(
                         }
                         attach_context_menu(
                             &resp,
-                            ContextTarget::Track {
+                            || ContextTarget::Track {
                                 track: Track::from(t),
-                                queue_list: std::sync::Arc::clone(&shared),
+                                queue_list: tracks.iter().map(Track::from).collect(),
                                 row_idx: idx,
                             },
                             ContextMenuEnv {
                                 lang,
-                                playlists: &playlists,
+                                playlists,
                                 sync_queue: &mut app.sync_queue,
                                 toast: &mut app.toast,
                                 actions,

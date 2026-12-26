@@ -18,6 +18,10 @@ use crate::views::context_menu::{
 use crate::views::inspect_columns::{TableColumnId, render_status_cell};
 use crate::views::inspect_helpers::format_duration;
 
+#[path = "inspect_row_drag.rs"]
+mod drag;
+use drag::{drag_payload, picked_tracks};
+
 /// Per-frame output collected from rendering track rows.
 pub struct RowRenderOutcome {
     pub intra_reorder: Option<(Vec<String>, usize)>,
@@ -53,8 +57,6 @@ pub fn render_inspect_rows(
         play_actions: Vec::new(),
     };
     let visible_positions: Vec<usize> = visible.iter().map(|t| t.position).collect();
-    let shared_queue: std::sync::Arc<[Track]> =
-        std::sync::Arc::from(visible.iter().copied().cloned().collect::<Vec<_>>());
     let shift_held = body.ui_mut().input(|i| i.modifiers.shift);
     let ctrl_held = body
         .ui_mut()
@@ -80,25 +82,16 @@ pub fn render_inspect_rows(
         let is_focused = *focused_row == Some(idx);
         row.set_selected(checked || is_focused);
 
-        let drag_tracks = if checked && selected_positions.len() > 1 {
-            pl.tracks
-                .iter()
-                .filter(|item| selected_positions.contains(&item.position))
-                .cloned()
-                .collect()
-        } else {
-            vec![t.clone()]
-        };
-        let payload = DragTrackPayload {
-            source_playlist_id: pl.id.clone(),
-            tracks: drag_tracks.clone(),
-        };
+        // A drag or batch menu action covers the whole selection when it starts on a selected row.
+        // Its tracks are only copied once one starts, never per visible row per frame.
+        let whole_selection = checked && selected_positions.len() > 1;
 
         row.col(|ui| {
+            let handle_id = egui::Id::new(("insp_row", &pl.id, t.position));
             let drag_resp = ui
                 .dnd_drag_source(
-                    egui::Id::new(("insp_row", &pl.id, t.position)),
-                    payload.clone(),
+                    handle_id,
+                    drag_payload(ui.ctx(), handle_id, pl, t, whole_selection, selected_positions),
                     |ui| {
                         let tint = if can_drag_reorder {
                             ui.visuals().text_color()
@@ -174,9 +167,17 @@ pub fn render_inspect_rows(
                         let thumb_tex = t
                             .effective_thumbnail_url()
                             .and_then(|url| artwork.texture_for(ui.ctx(), &url).cloned());
+                        let title_id = egui::Id::new(("insp_title_drag", &pl.id, t.position));
                         let title_resp = ui.dnd_drag_source(
-                            egui::Id::new(("insp_title_drag", &pl.id, t.position)),
-                            payload.clone(),
+                            title_id,
+                            drag_payload(
+                                ui.ctx(),
+                                title_id,
+                                pl,
+                                t,
+                                whole_selection,
+                                selected_positions,
+                            ),
                             |ui| {
                                 ui.horizontal(|ui| {
                                     if let Some(tex) = &thumb_tex {
@@ -211,19 +212,14 @@ pub fn render_inspect_rows(
                                 focused_row,
                             );
                         }
-                        let row_target = ContextTarget::Track {
-                            track: t.clone(),
-                            queue_list: std::sync::Arc::clone(&shared_queue),
-                            row_idx: idx,
-                        };
                         attach_row_menu(
                             &r,
-                            row_target,
+                            (visible, idx),
                             lang,
                             pl,
                             editable,
                             playlists,
-                            &drag_tracks,
+                            (whole_selection, selected_positions),
                             sync_queue,
                             &mut out,
                             toast,
@@ -247,16 +243,12 @@ pub fn render_inspect_rows(
                         };
                         attach_row_menu(
                             &r,
-                            ContextTarget::Track {
-                                track: t.clone(),
-                                queue_list: std::sync::Arc::clone(&shared_queue),
-                                row_idx: idx,
-                            },
+                            (visible, idx),
                             lang,
                             pl,
                             editable,
                             playlists,
-                            &drag_tracks,
+                            (whole_selection, selected_positions),
                             sync_queue,
                             &mut out,
                             toast,
@@ -280,16 +272,12 @@ pub fn render_inspect_rows(
                         };
                         attach_row_menu(
                             &r,
-                            ContextTarget::Track {
-                                track: t.clone(),
-                                queue_list: std::sync::Arc::clone(&shared_queue),
-                                row_idx: idx,
-                            },
+                            (visible, idx),
                             lang,
                             pl,
                             editable,
                             playlists,
-                            &drag_tracks,
+                            (whole_selection, selected_positions),
                             sync_queue,
                             &mut out,
                             toast,
@@ -322,19 +310,24 @@ pub fn render_inspect_rows(
 #[allow(clippy::too_many_arguments)]
 fn attach_row_menu(
     resp: &egui::Response,
-    target: ContextTarget,
+    (visible, row_idx): (&[&Track], usize),
     lang: ResolvedLang,
     pl: &Playlist,
     editable: bool,
     playlists: &[PlaylistSummary],
-    selection_tracks: &[Track],
+    (whole_selection, selected): (bool, &HashSet<usize>),
     sync_queue: &mut SyncQueue,
     out: &mut RowRenderOutcome,
     toast: &mut Option<ToastState>,
 ) {
+    let track = visible[row_idx];
     attach_context_menu(
         resp,
-        target,
+        || ContextTarget::Track {
+            track: track.clone(),
+            queue_list: visible.iter().copied().cloned().collect(),
+            row_idx,
+        },
         ContextMenuEnv {
             lang,
             playlists,
@@ -345,7 +338,8 @@ fn attach_row_menu(
         Some(InspectorContextExtras {
             pl_id: &pl.id,
             editable,
-            selection_tracks,
+            selection_len: if whole_selection { selected.len() } else { 1 },
+            selection: &|| picked_tracks(pl, track, whole_selection, selected),
             batch_copy_move: &mut out.batch_copy_move,
             remove_single: &mut out.remove_single,
             filter_artist: &mut out.filter_artist,

@@ -76,21 +76,32 @@ enum Raced<L> {
     Done(Result<ytm_core::SessionStatus, SessionError>, L),
 }
 
-/// Await `session` and `libs` together, but stop (dropping the library request) as soon as the
+/// Await `session` and `libs` together. `on_session` runs as soon as the session is known to be
+/// good, so the account and Home do not wait for the library. Stop (dropping the library request) as soon as the
 /// session turns out to be unauthenticated, so no library response is fetched only to be thrown
 /// away.
 async fn race_session<L>(
     session: impl Future<Output = Result<ytm_core::SessionStatus, SessionError>>,
     libs: impl Future<Output = L>,
+    on_session: impl FnOnce(&ytm_core::SessionStatus),
 ) -> Raced<L> {
     let mut session = pin!(session);
     let mut libs = pin!(libs);
     tokio::select! {
         s = &mut session => match s {
-            Ok(status) if status.authenticated => Raced::Done(Ok(status), libs.await),
+            Ok(status) if status.authenticated => {
+                on_session(&status);
+                Raced::Done(Ok(status), libs.await)
+            }
             other => Raced::Unauthenticated(other),
         },
-        l = &mut libs => Raced::Done(session.await, l),
+        l = &mut libs => {
+            let checked = session.await;
+            if let Ok(status) = &checked && status.authenticated {
+                on_session(status);
+            }
+            Raced::Done(checked, l)
+        }
     }
 }
 
@@ -111,6 +122,16 @@ pub(crate) fn spawn_session_and_library(
                     .await
                     .map_err(|e| e.to_string())
             },
+            |status| {
+                if SLOT.is_current(generation) {
+                    let _ = tx.send(WorkerEvent::SessionLoaded(Ok(status.clone())));
+                    ctx.request_repaint();
+                    tracing::info!(
+                        elapsed_ms = started.elapsed().as_millis() as u64,
+                        "Startup session verified"
+                    );
+                }
+            },
         )
         .await;
         if !SLOT.is_current(generation) {
@@ -121,7 +142,6 @@ pub(crate) fn spawn_session_and_library(
                 if let Ok(list) = &libs {
                     crate::worker_exec::sync_library_cache(&store, list);
                 }
-                let _ = tx.send(WorkerEvent::SessionLoaded(Ok(status)));
                 let _ = tx.send(WorkerEvent::LibraryLoaded(libs));
             }
             Raced::Done(Ok(_), _) | Raced::Unauthenticated(Ok(_)) => {

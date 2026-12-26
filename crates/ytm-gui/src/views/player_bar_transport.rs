@@ -1,7 +1,7 @@
 use eframe::egui;
 
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::Icon;
+use crate::icons::{Icon, Named};
 use crate::play_intent::{StatusLabel, status_label};
 use crate::play_queue::{PlayQueue, RepeatMode};
 use crate::player::{PlayerSnapshot, PlayerState};
@@ -60,7 +60,7 @@ pub(super) fn render_center_transport(
                 });
                 if ui
                     .add(shuf_btn)
-                    .on_hover_text(tr(lang, Key::PlayerShuffle))
+                    .named_toggle(shuf_on, tr(lang, Key::PlayerShuffle))
                     .clicked()
                 {
                     out.toggle_shuffle = true;
@@ -74,7 +74,7 @@ pub(super) fn render_center_transport(
                     .stroke(egui::Stroke::NONE);
                 if ui
                     .add_enabled(has_current, prev_btn)
-                    .on_hover_text(tr(lang, Key::PlayerPrev))
+                    .named(tr(lang, Key::PlayerPrev))
                     .clicked()
                 {
                     out.previous = true;
@@ -89,7 +89,7 @@ pub(super) fn render_center_transport(
                 );
                 let play_icon = match &snap.state {
                     PlayerState::Playing { .. } => Icon::Pause,
-                    PlayerState::Error(_) => Icon::Refresh,
+                    PlayerState::Error(_) | PlayerState::Offline => Icon::Refresh,
                     _ => Icon::Play,
                 };
                 let play_hover = match &snap.state {
@@ -97,6 +97,7 @@ pub(super) fn render_center_transport(
                     PlayerState::Loading { .. }
                     | PlayerState::Buffering { .. }
                     | PlayerState::Retrying { .. } => tr(lang, Key::PlayerLoading),
+                    PlayerState::Error(_) | PlayerState::Offline => tr(lang, Key::BrowseRetry),
                     _ => tr(lang, Key::PlayerPlay),
                 };
                 let play_ink = crate::theme_accent::best_contrast_bw(accent);
@@ -115,15 +116,14 @@ pub(super) fn render_center_transport(
                             )),
                     );
                     child.add(egui::Spinner::new().size(16.0).color(play_ink));
-                    resp.on_hover_text(format!("{play_hover} (Space)"))
+                    resp.named(&format!("{play_hover} (Space)"))
                 } else {
                     let play_btn = egui::Button::image(play_icon.image(16.0, play_ink))
                         .min_size(egui::vec2(34.0, 34.0))
                         .corner_radius(17.0)
                         .fill(accent)
                         .stroke(egui::Stroke::NONE);
-                    ui.add(play_btn)
-                        .on_hover_text(format!("{play_hover} (Space)"))
+                    ui.add(play_btn).named(&format!("{play_hover} (Space)"))
                 };
                 if play_resp.clicked() {
                     out.toggle_pause = true;
@@ -137,7 +137,7 @@ pub(super) fn render_center_transport(
                     .stroke(egui::Stroke::NONE);
                 if ui
                     .add_enabled(has_current, next_btn)
-                    .on_hover_text(tr(lang, Key::PlayerNext))
+                    .named(tr(lang, Key::PlayerNext))
                     .clicked()
                 {
                     out.next = true;
@@ -164,7 +164,7 @@ pub(super) fn render_center_transport(
                 });
                 if ui
                     .add(rep_btn)
-                    .on_hover_text(tr(lang, Key::PlayerRepeat))
+                    .named_toggle(rep_on, tr(lang, Key::PlayerRepeat))
                     .clicked()
                 {
                     out.cycle_repeat = true;

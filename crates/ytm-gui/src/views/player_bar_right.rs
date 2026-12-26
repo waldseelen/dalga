@@ -7,7 +7,7 @@ use crate::media_source::PlayableItem;
 
 use crate::audio_fx::AudioEffects;
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::Icon;
+use crate::icons::{Icon, Named};
 use crate::play_queue::PlayQueue;
 use crate::playback_ops::PlayAction;
 use crate::player::PlayerSnapshot;
@@ -90,11 +90,14 @@ pub(super) fn render_right_controls(
         .add(egui::Button::image(
             mute_icon.image(14.0, ui.visuals().text_color()),
         ))
-        .on_hover_text(format!(
-            "{:.0}% — {}{codec_hint}",
-            snap.volume,
-            tr(lang, Key::PlayerMute)
-        ));
+        .named_toggle(
+            muted,
+            &format!(
+                "{:.0}% — {}{codec_hint}",
+                snap.volume,
+                tr(lang, Key::PlayerMute)
+            ),
+        );
     if mute_resp.clicked() {
         out.toggle_mute = true;
     }
@@ -112,11 +115,14 @@ pub(super) fn render_right_controls(
                 egui::Button::image(Icon::Monitor.image(14.0, ui.visuals().text_color()))
                     .selected(snap.video_mode),
             )
-            .on_hover_text(if snap.video_mode {
-                "Close video window (return to audio-only)"
-            } else {
-                "Open borderless video window (mpv)"
-            })
+            .named_toggle(
+                snap.video_mode,
+                if snap.video_mode {
+                    "Close video window (return to audio-only)"
+                } else {
+                    "Open borderless video window (mpv)"
+                },
+            )
             .clicked()
     {
         out.toggle_video_mode = true;
@@ -126,7 +132,10 @@ pub(super) fn render_right_controls(
             egui::Button::image(Icon::Mic.image(14.0, ui.visuals().text_color()))
                 .selected(right_drawer == RightDrawerTab::Lyrics),
         )
-        .on_hover_text(tr(lang, Key::PlayerLyrics))
+        .named_toggle(
+            right_drawer == RightDrawerTab::Lyrics,
+            tr(lang, Key::PlayerLyrics),
+        )
         .clicked()
     {
         out.toggle_lyrics_drawer = true;
@@ -145,7 +154,7 @@ pub(super) fn render_right_controls(
             .add(egui::Button::image(
                 Icon::Plus.image(14.0, ui.visuals().text_color()),
             ))
-            .on_hover_text(format!(
+            .named(&format!(
                 "{} — {}",
                 fav_title,
                 tr(lang, Key::PlayerQuickAddTooltip)
@@ -165,7 +174,10 @@ pub(super) fn render_right_controls(
             egui::Button::image(Icon::ListMusic.image(14.0, ui.visuals().text_color()))
                 .selected(right_drawer == RightDrawerTab::Queue),
         )
-        .on_hover_text(format!("{} ({q_len})", tr(lang, Key::PlayerQueue)))
+        .named_toggle(
+            right_drawer == RightDrawerTab::Queue,
+            &format!("{} ({q_len})", tr(lang, Key::PlayerQueue)),
+        )
         .clicked()
     {
         out.toggle_queue_drawer = true;

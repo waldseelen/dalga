@@ -11,13 +11,49 @@ fn open_dropped(app: &mut YtmGuiApp, seq: u64, items: Vec<crate::media_source::P
         crate::playback_ops::start_playing_item(&cur, app);
         let now = app.now_ms();
         app.status_bus
-            .push_info(true, format!("Opened {count} dropped media file(s)."), now);
+            .push_info(true, format!("Opened {count} media file(s)."), now);
     }
 }
 
-/// Apply multi-source worker events (Radio, Local Library) without growing `app_events.rs` past 400 lines.
+impl YtmGuiApp {
+    /// Play files and folders from the OS (dropped, or passed on the command line).
+    pub(crate) fn open_paths(&mut self, paths: Vec<std::path::PathBuf>) {
+        let seq = self.local_lib.drops.begin(self.play_queue.generation());
+        let _ = self.cmd_tx.send(WorkerCmd::ExpandDrop { seq, paths });
+    }
+}
+
+/// Apply settings and multi-source worker events (Radio, Local Library) without growing `app_events.rs` past 400 lines.
 pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
     match ev {
+        WorkerEvent::GuiConfigLoaded(cfg) => {
+            app.mutation_policy = cfg.mutation_policy;
+            app.audio_quality = cfg.audio_quality;
+            app.ui_scale = crate::gui_config::sanitize_ui_scale(cfg.ui_scale);
+            app.search_controller.load_recent(&cfg.recent_searches);
+            app.tray_ctrl
+                .set_enabled(cfg.tray_enabled, app.egui_ctx.clone());
+            if cfg.app_mode.is_none() {
+                app.mode_picker_open = true;
+            } else if !cfg.system_check_done {
+                // First-run system check waits until a mode has been chosen.
+                app.system_check_open = true;
+            }
+            if !cfg.watched_folders.is_empty() {
+                request_local_index_and_favorites(app);
+            }
+            app.gui_config = cfg;
+        }
+        WorkerEvent::GuiConfigSaved { folders_changed } => {
+            app.tray_ctrl
+                .set_enabled(app.gui_config.tray_enabled, app.egui_ctx.clone());
+            // First run: the system check follows the mode choice.
+            app.system_check_open |=
+                app.gui_config.app_mode.is_some() && !app.gui_config.system_check_done;
+            if folders_changed {
+                request_local_index_and_favorites(app);
+            }
+        }
         WorkerEvent::RadioCountriesLoaded(res) => {
             app.radio.countries = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
         }
@@ -90,11 +126,13 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
                 let _ = app.cmd_tx.send(WorkerCmd::LocalScanFolders(folders));
             }
         }
-        WorkerEvent::LocalScanFinished(summary) => {
+        WorkerEvent::LocalScanFinished(res) => {
             app.local_lib.scanning = false;
+            let ok = res.is_ok();
+            let (Ok(summary) | Err(summary)) = res;
             app.local_lib.last_report = Some(summary.clone());
             let now = app.now_ms();
-            app.status_bus.push_info(true, summary, now);
+            app.status_bus.push_info(ok, summary, now);
         }
         WorkerEvent::LocalFavoritesLoaded(favs) => {
             app.favorite_ids.retain(|k| !k.starts_with("file:"));
@@ -130,7 +168,8 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
                 let _ = app.cmd_tx.send(WorkerCmd::InstallDependency(next));
             }
         }
-        WorkerEvent::MediaProbed(res) => match res {
+        WorkerEvent::MediaProbed(url, _) if url != app.media_dl.probed_url => {}
+        WorkerEvent::MediaProbed(_, res) => match res {
             Ok(info) => {
                 app.media_dl.selected_entries =
                     info.entries.iter().map(|e| e.url.clone()).collect();

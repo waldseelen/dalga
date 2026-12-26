@@ -31,7 +31,9 @@ pub(crate) fn click_intent(is_current: bool, state: &PlayerState) -> ClickIntent
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StatusLabel {
     Connecting,
+    Retrying,
     Buffering,
+    Offline,
     Live,
     None,
 }
@@ -42,7 +44,9 @@ impl StatusLabel {
     pub(crate) const fn key(self) -> Option<Key> {
         match self {
             Self::Connecting => Some(Key::PlayerConnecting),
+            Self::Retrying => Some(Key::RadioRetryingBadge),
             Self::Buffering => Some(Key::PlayerBuffering),
+            Self::Offline => Some(Key::RadioOfflineBadge),
             Self::Live | Self::None => None,
         }
     }
@@ -51,13 +55,14 @@ impl StatusLabel {
 #[must_use]
 pub(crate) const fn status_label(state: &PlayerState) -> StatusLabel {
     match state {
-        PlayerState::Loading { .. } | PlayerState::Retrying { .. } => StatusLabel::Connecting,
+        PlayerState::Loading { .. } => StatusLabel::Connecting,
+        PlayerState::Retrying { .. } => StatusLabel::Retrying,
+        PlayerState::Offline => StatusLabel::Offline,
         PlayerState::Buffering { .. } => StatusLabel::Buffering,
         PlayerState::Playing { .. } => StatusLabel::Live,
-        PlayerState::Stopped
-        | PlayerState::Paused { .. }
-        | PlayerState::Offline
-        | PlayerState::Error(_) => StatusLabel::None,
+        PlayerState::Stopped | PlayerState::Paused { .. } | PlayerState::Error(_) => {
+            StatusLabel::None
+        }
     }
 }
 

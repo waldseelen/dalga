@@ -5,6 +5,7 @@ use ytm_core::{RadioCountry, RadioStation, RadioTag};
 
 use crate::media_source::{MediaSource, PlayableItem};
 use crate::state::AsyncState;
+use crate::text_match::contains_ignore_ascii_case;
 
 pub const RADIO_SEARCH_DEBOUNCE: Duration = Duration::from_millis(400);
 
@@ -107,7 +108,7 @@ impl RadioState {
         country_code: &str,
         result: Result<Vec<RadioStation>, String>,
     ) -> bool {
-        if req_id != 0 && req_id < self.active_country_req_id {
+        if req_id < self.active_country_req_id {
             return false;
         }
         self.active_country_req_id = req_id;
@@ -181,11 +182,8 @@ pub fn filter_stations_local<'a>(
     query: &str,
     tag_filter: Option<&str>,
 ) -> Vec<&'a RadioStation> {
-    let q = query.trim().to_ascii_lowercase();
-    let tag_q = tag_filter
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(str::to_ascii_lowercase);
+    let q = query.trim();
+    let tag_q = tag_filter.map(str::trim).filter(|t| !t.is_empty());
     if q.is_empty() && tag_q.is_none() {
         return stations.iter().collect();
     }
@@ -194,7 +192,7 @@ pub fn filter_stations_local<'a>(
         .filter(|s| {
             let tag_ok = match &tag_q {
                 None => true,
-                Some(t) => s.tags.to_ascii_lowercase().contains(t.as_str()),
+                Some(t) => contains_ignore_ascii_case(&s.tags, t),
             };
             if !tag_ok {
                 return false;
@@ -202,10 +200,9 @@ pub fn filter_stations_local<'a>(
             if q.is_empty() {
                 return true;
             }
-            s.name.to_ascii_lowercase().contains(&q)
-                || s.tags.to_ascii_lowercase().contains(&q)
-                || s.codec.to_ascii_lowercase().contains(&q)
-                || s.country.to_ascii_lowercase().contains(&q)
+            [&s.name, &s.tags, &s.codec, &s.country]
+                .iter()
+                .any(|field| contains_ignore_ascii_case(field, q))
         })
         .collect()
 }

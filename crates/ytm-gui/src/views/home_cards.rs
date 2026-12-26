@@ -70,7 +70,7 @@ pub(crate) fn render_continue_card(ui: &mut egui::Ui, queue: &PlayQueue, env: &m
 
     attach_context_menu(
         &resp,
-        ContextTarget::Track {
+        || ContextTarget::Track {
             track: Track::from(track),
             queue_list: std::sync::Arc::from(
                 queue.tracks().iter().map(Track::from).collect::<Vec<_>>(),
@@ -206,7 +206,7 @@ pub(crate) fn render_shelf_card(ui: &mut egui::Ui, card: &BrowseCard, env: &mut 
     if let Some(target) = ContextTarget::from_browse_card(card) {
         attach_context_menu(
             &resp,
-            target,
+            || target,
             ContextMenuEnv {
                 lang,
                 playlists: env.playlists,
@@ -235,20 +235,23 @@ pub(crate) fn paint_art_box_rounded(
     radius: f32,
     artwork: &mut ArtworkCache,
 ) {
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    // Art scrolled out of view must not load, or a long page evicts what is on screen.
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
     let tex_opt = if size.x >= 96.0 || size.y >= 96.0 {
-        artwork.texture_for_hires(ui.ctx(), url)
+        artwork.texture_for_card(ui.ctx(), url)
     } else {
         artwork.texture_for(ui.ctx(), url)
     };
     if let Some(tex) = tex_opt {
         let uv = crate::artwork_hires::cover_crop_uv(tex.size_vec2(), size);
-        ui.add(
-            egui::Image::new((tex.id(), size))
-                .uv(uv)
-                .corner_radius(radius),
-        );
+        egui::Image::new((tex.id(), size))
+            .uv(uv)
+            .corner_radius(radius)
+            .paint_at(ui, rect);
     } else {
-        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         ui.painter()
             .rect_filled(rect, radius, ui.visuals().widgets.inactive.weak_bg_fill);
     }

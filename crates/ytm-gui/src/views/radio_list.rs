@@ -5,7 +5,7 @@ use ytm_core::{RadioStation, validate_public_http_url};
 
 use crate::artwork::ArtworkCache;
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, paint_icon};
+use crate::icons::{Icon, Named, paint_icon};
 use crate::media_source::MediaSource;
 use crate::play_intent::{ClickIntent, StatusLabel, click_intent, row_activated, status_label};
 use crate::player::{PlayerSnapshot, PlayerState};
@@ -154,7 +154,13 @@ pub fn show_station_rows(
                                         ui.visuals().weak_text_color()
                                     };
                                     let star_resp = ui
-                                        .allocate_response(Vec2::splat(26.0), egui::Sense::click());
+                                        .allocate_response(Vec2::splat(26.0), egui::Sense::click())
+                                        .named_toggle(is_fav, tr(lang, Key::PlayerLike));
+                                    if star_resp.has_focus() {
+                                        let ring = ui.visuals().selection.stroke;
+                                        let kind = egui::StrokeKind::Inside;
+                                        ui.painter().rect_stroke(star_resp.rect, 4.0, ring, kind);
+                                    }
                                     ui.scope_builder(
                                         egui::UiBuilder::new().max_rect(star_resp.rect),
                                         |ui| {

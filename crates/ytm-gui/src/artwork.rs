@@ -19,6 +19,10 @@ const MAX_DISK_CACHE_BYTES: u64 = 50 * 1024 * 1024;
 const FAILED_RETRY_TTL: Duration = Duration::from_secs(60);
 const THUMB_MAX_DIM: u32 = 256;
 const HIRES_MAX_DIM: u32 = 800;
+/// Texture budget; an 800 px image alone is ~2.5 MB.
+const MAX_TEXTURE_BYTES: usize = 128 * 1024 * 1024;
+/// Marks a card-size texture so it does not collide with the full-size one of the same URL.
+const CARD_KEY_SUFFIX: &str = "#card";
 
 enum ArtMsg {
     Ready {
@@ -66,20 +70,20 @@ impl ArtworkCache {
                 };
                 let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_DOWNLOADS));
                 while let Some((url, max_dim)) = req_rx.recv().await {
-                    let Ok(permit) = Arc::clone(&semaphore).acquire_owned().await else {
-                        break;
-                    };
+                    let downloads = Arc::clone(&semaphore);
                     let client = client.clone();
                     let res_tx = res_tx.clone();
                     let ctx = ctx.clone();
                     let cache_dir = cache_dir.clone();
                     tokio::spawn(async move {
-                        let _permit = permit;
-                        let msg =
-                            match fetch_cached_or_remote(&client, cache_dir, &url, max_dim).await {
-                                Some((image, accent)) => ArtMsg::Ready { url, image, accent },
-                                None => ArtMsg::Failed { url },
-                            };
+                        let msg = match fetch_cached_or_remote(
+                            &client, &downloads, cache_dir, &url, max_dim,
+                        )
+                        .await
+                        {
+                            Some((image, accent)) => ArtMsg::Ready { url, image, accent },
+                            None => ArtMsg::Failed { url },
+                        };
                         if res_tx.send(msg).is_ok()
                             && let Some(c) = &ctx
                         {
@@ -93,6 +97,20 @@ impl ArtworkCache {
         Self {
             req_tx,
             res_rx,
+            textures: HashMap::new(),
+            accents: HashMap::new(),
+            lru: VecDeque::new(),
+            in_flight: HashSet::new(),
+            failed: HashMap::new(),
+        }
+    }
+
+    /// A cache that never fetches: no thread, no network (used by the frame benchmarks).
+    #[must_use]
+    pub(crate) fn offline() -> Self {
+        Self {
+            req_tx: tokio_mpsc::unbounded_channel().0,
+            res_rx: mpsc::channel().1,
             textures: HashMap::new(),
             accents: HashMap::new(),
             lru: VecDeque::new(),
@@ -147,6 +165,13 @@ impl ArtworkCache {
         None
     }
 
+    /// Sharp art for shelf cards (~126 pt): the large source image decoded at thumbnail size. An
+    /// 800 px texture per card cost about ten times the memory and upload for no visible gain.
+    pub fn texture_for_card(&mut self, ctx: &egui::Context, url: &str) -> Option<&TextureHandle> {
+        let key = format!("{}{CARD_KEY_SUFFIX}", upgrade_artwork_url_hires(url));
+        self.texture_for_dim(ctx, &key, THUMB_MAX_DIM)
+    }
+
     fn texture_for_dim(
         &mut self,
         ctx: &egui::Context,
@@ -174,7 +199,10 @@ impl ArtworkCache {
 
     fn insert_lru(&mut self, url: String, tex: TextureHandle) {
         if !self.textures.contains_key(&url) {
-            while self.lru.len() >= MAX_CACHED_TEXTURES {
+            while self.lru.len() >= MAX_CACHED_TEXTURES
+                || (!self.lru.is_empty()
+                    && self.texture_bytes() + tex.byte_size() > MAX_TEXTURE_BYTES)
+            {
                 if let Some(oldest) = self.lru.pop_front() {
                     self.textures.remove(&oldest);
                     self.accents.remove(&oldest);
@@ -185,6 +213,10 @@ impl ArtworkCache {
             self.touch_lru(&url);
         }
         self.textures.insert(url, tex);
+    }
+
+    fn texture_bytes(&self) -> usize {
+        self.textures.values().map(TextureHandle::byte_size).sum()
     }
 
     fn touch_lru(&mut self, url: &str) {
@@ -287,10 +319,12 @@ fn evict_disk_lru(cache_dir: &Path, max_bytes: u64) {
 
 async fn fetch_cached_or_remote(
     client: &reqwest::Client,
+    downloads: &Semaphore,
     cache_dir: Option<PathBuf>,
-    url: &str,
+    key: &str,
     max_dim: u32,
 ) -> Option<(ColorImage, Option<Color32>)> {
+    let url = key.strip_suffix(CARD_KEY_SUFFIX).unwrap_or(key);
     if let Some(dir) = cache_dir.clone() {
         let u = url.to_string();
         if let Ok(Some(img)) =
@@ -299,6 +333,8 @@ async fn fetch_cached_or_remote(
             return Some(img);
         }
     }
+    // Only downloads wait for a slot: art already on disk must not queue behind a slow server.
+    let _permit = downloads.acquire().await.ok()?;
     let resp = client
         .get(url)
         .header(reqwest::header::ACCEPT, "image/jpeg,image/png,*/*;q=0.8")

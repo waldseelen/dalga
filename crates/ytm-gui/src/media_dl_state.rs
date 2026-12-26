@@ -69,6 +69,8 @@ impl WatchQuality {
 #[derive(Debug, Clone)]
 pub struct DownloadViewState {
     pub url_input: String,
+    /// The address behind `probe_state`; the field may have been edited since.
+    pub probed_url: String,
     pub out_dir: String,
     pub probe_state: AsyncState<ProbeInfo>,
     pub selected_preset: Preset,
@@ -86,6 +88,7 @@ impl Default for DownloadViewState {
             .unwrap_or_else(|| ".".to_string());
         Self {
             url_input: String::new(),
+            probed_url: String::new(),
             out_dir: default_dir,
             probe_state: AsyncState::Idle,
             selected_preset: Preset::Video {

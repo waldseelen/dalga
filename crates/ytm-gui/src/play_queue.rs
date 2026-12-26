@@ -77,6 +77,11 @@ impl PlayQueue {
     }
 
     #[must_use]
+    pub fn current_art_url(&self) -> Option<String> {
+        self.current_track()
+            .and_then(PlayableItem::effective_thumbnail_url)
+    }
+
     pub fn to_snapshot(&self, volume: f64) -> PlayQueueSnapshot {
         PlayQueueSnapshot {
             tracks: self.tracks.clone(),

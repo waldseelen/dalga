@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use ytm_core::{PlaylistAccess, PlaylistSummary, Track};
 
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::Icon;
+use crate::icons::{Icon, Named};
 use crate::media_source::PlayableItem;
 use crate::navigation::ToastState;
 use crate::play_queue::PlayQueue;
@@ -135,7 +135,7 @@ pub(super) fn render_left_track_info(
             };
             if ui
                 .add(egui::Button::image(Icon::Heart.image(14.0, color)))
-                .on_hover_text(if liked {
+                .named(if liked {
                     tr(lang, Key::PlayerUnlike)
                 } else {
                     tr(lang, Key::PlayerLike)
@@ -165,7 +165,7 @@ pub(super) fn render_left_track_info(
             };
             if ui
                 .add(egui::Button::image(Icon::Heart.image(14.0, color)))
-                .on_hover_text(if fav {
+                .named(if fav {
                     tr(lang, Key::PlayerUnlike)
                 } else {
                     tr(lang, Key::PlayerLike)
@@ -187,13 +187,15 @@ fn attach_player_track_menu(
     toast: &mut Option<ToastState>,
     out: &mut PlayerBarOutcome,
 ) {
-    let t = Track::from(track);
     attach_context_menu(
         resp,
-        ContextTarget::Track {
-            queue_list: std::sync::Arc::from([t.clone()]),
-            track: t,
-            row_idx: 0,
+        || {
+            let t = Track::from(track);
+            ContextTarget::Track {
+                queue_list: std::sync::Arc::from([t.clone()]),
+                track: t,
+                row_idx: 0,
+            }
         },
         ContextMenuEnv {
             lang,

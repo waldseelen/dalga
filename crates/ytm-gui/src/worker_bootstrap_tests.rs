@@ -60,10 +60,14 @@ async fn abort_cancels_the_in_flight_task_on_shutdown() {
 async fn unauthenticated_session_drops_the_library_request_instead_of_awaiting_it() {
     let completed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let seen = Arc::clone(&completed);
-    let raced = race_session(async { Ok(status(false)) }, async move {
-        tokio::time::sleep(Duration::from_secs(30)).await;
-        seen.store(true, Ordering::SeqCst);
-    })
+    let raced = race_session(
+        async { Ok(status(false)) },
+        async move {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            seen.store(true, Ordering::SeqCst);
+        },
+        |_| panic!("a signed-out session is never announced"),
+    )
     .await;
     assert!(matches!(raced, Raced::Unauthenticated(Ok(_))));
     assert!(!completed.load(Ordering::SeqCst));
@@ -77,7 +81,24 @@ async fn authenticated_session_waits_for_the_library() {
             Ok(status(true))
         },
         async { 7u8 },
+        |_| {},
     )
     .await;
     assert!(matches!(raced, Raced::Done(Ok(_), 7)));
+}
+
+#[tokio::test]
+async fn a_good_session_is_announced_while_the_library_is_still_loading() {
+    let announced = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (set, seen) = (Arc::clone(&announced), Arc::clone(&announced));
+    let raced = race_session(
+        async { Ok(status(true)) },
+        async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            seen.load(Ordering::SeqCst)
+        },
+        move |_| set.store(true, Ordering::SeqCst),
+    )
+    .await;
+    assert!(matches!(raced, Raced::Done(Ok(_), true)));
 }

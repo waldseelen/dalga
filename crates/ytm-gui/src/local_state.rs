@@ -1,7 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Weak};
 
 use ytm_store::{LocalPlaylist, LocalTrack};
+
+use crate::text_match::contains_ignore_ascii_case;
 
 /// Sub-views inside the Local Library workspace (Task 28.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,6 +31,9 @@ pub struct LocalLibraryState {
     pub loaded_once: bool,
     /// Albums view rows, kept between frames.
     pub album_rows: AlbumRows,
+    pub artist_rows: ArtistRows,
+    /// Songs view rows after the filter box.
+    pub song_rows: SongRows,
     /// Drag-and-drop walk waiting for the worker.
     pub drops: PendingDrop,
 }
@@ -54,6 +59,19 @@ impl PendingDrop {
     }
 }
 
+/// The library's favourites, in library order.
+#[must_use]
+pub fn favorite_tracks<'a>(tracks: &'a [LocalTrack], ids: &HashSet<String>) -> Vec<&'a LocalTrack> {
+    let paths: HashSet<&str> = ids
+        .iter()
+        .filter_map(|id| id.strip_prefix("file:"))
+        .collect();
+    tracks
+        .iter()
+        .filter(|t| paths.contains(t.path.as_str()))
+        .collect()
+}
+
 /// One Albums view row; `tracks` indexes into the library it was built from.
 #[derive(Debug)]
 pub struct AlbumRow {
@@ -72,11 +90,7 @@ pub struct AlbumRows {
 
 impl AlbumRows {
     pub fn rows(&mut self, library: &Arc<[LocalTrack]>) -> &[AlbumRow] {
-        let current = self
-            .library
-            .as_ref()
-            .is_some_and(|w| Weak::ptr_eq(w, &Arc::downgrade(library)));
-        if !current {
+        if !is_built_from(self.library.as_ref(), library) {
             let mut map: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
             for (i, t) in library.iter().enumerate() {
                 map.entry((&t.album, &t.artist)).or_default().push(i);
@@ -102,29 +116,79 @@ pub fn search_local_cached<'a>(
     query: &str,
     limit: usize,
 ) -> Vec<&'a LocalTrack> {
-    let q = query.trim().to_ascii_lowercase();
-    if q.is_empty() {
-        return tracks.iter().take(limit).collect();
-    }
+    let q = query.trim();
     tracks
         .iter()
-        .filter(|t| {
-            t.title.to_ascii_lowercase().contains(&q)
-                || t.artist.to_ascii_lowercase().contains(&q)
-                || t.album.to_ascii_lowercase().contains(&q)
-        })
+        .filter(|t| matches_query(t, q))
         .take(limit)
         .collect()
 }
 
-/// Group local tracks by artist for the Artists view.
-#[must_use]
-pub fn group_by_artist<'a>(tracks: &'a [LocalTrack]) -> BTreeMap<String, Vec<&'a LocalTrack>> {
-    let mut map: BTreeMap<String, Vec<&'a LocalTrack>> = BTreeMap::new();
-    for t in tracks {
-        map.entry(t.artist.clone()).or_default().push(t);
+fn matches_query(t: &LocalTrack, q: &str) -> bool {
+    contains_ignore_ascii_case(&t.title, q)
+        || contains_ignore_ascii_case(&t.artist, q)
+        || contains_ignore_ascii_case(&t.album, q)
+}
+
+/// Indexes of the tracks matching the Songs filter, recomputed when the library or text changes.
+#[derive(Debug, Default)]
+pub struct SongRows {
+    library: Option<Weak<[LocalTrack]>>,
+    query: String,
+    rows: Arc<[usize]>,
+}
+
+impl SongRows {
+    pub fn rows(&mut self, library: &Arc<[LocalTrack]>, query: &str) -> Arc<[usize]> {
+        let q = query.trim();
+        if self.query != q || !is_built_from(self.library.as_ref(), library) {
+            self.rows = (0..library.len())
+                .filter(|&i| matches_query(&library[i], q))
+                .collect();
+            self.query = q.to_string();
+            self.library = Some(Arc::downgrade(library));
+        }
+        Arc::clone(&self.rows)
     }
-    map
+}
+
+/// Whether a cached result still belongs to `library` (pointer identity).
+fn is_built_from(cached: Option<&Weak<[LocalTrack]>>, library: &Arc<[LocalTrack]>) -> bool {
+    cached.is_some_and(|w| Weak::ptr_eq(w, &Arc::downgrade(library)))
+}
+
+/// One Artists view row; `tracks` indexes into the library it was built from.
+#[derive(Debug)]
+pub struct ArtistRow {
+    pub artist: String,
+    pub tracks: Vec<usize>,
+}
+
+/// Artists view rows, rebuilt only when the library slice is replaced.
+#[derive(Debug, Default)]
+pub struct ArtistRows {
+    library: Option<Weak<[LocalTrack]>>,
+    rows: Vec<ArtistRow>,
+}
+
+impl ArtistRows {
+    pub fn rows(&mut self, library: &Arc<[LocalTrack]>) -> &[ArtistRow] {
+        if !is_built_from(self.library.as_ref(), library) {
+            let mut map: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+            for (i, t) in library.iter().enumerate() {
+                map.entry(&t.artist).or_default().push(i);
+            }
+            self.rows = map
+                .into_iter()
+                .map(|(artist, tracks)| ArtistRow {
+                    artist: artist.to_string(),
+                    tracks,
+                })
+                .collect();
+            self.library = Some(Arc::downgrade(library));
+        }
+        &self.rows
+    }
 }
 
 #[cfg(test)]
@@ -168,6 +232,33 @@ mod tests {
         let rows = cache.rows(&second);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].artist, "Y");
+    }
+
+    #[test]
+    fn song_and_artist_rows_follow_the_filter_and_the_library() {
+        let first: Arc<[LocalTrack]> = vec![
+            mk("One", "X", "A"),
+            mk("Two", "Y", "A"),
+            mk("One b", "X", "B"),
+        ]
+        .into();
+        let mut songs = SongRows::default();
+        assert_eq!(&*songs.rows(&first, ""), [0, 1, 2]);
+        assert_eq!(&*songs.rows(&first, " ONE "), [0, 2]);
+        assert!(Arc::ptr_eq(
+            &songs.rows(&first, "one"),
+            &songs.rows(&first, "one")
+        ));
+        let mut artists = ArtistRows::default();
+        let rows = artists.rows(&first);
+        assert_eq!(
+            (rows[0].artist.as_str(), &rows[0].tracks),
+            ("X", &vec![0, 2])
+        );
+
+        let second: Arc<[LocalTrack]> = vec![mk("New one", "Z", "A")].into();
+        assert_eq!(&*songs.rows(&second, "one"), [0]);
+        assert_eq!(artists.rows(&second)[0].artist, "Z");
     }
 
     #[test]

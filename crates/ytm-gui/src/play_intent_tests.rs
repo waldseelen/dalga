@@ -40,9 +40,9 @@ fn row_click_is_a_no_op_only_on_the_live_current_item() {
 
 #[test]
 fn player_state_maps_to_one_status_label() {
-    use StatusLabel::{Buffering, Connecting, Live, None};
+    use StatusLabel::{Buffering, Connecting, Live, None, Offline, Retrying};
     let expected = [
-        Connecting, Live, Buffering, None, Connecting, None, None, None,
+        Connecting, Live, Buffering, None, Retrying, None, Offline, None,
     ];
     for (state, want) in all_states().iter().zip(expected) {
         assert_eq!(status_label(state), want, "{state:?}");

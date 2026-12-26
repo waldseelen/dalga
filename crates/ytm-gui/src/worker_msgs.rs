@@ -96,7 +96,7 @@ pub enum WorkerCmd {
     LoadSnapshot(String),
     ExecuteMutation(ConfirmedMutation),
     SaveStagedOps(Vec<StagedEntry>),
-    SavePlaybackSession(String),
+    SavePlaybackSession(Box<crate::play_queue::PlayQueueSnapshot>),
     UpdateGuiConfig(GuiAppConfig),
     SetLikeStatus {
         video_id: String,
@@ -164,6 +164,7 @@ pub enum WorkerCmd {
         allow_lan: bool,
     },
     RadioOpenTab {
+        req_id: u64,
         country_code: String,
     },
     RadioSelectCountry {
@@ -305,6 +306,7 @@ pub enum WorkerEvent {
         result: Result<BrowsePage, String>,
     },
     WatchNextLoaded {
+        video_id: String,
         seed_radio: bool,
         result: Result<WatchNextResult, String>,
     },
@@ -333,6 +335,9 @@ pub enum WorkerEvent {
     MutationPolicyLoaded(MutationPolicy),
     PlaybackSessionLoaded(String),
     GuiConfigLoaded(GuiAppConfig),
+    GuiConfigSaved {
+        folders_changed: bool,
+    },
     SystemThemeChanged(bool),
     RadioCountriesLoaded(Result<Vec<RadioCountry>, String>),
     RadioTopTagsLoaded(Result<Vec<RadioTag>, String>),
@@ -373,7 +378,7 @@ pub enum WorkerEvent {
         ok: bool,
         message: String,
     },
-    LocalScanFinished(String),
+    LocalScanFinished(Result<String, String>),
     LocalFavoritesLoaded(Vec<String>),
     /// Fresh runtime dependency probe result (see `WorkerCmd::DetectDeps`).
     DepStatuses(Vec<crate::dep_check::DepStatus>),
@@ -381,7 +386,7 @@ pub enum WorkerEvent {
         kind: crate::dep_check::DepKind,
         result: Result<String, String>,
     },
-    MediaProbed(Result<ytm_media::ProbeInfo, String>),
+    MediaProbed(String, Result<ytm_media::ProbeInfo, String>),
     MediaJobsUpdated(Vec<ytm_media::DownloadJob>),
     MediaFolderPicked(PathBuf),
     MediaTorrentRejected(crate::worker_torrent::TorrentRejection),

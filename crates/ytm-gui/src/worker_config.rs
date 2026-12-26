@@ -85,13 +85,88 @@ pub(crate) fn load_config_notify(paths: &AppPaths, evt_tx: &Sender<WorkerEvent>)
     loaded.config
 }
 
-/// Save `config.toml`; a refused or failed save is reported instead of discarded.
-pub(crate) fn save_config(paths: &AppPaths, cfg: &GuiAppConfig, evt_tx: &Sender<WorkerEvent>) {
+/// Save `config.toml`; a refused or failed save is reported instead of discarded (`false`).
+pub(crate) fn save_config(
+    paths: &AppPaths,
+    cfg: &GuiAppConfig,
+    evt_tx: &Sender<WorkerEvent>,
+) -> bool {
     if let Err(e) = crate::auth_store::save_gui_config(paths, cfg) {
         tracing::error!(error = %e, "saving config.toml failed");
         let _ = evt_tx.send(WorkerEvent::StatusToast {
             ok: false,
             message: format!("Settings could not be saved: {e}"),
+        });
+        return false;
+    }
+    true
+}
+
+/// The settings a person changes on purpose, for comparison: everything except the values in
+/// [`background_values_changed`].
+fn deliberate_settings(cfg: &GuiAppConfig) -> Option<String> {
+    let defaults = GuiAppConfig::default();
+    toml::to_string(&GuiAppConfig {
+        ui_scale: defaults.ui_scale,
+        recent_searches: defaults.recent_searches,
+        mini_player_layouts: defaults.mini_player_layouts,
+        nav_collapsed: defaults.nav_collapsed,
+        inspect_columns: Box::new(crate::views::inspect_columns::ColumnPreferences {
+            order: Vec::new(),
+            visible: Default::default(),
+            widths: Default::default(),
+        }),
+        system_check_done: defaults.system_check_done,
+        app_mode: defaults.app_mode,
+        theme_mode: defaults.theme_mode,
+        ..cfg.clone()
+    })
+    .ok()
+}
+
+/// Values the UI writes while it is used (zoom, layout, recent searches); saved without a message.
+fn background_values_changed(old: &GuiAppConfig, new: &GuiAppConfig) -> bool {
+    old.ui_scale != new.ui_scale
+        || old.recent_searches != new.recent_searches
+        || old.mini_player_layouts != new.mini_player_layouts
+        || old.nav_collapsed != new.nav_collapsed
+        || old.inspect_columns != new.inspect_columns
+        || old.system_check_done != new.system_check_done
+        || old.app_mode != new.app_mode
+        || old.theme_mode != new.theme_mode
+}
+
+/// Apply and save the UI's settings. The UI already shows them, so only what it cannot know is
+/// answered; the whole config is never echoed back (it would undo edits made in the meantime).
+pub(crate) fn apply_update(
+    state: &mut crate::worker::BackendState,
+    cfg: GuiAppConfig,
+    tx: &Sender<WorkerEvent>,
+) {
+    let old = std::mem::replace(&mut state.config, cfg);
+    let new = &state.config;
+    let background_only = deliberate_settings(&old) == deliberate_settings(new)
+        && background_values_changed(&old, new);
+    let folders_changed = old.watched_folders != new.watched_folders;
+    // Radio/Local starts never read credentials; the first switch to a YouTube mode does.
+    if state.client.is_none()
+        && !crate::worker_exec::youtube_enabled(&old)
+        && crate::worker_exec::youtube_enabled(new)
+    {
+        state.client = crate::worker_exec::load_saved_client(&state.paths, new)
+            .ok()
+            .map(std::sync::Arc::new);
+    }
+    let saved = save_config(&state.paths, &state.config, tx);
+    crate::worker::emit_audio_config(state, tx);
+    let _ = tx.send(WorkerEvent::MutationPolicyLoaded(
+        state.config.mutation_policy,
+    ));
+    let _ = tx.send(WorkerEvent::GuiConfigSaved { folders_changed });
+    if saved && !background_only {
+        let _ = tx.send(WorkerEvent::StatusToast {
+            ok: true,
+            message: "Settings saved to config.toml.".to_string(),
         });
     }
 }

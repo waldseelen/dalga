@@ -22,24 +22,25 @@ pub struct ContextMenuEnv<'a> {
 pub struct InspectorContextExtras<'a> {
     pub pl_id: &'a str,
     pub editable: bool,
-    pub selection_tracks: &'a [Track],
+    /// How many tracks `selection` yields.
+    pub selection_len: usize,
+    /// Tracks a batch action applies to; only called when one is picked.
+    pub selection: &'a dyn Fn() -> Vec<Track>,
     pub batch_copy_move: &'a mut Option<(String, String, Vec<Track>, bool)>,
     pub remove_single: &'a mut Option<Track>,
     pub filter_artist: &'a mut Option<String>,
 }
 
 /// Attach the single shared context menu builder to `resp` for any `ContextTarget`.
+///
+/// `target` only runs while the menu is open: a queue snapshot per row per frame is what made long
+/// lists slow.
 pub fn attach_context_menu(
     resp: &egui::Response,
-    target: ContextTarget,
+    target: impl FnOnce() -> ContextTarget,
     env: ContextMenuEnv<'_>,
     mut extras: Option<InspectorContextExtras<'_>>,
 ) {
-    let has_editable = env
-        .playlists
-        .iter()
-        .any(|p| p.access() == PlaylistAccess::EditableOwned);
-    let specs = build_menu_spec(&target, has_editable);
     let lang = env.lang;
     let playlists = env.playlists;
     let sync_queue = env.sync_queue;
@@ -47,6 +48,11 @@ pub fn attach_context_menu(
     let actions = env.actions;
 
     resp.context_menu(|ui| {
+        let target = target();
+        let has_editable = playlists
+            .iter()
+            .any(|p| p.access() == PlaylistAccess::EditableOwned);
+        let specs = build_menu_spec(&target, has_editable);
         for spec in &specs {
             match spec.id {
                 ContextActionId::PlayNow => {
@@ -261,7 +267,7 @@ fn render_inspector_extras(
         *extra.filter_artist = Some(artist.name.clone());
         ui.close_menu();
     }
-    let batch_cnt = extra.selection_tracks.len();
+    let batch_cnt = extra.selection_len;
     ui.menu_button(format!("Copy ({batch_cnt}) to Playlist..."), |ui| {
         for dest in playlists {
             if !dest.owned || dest.id.eq_ignore_ascii_case("LM") || dest.id == extra.pl_id {
@@ -271,7 +277,7 @@ fn render_inspector_extras(
                 *extra.batch_copy_move = Some((
                     dest.id.clone(),
                     dest.title.clone(),
-                    extra.selection_tracks.to_vec(),
+                    (extra.selection)(),
                     false,
                 ));
                 ui.close_menu();
@@ -288,7 +294,7 @@ fn render_inspector_extras(
                     *extra.batch_copy_move = Some((
                         dest.id.clone(),
                         dest.title.clone(),
-                        extra.selection_tracks.to_vec(),
+                        (extra.selection)(),
                         true,
                     ));
                     ui.close_menu();

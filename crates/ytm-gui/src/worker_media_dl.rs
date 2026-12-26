@@ -65,16 +65,19 @@ pub(crate) fn handle_media_dl_cmd(
             let ctx = ctx.clone();
             tokio::spawn(async move {
                 let Some(yt_dlp) = resolve_tool_binary(DepKind::YtDlp) else {
-                    let _ = tx.send(WorkerEvent::MediaProbed(Err(
-                        "yt-dlp not found. Open Settings -> System Check to install it.".into(),
-                    )));
+                    let _ = tx.send(WorkerEvent::MediaProbed(
+                        url,
+                        Err(
+                            "yt-dlp not found. Open Settings -> System Check to install it.".into(),
+                        ),
+                    ));
                     ctx.request_repaint();
                     return;
                 };
                 let res = probe(&PathBuf::from(yt_dlp), &url)
                     .await
                     .map_err(|e| e.to_string());
-                let _ = tx.send(WorkerEvent::MediaProbed(res));
+                let _ = tx.send(WorkerEvent::MediaProbed(url, res));
                 ctx.request_repaint();
             });
             None

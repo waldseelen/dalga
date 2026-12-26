@@ -21,6 +21,9 @@ pub(crate) fn render_track_row(
     let total_w = ui.available_width();
     let row_h = 30.0;
     let (rect, row_resp) = ui.allocate_exact_size(egui::vec2(total_w, row_h), egui::Sense::click());
+    if !ui.is_rect_visible(rect) {
+        return; // scrolled out: only its space matters
+    }
     let hovered = row_resp.hovered()
         || ui
             .ctx()
@@ -45,7 +48,7 @@ pub(crate) fn render_track_row(
     }
     attach_context_menu(
         &row_resp,
-        ContextTarget::Track {
+        || ContextTarget::Track {
             track: track.clone(),
             queue_list: std::sync::Arc::from(list.to_vec()),
             row_idx: idx,

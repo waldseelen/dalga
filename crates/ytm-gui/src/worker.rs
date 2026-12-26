@@ -192,27 +192,20 @@ async fn handle_cmd(
             emit_audio_config(state, tx);
         }
         WorkerCmd::UpdateGuiConfig(new_cfg) => {
-            state.config = new_cfg.clone();
-            crate::worker_config::save_config(&state.paths, &state.config, tx);
-            emit_audio_config(state, tx);
-            let _ = tx.send(WorkerEvent::MutationPolicyLoaded(
-                state.config.mutation_policy,
-            ));
-            let _ = tx.send(WorkerEvent::GuiConfigLoaded(new_cfg));
-            let _ = tx.send(WorkerEvent::StatusToast {
-                ok: true,
-                message: "Settings saved to config.toml.".to_string(),
-            });
+            crate::worker_config::apply_update(state, new_cfg, tx);
         }
         WorkerCmd::SaveStagedOps(entries) => {
             let _ = persist_staged_entries(&state.store, &entries);
         }
-        WorkerCmd::SavePlaybackSession(json) => {
-            let sess = ytm_store::PersistedPlaybackSession {
-                session_json: json,
-                updated_at: chrono::Utc::now().timestamp(),
-            };
-            let _ = state.store.save_playback_session(&sess);
+        WorkerCmd::SavePlaybackSession(snap) => {
+            if let Ok(session_json) = serde_json::to_string(&snap) {
+                let _ = state
+                    .store
+                    .save_playback_session(&ytm_store::PersistedPlaybackSession {
+                        session_json,
+                        updated_at: chrono::Utc::now().timestamp(),
+                    });
+            }
         }
         WorkerCmd::RecheckSession => crate::worker_auth::handle_recheck(state, tx, ctx),
         WorkerCmd::ImportAuth(raw) => {
@@ -262,6 +255,7 @@ async fn handle_cmd(
         // --- Lane 1: Interactive parallel spawns ---
         WorkerCmd::RefreshLibrary => {
             let Some(client) = state.client.as_ref().map(Arc::clone) else {
+                send_notice(tx, false, crate::worker_media::NOT_SIGNED_IN);
                 return;
             };
             let store = Arc::clone(&state.store);
@@ -281,6 +275,10 @@ async fn handle_cmd(
         }
         WorkerCmd::LoadPlaylist(id) => {
             let Some(client) = state.client.as_ref().map(Arc::clone) else {
+                let _ = tx.send(WorkerEvent::PlaylistLoaded {
+                    playlist_id: id,
+                    result: Err(crate::worker_media::NOT_SIGNED_IN.to_string()),
+                });
                 return;
             };
             let store = Arc::clone(&state.store);

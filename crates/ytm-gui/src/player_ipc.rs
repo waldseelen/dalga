@@ -12,9 +12,13 @@ use crate::player::{PlayerSnapshot, PlayerState};
 
 #[path = "player_log_tail.rs"]
 mod log_tail;
+pub use log_tail::classify_mpv_log_error;
 pub(crate) use log_tail::read_mpv_log_tail;
 
 const TIME_POS_REPAINT_MIN_INTERVAL: Duration = Duration::from_millis(200);
+/// A live stream that ran this long has recovered: the next failure gets a fresh retry budget.
+/// Shorter runs keep counting, so a stream that ends right away cannot reload forever.
+const LIVE_RECOVERED_AFTER: Duration = Duration::from_secs(10);
 const TIME_POS_BACKGROUND_REPAINT_INTERVAL: Duration = Duration::from_millis(1500);
 
 #[cfg(unix)]
@@ -143,55 +147,6 @@ pub(crate) fn spawn_ipc_reader(
     });
 }
 
-/// Classify the root cause from the tail of `dalga-mpv.log`.
-#[must_use]
-pub fn classify_mpv_log_error(log_tail: &str, fallback: &str) -> PlaybackErrorKind {
-    let lower = log_tail.to_ascii_lowercase();
-    let table = [
-        ("ytdl_hook] failed to run", PlaybackErrorKind::MissingYtdlp),
-        ("yt-dlp: not found", PlaybackErrorKind::MissingYtdlp),
-        ("yt-dlp not found", PlaybackErrorKind::MissingYtdlp),
-        (
-            "sign in to confirm you're not a bot",
-            PlaybackErrorKind::CookieExpired,
-        ),
-        (
-            "cookies are no longer valid",
-            PlaybackErrorKind::CookieExpired,
-        ),
-        ("http error 403", PlaybackErrorKind::CookieExpired),
-        ("login required", PlaybackErrorKind::CookieExpired),
-        (
-            "sign in to confirm your age",
-            PlaybackErrorKind::AgeRestricted,
-        ),
-        ("age-restricted", PlaybackErrorKind::AgeRestricted),
-        (
-            "not made this video available in your country",
-            PlaybackErrorKind::GeoBlocked,
-        ),
-        ("geo-restricted", PlaybackErrorKind::GeoBlocked),
-        ("blocked it in your country", PlaybackErrorKind::GeoBlocked),
-        ("timed out", PlaybackErrorKind::Network),
-        ("could not resolve host", PlaybackErrorKind::Network),
-        ("connection reset", PlaybackErrorKind::Network),
-        ("network is unreachable", PlaybackErrorKind::Network),
-    ];
-    for (needle, kind) in table {
-        if lower.contains(needle) {
-            return kind;
-        }
-    }
-    let detail = log_tail
-        .lines()
-        .rev()
-        .find(|l| l.to_ascii_lowercase().contains("error"))
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .unwrap_or(fallback);
-    PlaybackErrorKind::Other(detail.to_string())
-}
-
 /// Apply an `mpv` JSON IPC event line while throttling `time-pos` repaints to `>= 200ms`.
 pub(crate) fn apply_ipc_event_throttled(
     event: &Value,
@@ -222,7 +177,11 @@ pub(crate) fn apply_ipc_event_throttled(
             if let Some(video_id) = next_vid {
                 snap.state = PlayerState::Playing { video_id };
                 snap.last_error_kind = None;
-                snap.retry.reset();
+                if snap.is_live {
+                    snap.live_since = Some(now);
+                } else {
+                    snap.retry.reset();
+                }
                 snap.retry_at = None;
                 snap.log_play_latency(now);
                 return true;
@@ -231,6 +190,8 @@ pub(crate) fn apply_ipc_event_throttled(
         }
         "end-file" if !snap.awaiting_loadfile => {
             match event.get("reason").and_then(Value::as_str).unwrap_or("") {
+                // A live stream has no end: the station closed the connection.
+                "eof" if snap.is_live => stream_failed(&mut snap, PlaybackErrorKind::Network, now),
                 "eof" => {
                     snap.ended_counter = snap.ended_counter.saturating_add(1);
                     snap.latency.skip_next();
@@ -244,45 +205,43 @@ pub(crate) fn apply_ipc_event_throttled(
                         .unwrap_or("Stream playback failed");
                     let tail = log_path.map(read_mpv_log_tail).unwrap_or_default();
                     let err_kind = classify_mpv_log_error(&tail, err_txt);
-                    let retryable = matches!(
-                        err_kind,
-                        PlaybackErrorKind::Network | PlaybackErrorKind::Other(_)
-                    );
-                    let is_radio = matches!(snap.current_source, Some(MediaSource::Radio { .. }));
-                    snap.last_error_kind = Some(err_kind);
-                    if is_radio || retryable {
-                        let vid = snap.state.video_id().unwrap_or_default().to_string();
-                        match snap.retry.on_error() {
-                            RetryDecision::Retry { attempt, delay } => {
-                                snap.state = PlayerState::Retrying {
-                                    video_id: vid,
-                                    attempt,
-                                };
-                                snap.retry_at = Some(now + delay);
-                                return true;
-                            }
-                            RetryDecision::Offline if is_radio => {
-                                snap.state = PlayerState::Offline;
-                                snap.retry_at = None;
-                                return true;
-                            }
-                            RetryDecision::Offline => {
-                                snap.retry_at = None;
-                            }
-                        }
-                    }
-                    let msg = snap.last_error_kind.as_ref().map_or_else(
-                        || "Stream playback failed".to_string(),
-                        PlaybackErrorKind::user_message,
-                    );
-                    snap.state = PlayerState::Error(msg);
-                    true
+                    stream_failed(&mut snap, err_kind, now)
                 }
                 _ => false,
             }
         }
         _ => false,
     }
+}
+
+/// Schedule a reload while the retry budget lasts, else show the failure. Always changes the view.
+fn stream_failed(snap: &mut PlayerSnapshot, kind: PlaybackErrorKind, now: Instant) -> bool {
+    let retryable = matches!(
+        kind,
+        PlaybackErrorKind::Network | PlaybackErrorKind::Other(_)
+    );
+    let is_radio = matches!(snap.current_source, Some(MediaSource::Radio { .. }));
+    let message = kind.user_message();
+    snap.last_error_kind = Some(kind);
+    snap.live_since = None;
+    snap.retry_at = None;
+    if is_radio || retryable {
+        match snap.retry.on_error() {
+            RetryDecision::Retry { attempt, delay } => {
+                let video_id = snap.state.video_id().unwrap_or_default().to_string();
+                snap.state = PlayerState::Retrying { video_id, attempt };
+                snap.retry_at = Some(now + delay);
+                return true;
+            }
+            RetryDecision::Offline if is_radio => {
+                snap.state = PlayerState::Offline;
+                return true;
+            }
+            RetryDecision::Offline => {}
+        }
+    }
+    snap.state = PlayerState::Error(message);
+    true
 }
 
 fn apply_property_change(
@@ -299,6 +258,13 @@ fn apply_property_change(
         "time-pos" => {
             if let Some(pos) = data.as_f64() {
                 snap.position_sec = pos.max(0.0);
+                if snap
+                    .live_since
+                    .is_some_and(|t| now.saturating_duration_since(t) >= LIVE_RECOVERED_AFTER)
+                {
+                    snap.live_since = None;
+                    snap.retry.reset();
+                }
                 let interval = if snap.window_active {
                     TIME_POS_REPAINT_MIN_INTERVAL
                 } else {

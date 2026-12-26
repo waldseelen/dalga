@@ -261,6 +261,30 @@ pub fn paint_icon(ui: &mut egui::Ui, icon: Icon, size: f32, tint: Color32) -> eg
     ui.add(icon.image(size, tint))
 }
 
+/// Accessible names for controls that show only an icon.
+pub(crate) trait Named {
+    /// Tooltip that is also the name screen readers announce.
+    fn named(self, label: &str) -> Self;
+    /// Same for an on/off control, announcing its state.
+    fn named_toggle(self, on: bool, label: &str) -> Self;
+}
+
+impl Named for egui::Response {
+    fn named(self, label: &str) -> Self {
+        let enabled = self.enabled();
+        self.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+        self.on_hover_text(label)
+    }
+
+    fn named_toggle(self, on: bool, label: &str) -> Self {
+        let enabled = self.enabled();
+        self.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, on, label)
+        });
+        self.on_hover_text(label)
+    }
+}
+
 /// Render a clickable icon button tinted by theme text color.
 pub fn icon_button(
     ui: &mut egui::Ui,

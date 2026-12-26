@@ -248,9 +248,11 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
         WorkerEvent::BrowseLoaded { browse_id, result } => {
             crate::app_events_browse::browse_loaded(app, browse_id, result);
         }
-        WorkerEvent::WatchNextLoaded { seed_radio, result } => {
-            crate::app_events_browse::watch_next_loaded(app, seed_radio, result);
-        }
+        WorkerEvent::WatchNextLoaded {
+            video_id,
+            seed_radio,
+            result,
+        } => crate::app_events_browse::watch_next_loaded(app, &video_id, seed_radio, result),
         WorkerEvent::LyricsLoaded(res) => crate::app_events_browse::lyrics_loaded(app, res),
         WorkerEvent::AudioConfigUpdated {
             cookie_jar,
@@ -303,8 +305,12 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                 app.batch_progress = None;
             }
         }
+        WorkerEvent::CatalogSearchResults { query, filter, .. }
+            if !app.search_controller.is_current_catalog(&query, filter) => {}
         WorkerEvent::CatalogSearchResults { append, result, .. } => match result {
             Ok(page) => {
+                app.search_controller.catalog_started = false;
+                app.search_controller.catalog_more = false;
                 if append && let AsyncState::Ready(existing) = &mut app.catalog_results {
                     existing.tracks.extend(page.tracks);
                     existing.cards.extend(page.cards);
@@ -313,7 +319,15 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                     app.catalog_results = AsyncState::Ready(page);
                 }
             }
+            // The page on screen stays, and the button can be pressed again.
+            Err(e) if append => {
+                app.search_controller.catalog_more = false;
+                let now = app.now_ms();
+                app.status_bus
+                    .push_info(false, format!("Search load more failed: {e}"), now);
+            }
             Err(e) => {
+                app.search_controller.catalog_started = false;
                 app.catalog_results = AsyncState::Failed(e);
             }
         },
@@ -347,27 +361,12 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
             if let Ok(snap) =
                 serde_json::from_str::<crate::play_queue::PlayQueueSnapshot>(&raw_json)
             {
-                app.play_queue.restore_from_snapshot(&snap);
+                // Files opened from the command line, or a queue already in use, win.
+                if app.play_queue.current_track().is_none() {
+                    app.play_queue.restore_from_snapshot(&snap);
+                }
                 app.player.set_volume(snap.volume);
             }
-        }
-        WorkerEvent::GuiConfigLoaded(cfg) => {
-            app.mutation_policy = cfg.mutation_policy;
-            app.audio_quality = cfg.audio_quality;
-            app.ui_scale = crate::gui_config::sanitize_ui_scale(cfg.ui_scale);
-            app.search_controller.load_recent(&cfg.recent_searches);
-            app.tray_ctrl
-                .set_enabled(cfg.tray_enabled, app.egui_ctx.clone());
-            if cfg.app_mode.is_none() {
-                app.mode_picker_open = true;
-            } else if !cfg.system_check_done {
-                // First-run system check waits until a mode has been chosen.
-                app.system_check_open = true;
-            }
-            if !cfg.watched_folders.is_empty() {
-                crate::app_events_media::request_local_index_and_favorites(app);
-            }
-            app.gui_config = cfg;
         }
         WorkerEvent::SystemThemeChanged(dark) => {
             app.theme_state.os_dark = dark;

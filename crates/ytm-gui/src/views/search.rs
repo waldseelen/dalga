@@ -4,9 +4,10 @@ use eframe::egui;
 use ytm_core::{PlaylistSummary, SearchFilter, SearchPage};
 
 use crate::artwork::ArtworkCache;
-use crate::i18n::ResolvedLang;
+use crate::i18n::{Key, ResolvedLang, tr};
 use crate::navigation::ToastState;
 use crate::playback_ops::PlayAction;
+use crate::search_controller::SearchController;
 use crate::state::{AsyncState, WorkerCmd};
 use crate::sync_queue::SyncQueue;
 use crate::views::async_banner;
@@ -31,6 +32,7 @@ pub fn show(
     query: &mut String,
     filter: &mut SearchFilter,
     results: &mut AsyncState<SearchPage>,
+    search: &mut SearchController,
     playlists: &[PlaylistSummary],
     sync_queue: &mut SyncQueue,
     artwork: &mut ArtworkCache,
@@ -70,12 +72,10 @@ pub fn show(
     });
 
     if run_search {
+        search.start_catalog(query, *filter, cmd_tx);
+    }
+    if std::mem::take(&mut search.catalog_started) {
         *results = AsyncState::Loading(format!("Searching '{}'...", query.trim()));
-        let _ = cmd_tx.send(WorkerCmd::SearchCatalog {
-            query: query.trim().to_string(),
-            filter: *filter,
-            continuation: None,
-        });
     }
     ui.separator();
 
@@ -95,7 +95,7 @@ pub fn show(
         AsyncState::Ready(_) => {}
     }
 
-    let Some(page) = results.data().cloned() else {
+    let Some(page) = results.data() else {
         return actions;
     };
 
@@ -141,7 +141,7 @@ pub fn show(
                         if let Some(target) = ContextTarget::from_browse_card(card) {
                             attach_context_menu(
                                 &card_resp,
-                                target,
+                                || target,
                                 ContextMenuEnv {
                                     lang,
                                     playlists,
@@ -166,12 +166,16 @@ pub fn show(
 
             if let Some(token) = &page.continuation {
                 ui.add_space(8.0);
-                if ui.button("Load More Results").clicked() {
-                    let _ = cmd_tx.send(WorkerCmd::SearchCatalog {
-                        query: query.trim().to_string(),
-                        filter: *filter,
-                        continuation: Some(token.clone()),
-                    });
+                let label = if search.catalog_more {
+                    tr(lang, Key::BrowseLoading)
+                } else {
+                    "Load More Results"
+                };
+                if ui
+                    .add_enabled(!search.catalog_more, egui::Button::new(label))
+                    .clicked()
+                {
+                    search.load_more_catalog(token, cmd_tx);
                 }
             }
         });

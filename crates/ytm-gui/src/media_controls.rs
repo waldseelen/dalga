@@ -73,7 +73,7 @@ impl OsMediaBridge {
     /// Initialize OS media controls without a window handle (safe no-op on headless/Windows tests).
     #[must_use]
     pub fn new() -> Self {
-        Self::with_hwnd(None)
+        Self::build(None, None)
     }
 
     /// Initialize OS media controls from `eframe::CreationContext` (extracts Win32 `HWND` on Windows).
@@ -86,18 +86,22 @@ impl OsMediaBridge {
                 RawWindowHandle::Win32(win32) => Some(win32.hwnd.get() as *mut std::ffi::c_void),
                 _ => None,
             });
-            Self::with_hwnd(hwnd)
+            Self::build(hwnd, Some(cc.egui_ctx.clone()))
         }
         #[cfg(not(windows))]
         {
-            let _ = cc;
-            Self::with_hwnd(None)
+            Self::build(None, Some(cc.egui_ctx.clone()))
         }
     }
 
     /// Initialize OS media controls with an optional Win32 `HWND` (`SMTC` on Windows, `MPRIS2` on Linux).
     #[must_use]
     pub fn with_hwnd(hwnd: Option<*mut std::ffi::c_void>) -> Self {
+        Self::build(hwnd, None)
+    }
+
+    /// `wake` is repainted on every key, so keys act at once while the app sleeps.
+    fn build(hwnd: Option<*mut std::ffi::c_void>, wake: Option<eframe::egui::Context>) -> Self {
         let (tx, rx) = mpsc::channel::<MediaKeyEvent>();
         #[cfg(windows)]
         let can_init = hwnd.is_some();
@@ -123,6 +127,9 @@ impl OsMediaBridge {
                     };
                     if let Some(m) = mapped {
                         let _ = tx.send(m);
+                        if let Some(ctx) = &wake {
+                            ctx.request_repaint();
+                        }
                     }
                 });
                 attach_res.ok().map(|()| c)

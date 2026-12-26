@@ -62,7 +62,7 @@ pub(crate) fn sync_theme_and_input(
         app.sync_drawer_open = !app.sync_drawer_open;
     }
     if input_out.toggle_play_pause {
-        app.player.toggle_pause();
+        crate::transport::play_pause(app);
     }
     if input_out.toggle_mute {
         toggle_mute_state(app);
@@ -244,11 +244,7 @@ pub(crate) fn finish_frame(
             .collect()
     });
     if !dropped.is_empty() {
-        let seq = app.local_lib.drops.begin(app.play_queue.generation());
-        let _ = app.cmd_tx.send(WorkerCmd::ExpandDrop {
-            seq,
-            paths: dropped,
-        });
+        app.open_paths(dropped);
     }
 
     app.drain_toast_to_bus();
@@ -272,10 +268,8 @@ pub(crate) fn finish_frame(
         ctx.input(|i| i.viewport().minimized != Some(true) && i.viewport().focused != Some(false));
     app.player.set_window_active(window_active);
 
-    let is_playing = matches!(
-        app.player.snapshot().state,
-        crate::player::PlayerState::Playing { .. }
-    );
+    let snap = app.player.snapshot();
+    let is_playing = matches!(snap.state, crate::player::PlayerState::Playing { .. });
     if app.status_bus.current(now_ms).is_none()
         && let Some(phrase) = app
             .greeting_scheduler
@@ -292,18 +286,29 @@ pub(crate) fn finish_frame(
         app.status_bus.push_greeting(phrase, now_ms);
     }
 
-    let actively_working = app.status_bus.current(now_ms).is_some()
-        || app.batch_progress.is_some()
+    // Paused playback and a message that stays up are not work: nothing on screen changes.
+    let busy = app.batch_progress.is_some()
         || app.session.is_loading()
         || app.library.is_loading()
         || crate::account_view::in_progress(app.connect_stage)
         || !app.loading_playlists.is_empty()
-        || app.mini_player.open
-        || (!app.main_window_visible && app.player.snapshot().state.is_active())
-        || app.player.snapshot().state.is_active();
-    if actively_working {
-        let interval_ms = if window_active { 500 } else { 1500 };
-        ctx.request_repaint_after(std::time::Duration::from_millis(interval_ms));
+        || (snap.state.is_active()
+            && !matches!(snap.state, crate::player::PlayerState::Paused { .. }));
+    let now = std::time::Instant::now();
+    let until = |at: std::time::Instant| at.saturating_duration_since(now);
+    let search_due = [
+        app.search_controller.due_in(now_ms),
+        app.radio.pending_search_at.map(until),
+    ];
+    let wake = crate::frame_schedule::WakeUps {
+        busy,
+        window_active,
+        status_expiry: app.status_bus.next_expiry_in(now_ms),
+        stream_retry: snap.retry_at.map(until),
+        search_due: search_due.into_iter().flatten().min(),
+    };
+    if let Some(after) = wake.next() {
+        ctx.request_repaint_after(after);
     }
 }
 

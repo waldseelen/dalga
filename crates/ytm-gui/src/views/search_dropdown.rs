@@ -224,11 +224,7 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
                 *recent_persisted = ctrl.record_recent(&q);
                 *catalog_query = q.clone();
                 *active_tab = GuiTab::Search;
-                let _ = cmd_tx.send(WorkerCmd::SearchCatalog {
-                    query: q,
-                    filter: catalog_filter,
-                    continuation: None,
-                });
+                ctrl.start_catalog(&q, catalog_filter, cmd_tx);
             }
             DropdownItem::Track(t) => {
                 *recent_persisted = ctrl.record_recent(&ctrl.query.clone());

@@ -3,16 +3,18 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
-use ytm_core::{
-    RADIO_COUNTRY_LIMIT, RADIO_SEARCH_LIMIT, RADIO_TOP_TAGS_LIMIT, RadioBrowserClient, RadioStation,
-};
+use ytm_core::{RADIO_SEARCH_LIMIT, RADIO_TOP_TAGS_LIMIT, RadioBrowserClient, RadioStation};
 use ytm_store::{
-    CacheFreshness, MAX_RADIO_FAVORITES, RADIO_COUNTRY_TTL_SECS, RADIO_DIRECTORY_TTL_SECS,
-    export_radio_m3u8, export_radio_xspf, import_radio_m3u8_capped, import_radio_xspf_capped,
+    MAX_RADIO_FAVORITES, export_radio_m3u8, export_radio_xspf, import_radio_m3u8_capped,
+    import_radio_xspf_capped,
 };
 
 use crate::state::{WorkerCmd, WorkerEvent};
 use crate::worker::BackendState;
+
+#[path = "worker_radio_load.rs"]
+mod load;
+use load::{load_countries_inner, load_country_stations_inner};
 
 /// Process-wide Radio Browser client: one HTTP stack and one mirror-failover state for all radio
 /// commands (previously every command built a fresh `reqwest::Client`).
@@ -45,7 +47,10 @@ pub(crate) fn handle_radio_cmd(
             crate::worker_radio_vet::spawn_vet(tx, ctx, token, url, allow_lan);
             None
         }
-        WorkerCmd::RadioOpenTab { country_code } => {
+        WorkerCmd::RadioOpenTab {
+            req_id,
+            country_code,
+        } => {
             let store = Arc::clone(&state.store);
             let tx = tx.clone();
             let ctx = ctx.clone();
@@ -56,25 +61,19 @@ pub(crate) fn handle_radio_cmd(
                 let _ = tx.send(WorkerEvent::RadioFavoritesLoaded(favs));
                 let _ = tx.send(WorkerEvent::RadioRecentLoaded(recent));
 
-                let now = chrono::Utc::now().timestamp();
-                let countries_fresh = store
-                    .radio_cache_freshness("countries", now, RADIO_DIRECTORY_TTL_SECS)
-                    .unwrap_or(CacheFreshness::Missing);
-                if countries_fresh == CacheFreshness::Fresh
-                    && let Ok(cached) = store.load_radio_countries()
-                    && !cached.is_empty()
-                {
-                    let _ = tx.send(WorkerEvent::RadioCountriesLoaded(Ok(cached)));
-                } else if let Ok(client) = shared_radio_client() {
-                    client.discover_mirrors().await;
-                    let res = client.get_countries().await.map_err(|e| e.to_string());
-                    if let Ok(list) = &res {
-                        let _ = store.replace_radio_countries(list, now);
-                    }
-                    let _ = tx.send(WorkerEvent::RadioCountriesLoaded(res));
-                }
-
-                load_country_stations_inner(store, cc, 0, false, tx, ctx).await;
+                ctx.request_repaint();
+                // Independent requests: the station list never waits for the country list.
+                tokio::join!(
+                    load_countries_inner(&store, &tx, &ctx),
+                    load_country_stations_inner(
+                        Arc::clone(&store),
+                        cc,
+                        req_id,
+                        false,
+                        tx.clone(),
+                        ctx.clone(),
+                    ),
+                );
             });
             None
         }
@@ -186,67 +185,6 @@ pub(crate) fn handle_radio_cmd(
         }
         other => Some(other),
     }
-}
-
-async fn load_country_stations_inner(
-    store: Arc<ytm_store::SqliteStore>,
-    cc: String,
-    req_id: u64,
-    force_refresh: bool,
-    tx: Sender<WorkerEvent>,
-    ctx: egui::Context,
-) {
-    let now = chrono::Utc::now().timestamp();
-    let key = format!("country:{cc}");
-    let freshness = store
-        .radio_cache_freshness(&key, now, RADIO_COUNTRY_TTL_SECS)
-        .unwrap_or(CacheFreshness::Missing);
-    if !force_refresh
-        && freshness == CacheFreshness::Fresh
-        && let Ok(cached) = store.load_radio_stations_for_country(&cc)
-        && !cached.is_empty()
-    {
-        let _ = tx.send(WorkerEvent::RadioCountryStationsLoaded {
-            req_id,
-            country_code: cc,
-            result: Ok(cached),
-        });
-        ctx.request_repaint();
-        return;
-    }
-
-    let res = match shared_radio_client() {
-        Ok(client) => client
-            .get_stations_by_country(&cc, RADIO_COUNTRY_LIMIT)
-            .await
-            .map_err(|e| e.to_string()),
-        Err(e) => Err(e.to_string()),
-    };
-    let final_res = match res {
-        Ok(list) => {
-            let _ = store.replace_radio_stations_for_country(&cc, &list, now);
-            Ok(list)
-        }
-        Err(err) => {
-            if let Ok(stale) = store.load_radio_stations_for_country(&cc)
-                && !stale.is_empty()
-            {
-                let _ = tx.send(WorkerEvent::StatusToast {
-                    ok: false,
-                    message: format!("Radio refresh failed ({err}); showing cached {cc} stations."),
-                });
-                Ok(stale)
-            } else {
-                Err(err)
-            }
-        }
-    };
-    let _ = tx.send(WorkerEvent::RadioCountryStationsLoaded {
-        req_id,
-        country_code: cc,
-        result: final_res,
-    });
-    ctx.request_repaint();
 }
 
 async fn import_radio_file_inner(

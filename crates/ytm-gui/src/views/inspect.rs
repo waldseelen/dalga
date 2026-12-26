@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
@@ -18,9 +19,10 @@ use crate::sync_queue::SyncQueue;
 use crate::views::inspect_actions::{apply_row_outcome, handle_table_keyboard};
 use crate::views::inspect_columns::{render_column_context_menu, render_columns_picker_button};
 use crate::views::inspect_helpers::{
-    show_quick_search_results, show_selection_bar, show_sort_stage_bar, sort_tracks_slice,
+    show_quick_search_results, show_selection_bar, show_sort_stage_bar,
 };
 use crate::views::inspect_rows::render_inspect_rows;
+use crate::views::inspect_sort::visible_rows;
 use crate::views::inspect_toolbar::{
     InspectToolbarParams, handle_end_drop_zone, show_filter_and_export_bar, show_load_banner,
     show_playlist_header,
@@ -31,7 +33,7 @@ use crate::views::split_diff;
 pub fn show(
     ui: &mut egui::Ui,
     lang: crate::i18n::ResolvedLang,
-    playlist: Option<&Playlist>,
+    playlist: Option<&Arc<Playlist>>,
     manifest: Option<&FetchManifest>,
     selected_playlist_id: &mut Option<String>,
     is_loading: bool,
@@ -71,7 +73,7 @@ pub fn show(
         cmd_tx,
     );
 
-    let Some(pl) = playlist.cloned() else {
+    let Some(pl) = playlist else {
         ui.label("Select a playlist from the left sidebar to inspect tracks.");
         return play_actions;
     };
@@ -79,7 +81,7 @@ pub fn show(
     let editable = pl.access() == PlaylistAccess::EditableOwned && !manifest_locked;
 
     let mut toolbar_params = InspectToolbarParams {
-        pl: &pl,
+        pl,
         manifest,
         editable,
         loading_playlists,
@@ -107,7 +109,7 @@ pub fn show(
         ui.separator();
         split_diff::show(
             ui,
-            Some(&pl),
+            Some(pl),
             selected_playlist_id,
             playlists,
             library,
@@ -126,7 +128,7 @@ pub fn show(
     let mut scroll_target_row = show_filter_and_export_bar(ui, &mut toolbar_params);
     play_actions.extend(show_quick_search_results(
         ui,
-        &pl,
+        pl,
         editable,
         search_results,
         sync_queue,
@@ -134,27 +136,11 @@ pub fn show(
     ));
 
     let needle = search.trim().to_ascii_lowercase();
-    let mut visible: Vec<&Track> = pl
-        .tracks
-        .iter()
-        .filter(|t| {
-            needle.is_empty()
-                || t.title.to_ascii_lowercase().contains(&needle)
-                || t.primary_artist_name()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase()
-                    .contains(&needle)
-                || t.album
-                    .as_ref()
-                    .is_some_and(|a| a.name.to_ascii_lowercase().contains(&needle))
-                || t.video_id.to_ascii_lowercase().contains(&needle)
-        })
-        .collect();
-
-    sort_tracks_slice(&mut visible, *sort_state);
+    let rows = visible_rows(ui.ctx(), pl, &needle, *sort_state);
+    let visible: Vec<&Track> = rows.iter().map(|&i| &pl.tracks[i]).collect();
     if let Some(act) = handle_table_keyboard(
         ui.ctx(),
-        &pl,
+        pl,
         &visible,
         editable,
         selected_positions,
@@ -167,12 +153,12 @@ pub fn show(
         play_actions.push(act);
     }
 
-    show_selection_bar(ui, &pl, editable, sync_queue, selected_positions, toast);
+    show_selection_bar(ui, pl, editable, sync_queue, selected_positions, toast);
     let mut cols_changed = false;
     ui.horizontal(|ui| {
         show_sort_stage_bar(
             ui,
-            &pl,
+            pl,
             editable,
             playlist_cache,
             sync_queue,
@@ -267,7 +253,7 @@ pub fn show(
                 row_out = Some(render_inspect_rows(
                     body,
                     lang,
-                    &pl,
+                    pl,
                     &visible,
                     &visible_cols,
                     editable,
@@ -290,10 +276,10 @@ pub fn show(
 
     if let Some(mut outcome) = row_out {
         if can_drag_reorder {
-            handle_end_drop_zone(ui, &pl, &mut outcome);
+            handle_end_drop_zone(ui, pl, &mut outcome);
         }
         play_actions.extend(apply_row_outcome(
-            &pl,
+            pl,
             outcome,
             playlist_cache,
             sync_queue,

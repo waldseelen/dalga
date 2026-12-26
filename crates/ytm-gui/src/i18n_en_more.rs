@@ -111,6 +111,31 @@ pub(super) const fn lookup(key: Key) -> &'static str {
         Key::AccountSignInBrowser => {
             "Sign in to YouTube Music in your browser. Dalga will pick it up."
         }
+        Key::StatusTitle => "System status",
+        Key::StatusOpenHint => "Click for system status and recent messages",
+        Key::StatusAccount => "Account",
+        Key::StatusYouTube => "YouTube",
+        Key::StatusLibrary => "Library",
+        Key::StatusMusic => "Playback",
+        Key::StatusRadioList => "Radio list",
+        Key::StatusLocal => "Local files",
+        Key::StatusDownloads => "Downloads",
+        Key::StatusCache => "Saved copies",
+        Key::StatusTasks => "Background tasks",
+        Key::StatusUnchecked => "Not checked yet",
+        Key::StatusNothing => "Nothing running",
+        Key::StatusAnswering => "Answering",
+        Key::StatusFailing => "Requests are failing; saved copies are shown",
+        Key::StatusPlaying => "Playing",
+        Key::StatusPaused => "Paused",
+        Key::StatusStopped => "Stopped",
+        Key::StatusScanning => "Scanning folders...",
+        Key::StatusSavedPage => "The page on screen is a saved copy",
+        Key::StatusSearchMsFmt => "last search {} ms",
+        Key::StatusStagedFmt => "{} staged changes waiting",
+        Key::StatusDownloadsFmt => "{} running, {} waiting, {} failed",
+        Key::StatusStationsFmt => "{} stations",
+        Key::StatusPlaylistsFmt => "{} playlists",
         _ => "",
     }
 }

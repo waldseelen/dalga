@@ -1,5 +1,4 @@
 use std::sync::mpsc::Sender;
-use std::time::Instant;
 
 use eframe::egui;
 use ytm_core::{SearchFilter, SessionStatus};
@@ -17,6 +16,7 @@ use crate::state::{AsyncState, GuiAppConfig, GuiTab, WorkerCmd};
 use crate::status_bus::StatusBus;
 use crate::status_ribbon::{RibbonTiming, show_status_ribbon};
 use crate::sync_queue::SyncQueue;
+use crate::system_status::SystemStatus;
 use crate::theme::Palette;
 use crate::views::account_strip::{AccountClick, top_button};
 
@@ -39,7 +39,7 @@ pub struct TopBarCtx<'a> {
     pub sync_queue: &'a mut SyncQueue,
     pub sync_drawer_open: &'a mut bool,
     pub mini_player_open: &'a mut bool,
-    pub start_instant: Instant,
+    pub(crate) system: &'a SystemStatus,
     pub now_ms: u64,
     pub cmd_tx: &'a Sender<WorkerCmd>,
 }
@@ -156,11 +156,8 @@ fn render_search_slot(
             ctx.search_controller.dropdown_open = false;
             *ctx.catalog_query = q.clone();
             *ctx.active_tab = GuiTab::Search;
-            let _ = ctx.cmd_tx.send(WorkerCmd::SearchCatalog {
-                query: q,
-                filter: ctx.catalog_filter,
-                continuation: None,
-            });
+            ctx.search_controller
+                .start_catalog(&q, ctx.catalog_filter, ctx.cmd_tx);
         }
     });
     if search_resp.response.clicked()
@@ -289,8 +286,9 @@ fn render_right_controls(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &To
         *ctx.ui_scale = 1.0;
     }
 
-    if layout.show_ribbon && ui.available_width() > 140.0 {
-        let elapsed = ctx.start_instant.elapsed().as_secs_f32();
+    // Narrow windows keep the state icon and its popup, only the text goes.
+    let compact = !layout.show_ribbon || ui.available_width() <= 140.0;
+    if ui.available_width() > 30.0 {
         show_status_ribbon(
             ui,
             ctx.status_bus,
@@ -298,10 +296,11 @@ fn render_right_controls(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, layout: &To
             ctx.lang,
             RibbonTiming {
                 now_ms: ctx.now_ms,
-                elapsed_secs: elapsed,
                 ticker_speed: ctx.gui_config.ticker_speed,
                 reduced_motion: ctx.gui_config.reduced_motion,
             },
+            ctx.system,
+            compact,
             ctx.sync_queue,
             ctx.active_tab,
         );

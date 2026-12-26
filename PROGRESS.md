@@ -4,6 +4,21 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-26 — Render Cost, Idle Wake-Ups, Honest Playback States, System Status (local commit on `master`, unpushed)
+
+- **Perf (render), `frame_budget` before → after, ms/frame, release:** BrowseList(200) 21 → 0.14; SearchResults(100) 5.9 → 0.12; Inspector(2000) 3.2–4.3 → 0.41; InspectorSorted(2000) 45 → 0.41; Queue(2000) 2.5–3.1 → 0.24; LocalSongsFiltered(5000) 1.3–1.4 → 0.13; LocalFavorites(5000) 1.35–1.72 → 0.26; LocalArtists(5000) 0.8–0.95 → 0.06. "Before" and "after" were separate runs and machine load differed: the first after-run gave about twice these numbers (LocalSongs, whose code did not change, read 0.25 then and 0.13 now), so read the gains as orders of magnitude. The bench now draws the real views headless (`bench_scenes.rs`).
+- **Perf (idle):** the window redrew about every 483 ms while paused or showing an error. `frame_schedule.rs` now wakes only for a known due moment; whole-window idle tests fail on the old rule. A debounced search used to wait for the cursor blink and is now sent on time.
+- **Perf (worker):** queue JSON (0.5 ms for 2,000 items) moved off the UI thread; small settings (zoom) no longer reload the local library.
+- **Startup splash is disabled, not removed** (owner decision): `SPLASH_ENABLED` in `views/splash.rs`. It covered a ready window for 1,050 ms. 10 of 10 release launches had painted content 0.6 s after process start.
+- **Startup (no gain from the rest):** `run_native` → first frame 309/315 ms before, 307/393 ms after (warm).
+- **Playback:** play starts the restored item instead of nothing; a new station silences the old one at once; a dropped live stream retries; Offline/Retrying are shown as such; media keys repaint. Radio lists show the cached copy first, then refresh.
+- **Stale answers:** late search, catalog, watch-next and probe results no longer replace newer ones.
+- **Status:** ribbon merges repeats, redacts secrets, and its popup lists nine areas (`system_status.rs`), with "not checked yet" where nothing is known. Checked on screen at 1280×820 (TR), 900×600 and 700×600 (EN) with demo data.
+- **Accessibility:** icon-only buttons in the player bar, mini player, local hearts and radio star have names for screen readers. Not tested with a screen reader.
+- **Fixed (screenshot harness):** demo scenes saved a fake staged edit into the real database. They now refuse to start without `DALGA_DATA_ROOT`. The one fake row this left in the owner's database was removed; the table was empty before.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 559 passed / 0 failed, `frame_budget --check` BUDGET OK.
+- **Not explained:** the debug harness showed a white window with scene `tab_browse` on the signed-in profile (4 of 4); never on a scratch profile or in any normal build.
+
 ## 2026-12-16 — Drop Walk Off the UI Thread, Cached Album Rows (local commit on `master`, unpushed)
 
 - **Perf (drop):** dropping files/folders walked them synchronously inside the frame (`app_frame.rs`). Now `WorkerCmd::ExpandDrop` walks on `spawn_blocking` and answers `DropExpanded`; a result is ignored if a newer drop or another list started meanwhile (queue generation). Measured by the orchestrator: `expand_drop_paths` on a 5,000-file tree (50 folders × 100), release, warm cache, n=20: p50 107.75 ms, max 160.43 ms — that was the frame freeze; the frame now only sends a command. Cold-disk cost not measured.

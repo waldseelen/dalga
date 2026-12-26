@@ -21,7 +21,7 @@ use crate::media_controls::OsMediaBridge;
 use crate::mini_player::MiniPlayerState;
 use crate::navigation::{NavHistory, ToastState, show_status_bar};
 use crate::play_queue::PlayQueue;
-use crate::playback_ops::{apply_player_bar_outcome, poll_os_media_bridge, poll_track_end_advance};
+use crate::playback_ops::{apply_player_bar_outcome, poll_track_end_advance};
 use crate::player::PlayerController;
 use crate::playlist_meta_modal::PlaylistMetaModal;
 use crate::right_drawer::RightDrawerTab;
@@ -226,21 +226,19 @@ impl eframe::App for YtmGuiApp {
         self.drain_events();
         poll_track_end_advance(self);
 
-        let current_art_url = self
-            .play_queue
-            .current_track()
-            .and_then(|t| t.effective_thumbnail_url());
+        let current_art_url = self.play_queue.current_art_url();
         let current_art = current_art_url
             .as_deref()
             .and_then(|url| self.artwork.texture_for(ctx, url).cloned());
         let navigated_via_history =
             crate::app_frame::sync_theme_and_input(ctx, self, current_art_url.as_deref());
         let lang = self.lang();
-        poll_os_media_bridge(self);
+        crate::transport::poll_os_media_bridge(self);
 
         let now_ms = self.now_ms();
         let palette = self.theme_state.palette;
         let mut account_click = None;
+        let system = crate::system_status::for_frame(self, ctx);
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             self.search_bar_rect = show_top_bar(
                 ui,
@@ -263,7 +261,7 @@ impl eframe::App for YtmGuiApp {
                     sync_queue: &mut self.sync_queue,
                     sync_drawer_open: &mut self.sync_drawer_open,
                     mini_player_open: &mut self.mini_player.open,
-                    start_instant: self.start_instant,
+                    system: &system,
                     now_ms,
                     cmd_tx: &self.cmd_tx,
                 },

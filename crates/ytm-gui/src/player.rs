@@ -111,6 +111,8 @@ pub struct PlayerSnapshot {
     /// A new source is marked but its `loadfile` has not been written yet, so file events
     /// still belong to the previous item.
     pub awaiting_loadfile: bool,
+    /// When the live stream last started delivering audio.
+    pub live_since: Option<Instant>,
 }
 
 impl Default for PlayerSnapshot {
@@ -134,6 +136,7 @@ impl Default for PlayerSnapshot {
             is_live: false,
             latency: PlayLatency::default(),
             awaiting_loadfile: false,
+            live_since: None,
         }
     }
 }
@@ -144,6 +147,7 @@ impl PlayerSnapshot {
         self.codec_name = None;
         self.bitrate_kbps = None;
         self.media_title = None;
+        self.live_since = None;
     }
 }
 
@@ -201,6 +205,11 @@ impl PlayerController {
         }
     }
 
+    /// Silence what is still playing while a new item is loading (a radio host check takes time).
+    pub fn silence(&self) {
+        let _ = self.cmd_tx.send(ActorCmd::Stop);
+    }
+
     /// Hand the source to the mpv actor.
     pub fn dispatch_play(&self, item: &PlayableItem) {
         let _ = self.cmd_tx.send(ActorCmd::Play {
@@ -251,10 +260,6 @@ impl PlayerController {
             snap.latency.clear();
             snap.state.clone()
         };
-        if matches!(state, PlayerState::Error(_) | PlayerState::Offline) {
-            self.reload();
-            return;
-        }
         let paused = matches!(state, PlayerState::Paused { .. });
         let _ = self.cmd_tx.send(ActorCmd::Ipc(
             json!({ "command": ["set_property", "pause", !paused] }),
@@ -336,11 +341,22 @@ impl PlayerController {
     pub fn stop(&self) {
         if let Ok(mut snap) = self.snapshot.lock() {
             snap.state = PlayerState::Stopped;
+            // A stopped stream must not come back when its reload delay runs out.
+            snap.retry.reset();
+            snap.retry_at = None;
             snap.latency.clear();
             snap.awaiting_loadfile = false;
             snap.reset_media();
         }
         let _ = self.cmd_tx.send(ActorCmd::Stop);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pause_for_test(&self) {
+        if let Ok(mut snap) = self.snapshot.lock() {
+            let video_id = snap.state.video_id().unwrap_or_default().to_string();
+            snap.state = PlayerState::Paused { video_id };
+        }
     }
 
     /// Track whether the window is focused/visible so background `time-pos` repaints throttle down.
@@ -358,23 +374,5 @@ impl Drop for PlayerController {
 }
 
 #[cfg(test)]
-mod live_seek_tests {
-    use super::*;
-
-    #[test]
-    fn seek_absolute_is_ignored_for_live_streams() {
-        let (cmd_tx, cmd_rx) = mpsc::channel();
-        let snapshot = Arc::new(Mutex::new(PlayerSnapshot {
-            is_live: true,
-            position_sec: 42.0,
-            ..PlayerSnapshot::default()
-        }));
-        let ctrl = PlayerController {
-            snapshot: Arc::clone(&snapshot),
-            cmd_tx,
-        };
-        ctrl.seek_absolute(120.0);
-        assert_eq!(snapshot.lock().unwrap().position_sec, 42.0);
-        assert!(cmd_rx.try_recv().is_err(), "live stream must not emit seek");
-    }
-}
+#[path = "player_state_tests.rs"]
+mod state_tests;

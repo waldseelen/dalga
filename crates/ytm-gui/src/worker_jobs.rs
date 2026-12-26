@@ -12,6 +12,7 @@ use ytm_store::SnapshotStore;
 use crate::state::{ConfirmedMutation, WorkerCmd, WorkerEvent};
 use crate::worker::BackendState;
 use crate::worker_exec::{emit_progress, load_playlist, run_confirmed_mutation};
+use crate::worker_media::NOT_SIGNED_IN;
 use crate::worker_plans::{
     GenreSplitJobEnv, build_matcher, plan_genre_split_inner, scan_health_inner,
 };
@@ -28,7 +29,10 @@ pub(crate) async fn handle_background_job(
             playlist_id,
             config,
         } => {
-            let client = state.client.as_ref().map(Arc::clone)?;
+            let Some(client) = state.client.as_ref().map(Arc::clone) else {
+                let _ = tx.send(WorkerEvent::DedupePlanned(Err(NOT_SIGNED_IN.to_string())));
+                return None;
+            };
             let tx = tx.clone();
             let ctx = ctx.clone();
             tokio::spawn(async move {
@@ -61,7 +65,10 @@ pub(crate) async fn handle_background_job(
             None
         }
         WorkerCmd::PlanSort { playlist_id, spec } => {
-            let client = state.client.as_ref().map(Arc::clone)?;
+            let Some(client) = state.client.as_ref().map(Arc::clone) else {
+                let _ = tx.send(WorkerEvent::SortPlanned(Err(NOT_SIGNED_IN.to_string())));
+                return None;
+            };
             let (job_id, cancel) = state.allocate_job();
             let store = Arc::clone(&state.store);
             let paths = state.paths.clone();
@@ -122,7 +129,10 @@ pub(crate) async fn handle_background_job(
             playlist_b,
             target,
         } => {
-            let client = state.client.as_ref().map(Arc::clone)?;
+            let Some(client) = state.client.as_ref().map(Arc::clone) else {
+                let _ = tx.send(WorkerEvent::SetOpPlanned(Err(NOT_SIGNED_IN.to_string())));
+                return None;
+            };
             let tx = tx.clone();
             let ctx = ctx.clone();
             tokio::spawn(async move {
@@ -142,7 +152,10 @@ pub(crate) async fn handle_background_job(
             playlist_id,
             find_official,
         } => {
-            let client = state.client.as_ref().map(Arc::clone)?;
+            let Some(client) = state.client.as_ref().map(Arc::clone) else {
+                let _ = tx.send(WorkerEvent::HealthScanned(Err(NOT_SIGNED_IN.to_string())));
+                return None;
+            };
             let (job_id, _cancel) = state.allocate_job();
             let tx = tx.clone();
             let ctx = ctx.clone();
@@ -215,6 +228,11 @@ pub(crate) fn spawn_execute_mutation(
     ctx: &egui::Context,
 ) {
     let Some(client) = state.client.as_ref().map(Arc::clone) else {
+        let _ = tx.send(WorkerEvent::MutationFinished {
+            ok: false,
+            message: NOT_SIGNED_IN.to_string(),
+            reload_ids: Vec::new(),
+        });
         return;
     };
     let store = Arc::clone(&state.store);

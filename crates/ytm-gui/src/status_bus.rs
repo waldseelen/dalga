@@ -8,6 +8,24 @@ pub const CONTEXT_HINT_TTL_MS: u64 = 8_000;
 pub const GREETING_TTL_MS: u64 = 10_000;
 pub const PASSING_ERROR_TTL_MS: u64 = 30_000;
 
+/// Messages waiting for their turn; the oldest gives way.
+const ACTIVE_CAP: usize = 20;
+/// How long an unread error keeps the ribbon to itself. After that, newer results may show and
+/// the error returns when they expire.
+const ERROR_HOLD_MS: u64 = 10_000;
+/// Longest message text; server answers can be whole pages.
+const MAX_TEXT_CHARS: usize = 240;
+
+/// One readable line without secrets.
+fn presentable(text: &str) -> String {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty());
+    let clean = ytm_core::redact::redact_secrets(line.unwrap_or_default());
+    match clean.char_indices().nth(MAX_TEXT_CHARS) {
+        Some((cut, _)) => format!("{}…", clean[..cut].trim_end()),
+        None => clean,
+    }
+}
+
 /// Priority-ordered status message bus with sticky errors and a 50-item history ring.
 #[derive(Debug, Clone, Default)]
 pub struct StatusBus {
@@ -22,9 +40,30 @@ impl StatusBus {
         Self::default()
     }
 
-    fn push_spec(&mut self, spec: StatusMessage) -> u64 {
+    fn push_spec(&mut self, mut spec: StatusMessage) -> u64 {
+        spec.text = presentable(&spec.text);
+        let same = |m: &StatusMessage| {
+            m.text == spec.text && m.is_error == spec.is_error && m.undo_entry_id.is_none()
+        };
+        // A repeat of the latest message counts up instead of filling the list.
+        if spec.undo_entry_id.is_none()
+            && let Some(last) = self.history.back_mut()
+            && same(last)
+        {
+            last.repeats = last.repeats.saturating_add(1);
+            last.created_at_ms = spec.created_at_ms;
+            let merged = last.clone();
+            match self.active.iter_mut().find(|m| m.id == merged.id) {
+                Some(shown) => *shown = merged.clone(),
+                None => self.active.push(merged.clone()),
+            }
+            return merged.id;
+        }
         let id = spec.id;
         self.active.push(spec.clone());
+        if self.active.len() > ACTIVE_CAP {
+            self.active.remove(0);
+        }
         self.history.push_back(spec);
         while self.history.len() > HISTORY_CAP {
             self.history.pop_front();
@@ -100,6 +139,7 @@ impl StatusBus {
                 created_at_ms: now_ms,
                 undo_entry_id: None,
                 offer_sync_link: false,
+                repeats: 0,
             }
         } else {
             StatusMessage {
@@ -113,6 +153,7 @@ impl StatusBus {
                 created_at_ms: now_ms,
                 undo_entry_id: None,
                 offer_sync_link: false,
+                repeats: 0,
             }
         };
         self.push_spec(msg)
@@ -137,6 +178,7 @@ impl StatusBus {
             created_at_ms: now_ms,
             undo_entry_id: None,
             offer_sync_link: false,
+            repeats: 0,
         };
         self.push_spec(msg)
     }
@@ -159,6 +201,7 @@ impl StatusBus {
             created_at_ms: now_ms,
             undo_entry_id,
             offer_sync_link: true,
+            repeats: 0,
         };
         self.push_spec(msg)
     }
@@ -176,6 +219,7 @@ impl StatusBus {
             created_at_ms: now_ms,
             undo_entry_id: None,
             offer_sync_link: false,
+            repeats: 0,
         };
         self.push_spec(msg)
     }
@@ -193,6 +237,7 @@ impl StatusBus {
             created_at_ms: now_ms,
             undo_entry_id: None,
             offer_sync_link: false,
+            repeats: 0,
         };
         self.push_spec(msg)
     }
@@ -207,7 +252,35 @@ impl StatusBus {
         self.active
             .iter()
             .filter(|m| !m.is_expired(now_ms))
-            .max_by_key(|m| (m.priority, m.created_at_ms, m.id))
+            .max_by_key(|m| {
+                let held = !m.sticky || now_ms.saturating_sub(m.created_at_ms) < ERROR_HOLD_MS;
+                let priority = if held {
+                    m.priority
+                } else {
+                    StatusPriority::ActionResult
+                };
+                (priority, m.created_at_ms, m.id)
+            })
+    }
+
+    /// Time until the next active message expires; sticky messages never do.
+    #[must_use]
+    pub fn next_expiry_in(&self, now_ms: u64) -> Option<std::time::Duration> {
+        self.active
+            .iter()
+            .filter(|m| !m.is_expired(now_ms))
+            .filter_map(|m| {
+                // An unread error also changes the view when its hold ends and others wait.
+                let ends = if m.sticky {
+                    (self.active.len() > 1).then_some(ERROR_HOLD_MS)
+                } else {
+                    m.ttl_ms
+                };
+                ends.map(|ms| m.created_at_ms.saturating_add(ms))
+            })
+            .filter(|at| *at > now_ms)
+            .min()
+            .map(|at| std::time::Duration::from_millis(at.saturating_sub(now_ms)))
     }
 
     pub fn dismiss(&mut self, id: u64) {
@@ -236,66 +309,5 @@ impl StatusBus {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn priority_ordering_preempts_lower_messages() {
-        let mut bus = StatusBus::new();
-        bus.push_greeting("Good morning", 1000);
-        assert_eq!(bus.current(1000).unwrap().text, "Good morning");
-
-        bus.push_hint("Press Ctrl+K", 1100);
-        assert_eq!(bus.current(1100).unwrap().text, "Press Ctrl+K");
-
-        bus.push_info(true, "Saved", 1200);
-        assert_eq!(bus.current(1200).unwrap().text, "Saved");
-
-        let err_id = bus.push_info(false, "Network failed", 1300);
-        assert_eq!(bus.current(1300).unwrap().text, "Network failed");
-
-        // Error is sticky even far in the future until dismissed.
-        assert_eq!(bus.current(999_999).unwrap().id, err_id);
-        bus.dismiss(err_id);
-        assert!(bus.current(999_999).is_none());
-    }
-
-    #[test]
-    fn history_ring_evicts_oldest_beyond_50() {
-        let mut bus = StatusBus::new();
-        for i in 0..65 {
-            bus.push_info(true, format!("msg-{i}"), i * 100);
-        }
-        assert_eq!(bus.history().len(), HISTORY_CAP);
-        assert_eq!(bus.history().front().unwrap().text, "msg-15");
-        assert_eq!(bus.history().back().unwrap().text, "msg-64");
-    }
-
-    #[test]
-    fn clear_category_removes_only_matching_errors() {
-        let mut bus = StatusBus::new();
-        bus.push_info(false, "Stream playback failed in mpv", 1000);
-        bus.push_info(false, "Auth cookies expired", 1100);
-        assert_eq!(bus.active_count(), 2);
-
-        bus.clear_category(StatusCategory::Playback);
-        assert_eq!(bus.active_count(), 1);
-        assert_eq!(bus.current(2000).unwrap().category, StatusCategory::Auth);
-
-        bus.clear_category(StatusCategory::Auth);
-        assert!(bus.current(2000).is_none());
-    }
-
-    #[test]
-    fn a_later_success_clears_an_explicitly_categorized_connect_error() {
-        let mut bus = StatusBus::default();
-        bus.push_info_in(
-            StatusCategory::Auth,
-            false,
-            "Could not open the browser.",
-            1000,
-        );
-        bus.clear_category(StatusCategory::Auth);
-        assert!(bus.current(1001).is_none());
-    }
-}
+#[path = "status_bus_tests.rs"]
+mod tests;

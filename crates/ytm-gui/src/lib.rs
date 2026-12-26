@@ -10,6 +10,8 @@ pub mod artwork_hires;
 pub mod audio_fx;
 pub mod auth_store;
 pub mod bar_layout;
+#[doc(hidden)]
+pub mod bench_scenes;
 pub mod brand;
 pub mod browser_launch;
 pub mod command_palette;
@@ -31,7 +33,12 @@ pub mod lastfm;
 pub mod lightbox;
 pub mod local_state;
 // Only the stderr sink uses it (Linux and Windows debug builds); the file sink redacts itself.
+#[cfg(test)]
+mod app_idle_tests;
+#[cfg(test)]
+mod app_startup_tests;
 mod browser_import;
+mod frame_schedule;
 #[cfg(any(test, debug_assertions, not(target_os = "windows")))]
 mod log_redact;
 mod log_ring;
@@ -75,13 +82,16 @@ pub mod status_bus;
 pub mod status_ribbon;
 pub mod studio_menu;
 pub mod sync_queue;
+mod system_status;
 pub mod tab_bar;
 pub mod tab_router;
+mod text_match;
 pub mod theme;
 pub mod theme_accent;
 pub mod theme_detect;
 pub(crate) mod tokens;
 pub mod top_bar;
+mod transport;
 pub mod tray;
 #[cfg(target_os = "linux")]
 mod tray_linux;
@@ -126,6 +136,13 @@ fn should_enable_vsync(wayland_display: Option<&OsStr>) -> bool {
 
 /// Launch the Dalga desktop GUI application.
 pub fn run() -> Result<()> {
+    // Demo scenes save their fake queue and staged edits like real ones: never into a real profile.
+    #[cfg(feature = "screenshot-harness")]
+    if std::env::var_os("DALGA_PREVIEW_SCENE").is_some()
+        && std::env::var_os("DALGA_DATA_ROOT").is_none_or(|v| v.is_empty())
+    {
+        anyhow::bail!("DALGA_PREVIEW_SCENE needs DALGA_DATA_ROOT set to a scratch folder");
+    }
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id("dalga")
         .with_visible(true)
@@ -192,15 +209,9 @@ pub fn run() -> Result<()> {
                     .map(std::path::PathBuf::from)
                     .filter(|p| p.exists())
                     .collect();
-                let expanded = ytm_store::expand_drop_paths(&cli_paths);
-                if !expanded.is_empty() {
-                    let items: Vec<crate::media_source::PlayableItem> = expanded
-                        .iter()
-                        .map(|p| crate::media_source::PlayableItem::from_local_path(p))
-                        .collect();
-                    if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
-                        crate::playback_ops::start_playing_item(&cur, &mut app);
-                    }
+                // Same path as a drop: folders are walked on the worker, not before the first frame.
+                if !cli_paths.is_empty() {
+                    app.open_paths(cli_paths);
                 }
             }
             Ok(Box::new(app))

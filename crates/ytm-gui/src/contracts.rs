@@ -120,6 +120,9 @@ pub struct StatusMessage {
     pub undo_entry_id: Option<u64>,
     #[serde(default)]
     pub offer_sync_link: bool,
+    /// How often the same message arrived again while it was the latest one.
+    #[serde(default)]
+    pub repeats: u32,
 }
 
 impl StatusMessage {
@@ -158,6 +161,7 @@ mod tests {
             created_at_ms: 10_000,
             undo_entry_id: Some(7),
             offer_sync_link: true,
+            repeats: 0,
         };
         let raw = serde_json::to_string(&msg).expect("serialize");
         let back: StatusMessage = serde_json::from_str(&raw).expect("deserialize");
