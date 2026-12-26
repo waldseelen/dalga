@@ -11,7 +11,7 @@ Sole authority for dates, release status, and gate verification outputs.
 - **Dropped:** other player clients. Signed-in resolves took 4.6–5.1 s whichever was asked (3 videos); `tv` alone failed; clients without login are faster but lose the Premium format (774, about 256 kbps).
 - **Fixed:** a cancelled `yt-dlp` lived on in its second process on Windows. Each background resolve gets its own copy of the cookie jar (`player_resolve.rs`), because `yt-dlp` rewrites the jar on exit and may now be killed at that moment.
 - **Reopen:** `last_view` in `config.toml` keeps tab, sub-view and open playlist. Checked live for a YouTube tab with a saved Radio mode: login and library were loaded.
-- **Owner's session, new build:** `run_native` → first frame 157–187 ms warm; playlist of 1,934 tracks: first page 984 ms, complete 14,571 ms.
+- **Owner's session, new build:** `run_native` → first frame 157–164 ms warm (3 launches), 404 ms on the first launch of a new build; playlist of 1,934 tracks: first page 984 ms, complete 14,571 ms.
 - **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 608 passed / 0 failed, `frame_budget --check` BUDGET OK.
 - **Not verified:** hover and row clicks in the live app (tests only); a 403 from a real stream URL; Linux, where a cancelled resolve kills only the direct process.
 
