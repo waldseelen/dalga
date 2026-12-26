@@ -113,6 +113,8 @@ pub struct PlayerSnapshot {
     pub awaiting_loadfile: bool,
     /// When the live stream last started delivering audio.
     pub live_since: Option<Instant>,
+    /// When the armed sleep timer pauses playback; `None` while disarmed. The actor owns it.
+    pub sleep_deadline: Option<Instant>,
 }
 
 impl Default for PlayerSnapshot {
@@ -137,6 +139,7 @@ impl Default for PlayerSnapshot {
             latency: PlayLatency::default(),
             awaiting_loadfile: false,
             live_since: None,
+            sleep_deadline: None,
         }
     }
 }
@@ -148,6 +151,17 @@ impl PlayerSnapshot {
         self.bitrate_kbps = None;
         self.media_title = None;
         self.live_since = None;
+    }
+
+    /// Forget what is loaded or loading.
+    fn halt(&mut self) {
+        self.state = PlayerState::Stopped;
+        // A stopped stream must not come back when its reload delay runs out.
+        self.retry.reset();
+        self.retry_at = None;
+        self.latency.clear();
+        self.awaiting_loadfile = false;
+        self.reset_media();
     }
 }
 
@@ -340,13 +354,7 @@ impl PlayerController {
 
     pub fn stop(&self) {
         if let Ok(mut snap) = self.snapshot.lock() {
-            snap.state = PlayerState::Stopped;
-            // A stopped stream must not come back when its reload delay runs out.
-            snap.retry.reset();
-            snap.retry_at = None;
-            snap.latency.clear();
-            snap.awaiting_loadfile = false;
-            snap.reset_media();
+            snap.halt();
         }
         let _ = self.cmd_tx.send(ActorCmd::Stop);
     }

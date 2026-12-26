@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use serde_json::json;
 
+use super::fx::Effects;
 use super::{MpvRuntime, load_target, set_spawn_error, watch_url};
 use crate::auth_store::AudioQuality;
 use crate::media_source::MediaSource;
@@ -42,6 +43,7 @@ pub(super) struct SpawnCtx<'a> {
     pub(super) quality: AudioQuality,
     pub(super) video_mode: bool,
     pub(super) current_source: Option<&'a MediaSource>,
+    pub(super) effects: &'a Effects,
 }
 
 pub(super) fn respawn_preserving_position<R: MpvRuntime>(
@@ -86,6 +88,7 @@ pub(super) fn respawn_preserving_position<R: MpvRuntime>(
                 .current_source
                 .map_or_else(|| watch_url(&vid), load_target);
             let ok = start_ok
+                && spawn_ctx.effects.apply(runtime)
                 && runtime
                     .send(&json!({ "command": ["set_property", "pause", resume.was_paused] }))
                 && runtime.send(&json!({ "command": ["loadfile", target, "replace"] }));

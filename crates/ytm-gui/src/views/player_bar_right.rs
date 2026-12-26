@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use ytm_core::{PlaylistSummary, Track};
@@ -220,7 +220,7 @@ pub(super) fn render_right_controls(
             ui.separator();
         }
         ui.menu_button("Audio FX / EQ / Timer", |ui| {
-            render_fx_menu(ui, lang, current_effects, out);
+            render_fx_menu(ui, lang, current_effects, snap.sleep_deadline, out);
         });
     })
     .response
@@ -269,6 +269,7 @@ fn render_fx_menu(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
     current_effects: &mut AudioEffects,
+    sleep_deadline: Option<Instant>,
     out: &mut PlayerBarOutcome,
 ) {
     ui.label(crate::fonts::semibold(tr(lang, Key::PlayerEqPreset)).strong());
@@ -297,20 +298,19 @@ fn render_fx_menu(
     }
     ui.separator();
     ui.label(crate::fonts::semibold(tr(lang, Key::PlayerSleepTimer)).strong());
-    if current_effects.sleep_timer.is_active() {
-        if let Some(remaining) = current_effects.sleep_timer.remaining_str() {
-            ui.label(format!("Remaining: {remaining}"));
-        }
+    if let Some(deadline) = sleep_deadline {
+        let left = deadline.saturating_duration_since(Instant::now());
+        ui.label(format!(
+            "Remaining: {}",
+            crate::audio_fx::format_remaining(left)
+        ));
         if ui.button("Cancel").clicked() {
-            let _ = current_effects.sleep_timer.cancel();
             out.cancel_sleep_timer = true;
             ui.close_menu();
         }
     } else {
         for &mins in &[15, 30, 45, 60, 90, 120] {
             if ui.button(format!("{mins} min")).clicked() {
-                current_effects.sleep_timer =
-                    crate::audio_fx::SleepTimerState::new(Duration::from_secs(mins * 60));
                 out.set_sleep_timer = Some(Duration::from_secs(mins * 60));
                 ui.close_menu();
             }

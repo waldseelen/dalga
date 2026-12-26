@@ -1,127 +1,15 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-/// Sleep timer state machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SleepTimerState {
-    #[default]
-    Disabled,
-    Armed {
-        remaining: Duration,
-        started_at: Instant,
-    },
-    Fading {
-        remaining: Duration,
-        fade_duration: Duration,
-        started_at: Instant,
-    },
-    Paused,
-}
-
-impl SleepTimerState {
-    /// Create a new armed sleep timer with the given duration.
-    #[must_use]
-    pub fn new(duration: Duration) -> Self {
-        Self::Armed {
-            remaining: duration,
-            started_at: Instant::now(),
-        }
-    }
-
-    /// Update the timer with the current time, returning the new state.
-    /// Returns `Some(Self)` if state changed, `None` if no change.
-    #[must_use]
-    pub fn tick(&mut self, now: Instant) -> Option<Self> {
-        match *self {
-            Self::Armed {
-                remaining,
-                started_at,
-            } => {
-                let elapsed = now.saturating_duration_since(started_at);
-                if elapsed >= remaining {
-                    *self = Self::Fading {
-                        remaining: Duration::from_secs(15),
-                        fade_duration: Duration::from_secs(15),
-                        started_at: now,
-                    };
-                    Some(*self)
-                } else {
-                    let new_remaining = remaining - elapsed;
-                    *self = Self::Armed {
-                        remaining: new_remaining,
-                        started_at: now,
-                    };
-                    Some(*self)
-                }
-            }
-            Self::Fading {
-                remaining: _,
-                fade_duration,
-                started_at,
-            } => {
-                let elapsed = now.saturating_duration_since(started_at);
-                if elapsed >= fade_duration {
-                    *self = Self::Paused;
-                    Some(*self)
-                } else {
-                    let new_remaining = fade_duration - elapsed;
-                    *self = Self::Fading {
-                        remaining: new_remaining,
-                        fade_duration,
-                        started_at: now,
-                    };
-                    Some(*self)
-                }
-            }
-            Self::Disabled | Self::Paused => None,
-        }
-    }
-
-    /// Cancel the timer.
-    #[must_use]
-    pub fn cancel(&mut self) -> Self {
-        let prev = *self;
-        *self = Self::Disabled;
-        prev
-    }
-
-    /// Pause the timer without resetting it.
-    #[must_use]
-    pub fn pause(&mut self) -> Self {
-        let prev = *self;
-        *self = Self::Paused;
-        prev
-    }
-
-    /// Resume from paused.
-    #[must_use]
-    pub fn resume(&mut self) -> Self {
-        let prev = *self;
-        *self = Self::new(Duration::from_secs(0));
-        prev
-    }
-
-    /// Get the remaining time as a human-readable string.
-    #[must_use]
-    pub fn remaining_str(&self) -> Option<String> {
-        match *self {
-            Self::Armed { remaining, .. } | Self::Fading { remaining, .. } => {
-                let secs = remaining.as_secs();
-                if secs < 60 {
-                    Some(format!("{secs}s"))
-                } else if secs < 3600 {
-                    Some(format!("{}m {}s", secs / 60, secs % 60))
-                } else {
-                    Some(format!("{}h {}m", secs / 3600, (secs % 3600) / 60))
-                }
-            }
-            Self::Disabled | Self::Paused => None,
-        }
-    }
-
-    /// Check if the timer is active (armed or fading).
-    #[must_use]
-    pub fn is_active(&self) -> bool {
-        matches!(*self, Self::Armed { .. } | Self::Fading { .. })
+/// Time left on the sleep timer as a human-readable string.
+#[must_use]
+pub fn format_remaining(left: Duration) -> String {
+    let secs = left.as_secs();
+    if secs < 60 {
+        format!("{secs}s")
+    } else if secs < 3600 {
+        format!("{}m {}s", secs / 60, secs % 60)
+    } else {
+        format!("{}h {}m", secs / 3600, (secs % 3600) / 60)
     }
 }
 
@@ -222,7 +110,6 @@ impl Default for PlaybackSpeed {
 pub struct AudioEffects {
     pub eq_preset: EqPreset,
     pub speed: PlaybackSpeed,
-    pub sleep_timer: SleepTimerState,
 }
 
 impl AudioEffects {
@@ -243,35 +130,13 @@ impl AudioEffects {
     /// Returns true if any non-default effect is active.
     #[must_use]
     pub fn has_active_effects(&self) -> bool {
-        !matches!(self.eq_preset, EqPreset::Flat)
-            || !self.speed.is_normal()
-            || self.sleep_timer.is_active()
+        !matches!(self.eq_preset, EqPreset::Flat) || !self.speed.is_normal()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::thread::sleep;
-
-    #[test]
-    fn sleep_timer_arms_and_counts_down() {
-        let mut timer = SleepTimerState::new(Duration::from_millis(50));
-        let now = Instant::now();
-        assert!(timer.tick(now).is_some());
-        sleep(Duration::from_millis(60));
-        let now2 = Instant::now();
-        assert!(timer.tick(now2).is_some());
-        assert!(matches!(timer, SleepTimerState::Fading { .. }));
-    }
-
-    #[test]
-    fn sleep_timer_cancel() {
-        let mut timer = SleepTimerState::new(Duration::from_secs(60));
-        let prev = timer.cancel();
-        assert!(matches!(prev, SleepTimerState::Armed { .. }));
-        assert!(matches!(timer, SleepTimerState::Disabled));
-    }
 
     #[test]
     fn eq_preset_filter_strings() {
@@ -295,7 +160,6 @@ mod tests {
         let fx = AudioEffects {
             eq_preset: EqPreset::BassBoost,
             speed: PlaybackSpeed::new(1.25),
-            sleep_timer: SleepTimerState::Disabled,
         };
         let chain = fx.build_filter_chain();
         assert!(chain.contains("equalizer"));

@@ -12,6 +12,8 @@ use crate::playback_retry::SpawnGate;
 use crate::player::{PlaybackErrorKind, PlayerSnapshot, PlayerState};
 use crate::player_preload::PreloadCache;
 
+#[path = "player_actor_fx.rs"]
+mod fx;
 #[path = "player_process.rs"]
 mod process;
 #[path = "player_respawn.rs"]
@@ -103,6 +105,7 @@ struct ActorCfg {
     prefetched_video_id: Option<String>,
     preload_cache: PreloadCache,
     spawn_gate: SpawnGate,
+    effects: fx::Effects,
 }
 
 impl ActorCfg {
@@ -139,7 +142,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
     let mut current_source: Option<MediaSource> = None;
     let mut video_mode = false;
 
-    while let Ok(cmd) = cmd_rx.recv() {
+    while let Some(cmd) = fx::next_command(&cmd_rx, &snapshot, ctx.as_ref(), runtime) {
         match cmd {
             ActorCmd::Shutdown => break,
             ActorCmd::Configure {
@@ -178,6 +181,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                     quality: cfg.quality,
                     video_mode,
                     current_source: current_source.as_ref(),
+                    effects: &cfg.effects,
                 };
                 respawn_preserving_position(
                     resume,
@@ -236,6 +240,8 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                         elapsed_ms = spawn_started.elapsed().as_millis(),
                         "mpv spawned"
                     );
+                    // A failed write also fails `loadfile` below, which reports it.
+                    let _ = cfg.effects.apply(runtime);
                     if let Ok(mut snap) = snapshot.lock() {
                         snap.latency.mark_spawned();
                     }
@@ -299,12 +305,24 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
             }
             ActorCmd::SetAudioFilters(filters) => {
                 let _ = runtime.send(&json!({ "command": ["af", "set", filters] }));
+                cfg.effects.filters = filters;
             }
             ActorCmd::SetPlaybackSpeed(speed) => {
                 let _ = runtime.send(&json!({ "command": ["set_property", "speed", speed] }));
+                cfg.effects.speed = Some(speed);
             }
-            ActorCmd::SetSleepTimer(_duration) => {}
-            ActorCmd::CancelSleepTimer => {}
+            ActorCmd::SetSleepTimer(duration) => {
+                if let Ok(mut snap) = snapshot.lock() {
+                    snap.sleep_deadline = Some(Instant::now() + duration);
+                }
+                request_repaint(ctx.as_ref());
+            }
+            ActorCmd::CancelSleepTimer => {
+                if let Ok(mut snap) = snapshot.lock() {
+                    snap.sleep_deadline = None;
+                }
+                request_repaint(ctx.as_ref());
+            }
             ActorCmd::SetVideoMode(enable) => {
                 if video_mode == enable {
                     continue;
@@ -321,6 +339,7 @@ pub(crate) fn run_mpv_actor_with<R: MpvRuntime>(
                     quality: cfg.quality,
                     video_mode,
                     current_source: current_source.as_ref(),
+                    effects: &cfg.effects,
                 };
                 respawn_preserving_position(
                     resume,
@@ -353,3 +372,7 @@ mod tests;
 #[cfg(test)]
 #[path = "player_spawn_gate_tests.rs"]
 mod spawn_gate_tests;
+
+#[cfg(test)]
+#[path = "player_actor_fx_tests.rs"]
+mod fx_tests;

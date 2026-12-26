@@ -298,7 +298,6 @@ pub fn apply_player_bar_outcome(out: PlayerBarOutcome, app: &mut YtmGuiApp) {
         app.player.set_playback_speed(speed);
     }
     if let Some(duration) = out.set_sleep_timer {
-        app.audio_effects.sleep_timer = crate::audio_fx::SleepTimerState::new(duration);
         app.player.set_sleep_timer(duration);
         app.toast = Some(crate::navigation::ToastState::info(
             true,
@@ -306,7 +305,6 @@ pub fn apply_player_bar_outcome(out: PlayerBarOutcome, app: &mut YtmGuiApp) {
         ));
     }
     if out.cancel_sleep_timer {
-        let _ = app.audio_effects.sleep_timer.cancel();
         app.player.cancel_sleep_timer();
         app.toast = Some(crate::navigation::ToastState::info(
             true,
