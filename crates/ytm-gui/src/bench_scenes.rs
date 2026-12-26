@@ -85,6 +85,7 @@ impl BenchApp {
         apply(&mut app, scene);
         let ctx = egui::Context::default();
         egui_extras::install_image_loaders(&ctx);
+        crate::fonts::install(&ctx);
         Self {
             app,
             ctx,

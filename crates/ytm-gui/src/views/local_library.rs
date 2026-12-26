@@ -7,9 +7,10 @@ use crate::app::YtmGuiApp;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, paint_icon};
 use crate::local_state::{LocalSubView, search_local_cached};
-use crate::media_source::PlayableItem;
-use crate::playback_ops::start_playing_item;
+use crate::play_origin::ListOrigin;
 use crate::state::WorkerCmd;
+use crate::tokens;
+use crate::views::local_library_detail::{LocalDetail, show_detail};
 use crate::views::local_library_tables::{
     show_albums_view, show_artists_view, show_favorites_view, show_songs_view,
 };
@@ -43,6 +44,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 .clicked()
             {
                 app.local_lib.sub_view = view;
+                LocalDetail::clear(ui.ctx());
             }
         }
 
@@ -149,6 +151,60 @@ fn trigger_scan(app: &mut YtmGuiApp) {
 }
 
 fn show_playlists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
+    let pal = app.theme_state.palette;
+    if let Some(target) = app.reveal.target.as_ref()
+        && let ListOrigin::LocalPlaylist { id } = &target.list
+        && !target.awaiting_load
+        && let Some(pl) = app.local_lib.playlists.iter().find(|p| &p.id == id)
+    {
+        LocalDetail::open(
+            ui.ctx(),
+            LocalDetail::Playlist {
+                id: pl.id.clone(),
+                name: pl.name.clone(),
+            },
+        );
+    }
+
+    if let Some(LocalDetail::Playlist { id, name }) = LocalDetail::load(ui.ctx())
+        && let Some(pl) = app.local_lib.playlists.iter().find(|p| p.id == id)
+    {
+        let tracks: Vec<ytm_store::LocalTrack> = pl
+            .track_paths
+            .iter()
+            .map(|p| {
+                app.local_lib
+                    .tracks
+                    .iter()
+                    .find(|t| &t.path == p)
+                    .cloned()
+                    .unwrap_or_else(|| ytm_store::LocalTrack {
+                        path: p.clone(),
+                        mtime: 0,
+                        title: std::path::Path::new(p)
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(p)
+                            .to_string(),
+                        artist: String::new(),
+                        album: String::new(),
+                        duration_sec: None,
+                        track_number: None,
+                        cover_path: None,
+                    })
+            })
+            .collect();
+        show_detail(
+            ui,
+            lang,
+            &pal,
+            &LocalDetail::Playlist { id, name },
+            &tracks,
+            app,
+        );
+        return;
+    }
+
     ui.horizontal_wrapped(|ui| {
         ui.add(
             egui::TextEdit::singleline(&mut app.local_lib.new_playlist_name)
@@ -182,36 +238,48 @@ fn show_playlists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiAp
     ui.add_space(6.0);
 
     let suffix = tr(lang, Key::LocalTracksSuffix);
-    let mut play_paths: Option<(String, Vec<String>)> = None;
+    let mut open_pl: Option<(String, String)> = None;
     let mut export_req: Option<(PathBuf, Vec<String>)> = None;
-    for pl in &app.local_lib.playlists {
-        ui.horizontal(|ui| {
-            ui.strong(&pl.name);
-            ui.small(format!("({} {suffix})", pl.track_paths.len()));
-            if ui.small_button(tr(lang, Key::PlayerPlay)).clicked() {
-                play_paths = Some((pl.id.clone(), pl.track_paths.clone()));
+    egui::ScrollArea::vertical()
+        .id_salt("local_playlists_list")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for pl in &app.local_lib.playlists {
+                ui.horizontal(|ui| {
+                    let title = ui.add(
+                        egui::Label::new(
+                            RichText::new(&pl.name)
+                                .font(egui::FontId::new(
+                                    tokens::FONT_BODY,
+                                    crate::fonts::semibold_family(),
+                                ))
+                                .color(pal.text_primary),
+                        )
+                        .sense(egui::Sense::click()),
+                    );
+                    if title.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if title.clicked() {
+                        open_pl = Some((pl.id.clone(), pl.name.clone()));
+                    }
+                    ui.label(
+                        RichText::new(format!("({} {suffix})", pl.track_paths.len()))
+                            .small()
+                            .color(pal.text_muted),
+                    );
+                    if ui.small_button(tr(lang, Key::LocalExportM3u8)).clicked() {
+                        let out = app.local_lib.export_path.trim();
+                        if !out.is_empty() {
+                            export_req = Some((PathBuf::from(out), pl.track_paths.clone()));
+                        }
+                    }
+                });
             }
-            if ui.small_button(tr(lang, Key::LocalExportM3u8)).clicked() {
-                let out = app.local_lib.export_path.trim();
-                if !out.is_empty() {
-                    export_req = Some((PathBuf::from(out), pl.track_paths.clone()));
-                }
-            }
+            ui.add_space(tokens::PLAYER_CLEARANCE);
         });
-    }
-    if let Some((id, paths)) = play_paths {
-        let items: Vec<PlayableItem> = paths
-            .iter()
-            .map(|p| PlayableItem::from_local_path(std::path::Path::new(p)))
-            .collect();
-        let origin = crate::play_origin::ListOrigin::LocalPlaylist { id };
-        if let Some(cur) = app
-            .play_queue
-            .start_with_items_from(items, origin, 0, 1)
-            .cloned()
-        {
-            start_playing_item(&cur, app);
-        }
+    if let Some((id, name)) = open_pl {
+        LocalDetail::open(ui.ctx(), LocalDetail::Playlist { id, name });
     }
     if let Some((path, track_paths)) = export_req {
         let _ = app

@@ -156,6 +156,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
                 });
             }
         }
+        ui.add_space(crate::tokens::PLAYER_CLEARANCE);
     });
 
     actions
