@@ -15,7 +15,7 @@ use crate::local_state::LocalSubView;
 use crate::navigation::ToastState;
 use crate::playlist_meta_modal::PlaylistMetaModal;
 use crate::shell_icons::NavGlyph;
-use crate::sidebar_controls::{render_create_control, render_filter_controls};
+use crate::sidebar_controls::{empty_note, render_create_control, render_filter_controls};
 use crate::sidebar_mode::{SidebarMode, SidebarUiState, SourceScope};
 use crate::sidebar_nav::{
     SidebarAction, render_add_source_button, render_bottom_group, render_full_top_group,
@@ -373,35 +373,4 @@ fn render_playlists_section(ui: &mut egui::Ui, ctx: &mut SidebarCtx<'_>) -> Opti
             cmd_tx: ctx.cmd_tx,
         },
     )
-}
-
-/// Why there are no rows. `Loading` and `Failed` say so themselves.
-fn empty_note(library: &AsyncState<Vec<PlaylistSummary>>, no_account: bool) -> Option<Key> {
-    match library {
-        AsyncState::Idle if no_account => Some(Key::AccountNotConnected),
-        AsyncState::Idle => Some(Key::StatusUnchecked),
-        AsyncState::Ready(list) if list.is_empty() => Some(Key::SidebarNoLists),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_empty_sidebar_always_has_a_reason() {
-        let note = |library| empty_note(&library, false);
-        assert_eq!(note(AsyncState::Idle), Some(Key::StatusUnchecked));
-        assert_eq!(
-            empty_note(&AsyncState::Idle, true),
-            Some(Key::AccountNotConnected)
-        );
-        assert_eq!(
-            note(AsyncState::Ready(Vec::new())),
-            Some(Key::SidebarNoLists)
-        );
-        assert_eq!(note(AsyncState::Loading("...".into())), None);
-        assert_eq!(note(AsyncState::Failed("x".into())), None);
-    }
 }
