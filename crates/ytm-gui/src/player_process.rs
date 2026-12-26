@@ -9,16 +9,18 @@ use serde_json::{Value, json};
 use crate::auth_store::AudioQuality;
 use crate::player::{PlaybackErrorKind, PlayerSnapshot};
 use crate::player_ipc::{
-    IpcStream, classify_mpv_log_error, cleanup_ipc_endpoint, connect_with_backoff,
-    default_ipc_endpoint, read_mpv_log_tail, resolve_mpv_binary, spawn_ipc_reader, write_json_line,
+    classify_mpv_log_error, cleanup_ipc_endpoint, default_ipc_endpoint, read_mpv_log_tail,
+    resolve_mpv_binary, spawn_ipc_reader, write_json_line,
 };
+use crate::player_ipc_channel::{CommandPipe, connect_mpv_ipc};
+use crate::player_preload::ANON_AUDIO_CLIENTS;
 use crate::process_util::silent_std_command;
 
 use super::MpvRuntime;
 
 struct MpvProcess {
     child: Child,
-    write_stream: IpcStream,
+    commands: CommandPipe,
     ipc_endpoint: String,
     #[cfg(windows)]
     _job: Option<crate::process_util::WinJobObject>,
@@ -30,11 +32,11 @@ impl MpvProcess {
     }
 
     fn send(&mut self, value: &Value) -> bool {
-        write_json_line(&mut self.write_stream, value).is_ok()
+        self.commands.send(value).is_ok()
     }
 
     fn shutdown(&mut self) {
-        let _ = self.send(&json!({ "command": ["quit"] }));
+        self.commands.quit();
         let _ = self.child.kill();
         let _ = self.child.wait();
         cleanup_ipc_endpoint(&self.ipc_endpoint);
@@ -146,8 +148,13 @@ pub(crate) fn build_mpv_args(
     if let Some(ytdlp) = crate::dep_check::resolve_tool_binary(crate::dep_check::DepKind::YtDlp) {
         args.push(format!("--script-opts=ytdl_hook-ytdl_path={ytdlp}"));
     }
-    // Anonymous playback keeps yt-dlp's default clients: forcing `player_client=android` returns
-    // "No video formats found" (measured, see PROGRESS), so the override exists only with a session.
+    // Anonymous playback must keep yt-dlp's default clients: forcing `player_client=android`
+    // returns "No video formats found" (measured, see PROGRESS). Audio only reorders them.
+    if cookie_jar.is_none() && !video_mode {
+        args.push(format!(
+            "--ytdl-raw-options-append=extractor-args={ANON_AUDIO_CLIENTS}"
+        ));
+    }
     if let Some(jar) = cookie_jar {
         args.push(
             "--ytdl-raw-options-append=extractor-args=youtube:player_client=web_music,tv,android"
@@ -212,15 +219,12 @@ fn spawn_mpv(
     #[cfg(windows)]
     let job = crate::process_util::WinJobObject::attach_child(&child);
 
-    let mut write_stream =
-        connect_with_backoff(cfg.ipc_endpoint, Duration::from_secs(4)).map_err(|err| {
+    let (mut events, commands) = connect_mpv_ipc(cfg.ipc_endpoint, Duration::from_secs(4))
+        .map_err(|err| {
             let _ = child.kill();
             let _ = child.wait();
             format!("mpv IPC connect failed: {err}")
         })?;
-    let read_stream = write_stream
-        .try_clone()
-        .map_err(|e| format!("mpv IPC clone failed: {e}"))?;
     let props = [
         "time-pos",
         "duration",
@@ -232,23 +236,24 @@ fn spawn_mpv(
     ];
     for (idx, prop) in props.iter().enumerate() {
         let _ = write_json_line(
-            &mut write_stream,
+            &mut events,
             &json!({ "command": ["observe_property", idx + 1, prop] }),
         );
     }
     let _ = write_json_line(
-        &mut write_stream,
+        &mut events,
         &json!({ "command": ["request_log_messages", "warn"] }),
     );
+    // Nothing writes to `events` from here on.
     spawn_ipc_reader(
-        read_stream,
+        events,
         Arc::clone(snapshot),
         ctx.clone(),
         cfg.log_path.to_path_buf(),
     );
     Ok(MpvProcess {
         child,
-        write_stream,
+        commands,
         ipc_endpoint: cfg.ipc_endpoint.to_string(),
         #[cfg(windows)]
         _job: job,
@@ -260,7 +265,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn anonymous_playback_does_not_force_a_player_client() {
+    fn anonymous_playback_keeps_the_default_player_clients() {
         let log = PathBuf::from("/tmp/mpv.log");
         let anon = build_mpv_args(
             "/tmp/mpv.sock",
@@ -270,7 +275,11 @@ mod tests {
             AudioQuality::AutoPremium,
             false,
         );
-        assert!(!anon.iter().any(|a| a.contains("player_client")));
+        assert!(
+            anon.iter()
+                .filter(|a| a.contains("player_client"))
+                .all(|a| a.ends_with("=visionos,default"))
+        );
         let jar = PathBuf::from("/tmp/cookies.txt");
         let signed_in = build_mpv_args(
             "/tmp/mpv.sock",

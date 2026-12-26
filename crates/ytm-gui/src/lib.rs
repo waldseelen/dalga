@@ -59,6 +59,7 @@ pub mod playback_ops;
 pub mod playback_retry;
 pub mod player;
 pub mod player_ipc;
+mod player_ipc_channel;
 pub mod player_preload;
 mod player_target;
 pub mod playlist_meta_modal;

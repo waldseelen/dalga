@@ -110,7 +110,8 @@ pub(crate) fn connect_with_backoff(
         match attempt {
             Ok(s) => return Ok(s),
             Err(err) if Instant::now() >= deadline => return Err(err),
-            Err(_) => std::thread::sleep(Duration::from_millis(35)),
+            // A short step: the pipe appears some 20 ms after the spawn, and each click waits.
+            Err(_) => std::thread::sleep(Duration::from_millis(5)),
         }
     }
 }

@@ -16,6 +16,10 @@ use crate::process_util::{BoundedRunError, run_bounded, silent_std_command};
 
 const PRELOAD_CACHE_CAP: usize = 6;
 const PRELOAD_TTL: Duration = Duration::from_secs(20 * 60);
+/// Anonymous audio asks `yt-dlp`'s own default clients, visionOS first. Its URLs play at once,
+/// while the TV client's answer 403 until `available_at`, about 5 s that mpv's hook sits out.
+/// The TV client still serves what visionOS cannot (measured, see PROGRESS).
+pub(crate) const ANON_AUDIO_CLIENTS: &str = "youtube:player_client=visionos,default";
 /// A background `yt-dlp -g` that has not answered by now is killed (cold start takes ~2.4 s).
 const PRELOAD_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -151,6 +155,9 @@ pub(crate) fn build_preload_args(
     if let Some(jar) = cookie_jar {
         args.push("--cookies".to_string());
         args.push(jar.display().to_string());
+    } else {
+        args.push("--extractor-args".to_string());
+        args.push(ANON_AUDIO_CLIENTS.to_string());
     }
     args.push(format!("https://www.youtube.com/watch?v={video_id}"));
     args
@@ -248,5 +255,8 @@ mod tests {
         assert!(args.iter().any(|a| a == "-g"));
         assert!(args.iter().any(|a| a == "--cookies"));
         assert!(args.iter().any(|a| a.contains("abc123")));
+        assert!(!args.iter().any(|a| a == ANON_AUDIO_CLIENTS));
+        let anon = build_preload_args("abc123", None, AudioQuality::AutoPremium);
+        assert!(anon.iter().any(|a| a == ANON_AUDIO_CLIENTS));
     }
 }
