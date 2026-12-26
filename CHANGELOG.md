@@ -19,6 +19,7 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 - **Windows: resume after pause works again;** commands no longer wait behind the event reader of the mpv pipe.
 - **Sleep timer fires,** also while the window is hidden. **Equalizer and speed** survive an mpv restart.
+- **A player that stops answering is restarted** instead of blocking stop and play; nothing starts by itself after the sleep timer.
 - **Anonymous YouTube playback starts sooner** (no wait for a URL that is not available yet).
 - **The app opens on the saved mode,** and an empty playlist sidebar says why it is empty.
 - **Covers of local files load.** Late search and browse answers no longer replace newer ones. A dropped radio stream is retried.
