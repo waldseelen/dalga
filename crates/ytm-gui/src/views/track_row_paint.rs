@@ -9,7 +9,7 @@ use crate::i18n::{ResolvedLang, txt};
 use crate::icons::Icon;
 use crate::theme::Palette;
 use crate::tokens;
-use crate::views::metadata_links::{LinkStyle, artist_links_at, metadata_link_at};
+use crate::views::metadata_links::{LinkStyle, artist_links_at, artists_width, metadata_link_at};
 
 pub(super) fn paint_main_column(
     ui: &mut egui::Ui,
@@ -27,7 +27,7 @@ pub(super) fn paint_main_column(
         pal.text_primary
     };
     let body_size = (ui.text_style_height(&egui::TextStyle::Body) * 0.85).max(tokens::FONT_BODY);
-    let title_font = FontId::new(body_size, crate::fonts::semibold_family());
+    let title_font = FontId::proportional(body_size);
     let mut link_style = LinkStyle::secondary(ui, pal);
     if input.unavailable {
         link_style.color = pal.text_subtle;
@@ -151,7 +151,7 @@ fn paint_inline_meta(
             x += paint_sep(ui, Pos2::new(x, cy), &link_style.font_id, pal.text_subtle);
         }
         let max_artist_w = if show_inline_album {
-            (rect.right() - x) * 0.58
+            artists_width(ui, input.artists, &link_style.font_id).min((rect.right() - x) * 0.58)
         } else {
             (rect.right() - x).max(0.0)
         };

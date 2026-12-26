@@ -93,3 +93,36 @@ fn disabled_button_does_not_fire_on_click() {
     });
     assert!(!clicked);
 }
+
+#[test]
+fn button_labels_use_the_state_colour_in_both_themes() {
+    for pal in [
+        Palette::ultra_dark(AccentPalette::Emerald),
+        Palette::light(AccentPalette::Emerald),
+    ] {
+        let ctx = setup_ctx();
+        let out = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                primary(ui, &pal, None, "Primary", true);
+                secondary(ui, &pal, None, "Secondary", true);
+            });
+        });
+        for (label, kind) in [
+            ("Primary", ButtonKind::Primary),
+            ("Secondary", ButtonKind::Secondary),
+        ] {
+            let expected = button_colors(&pal, kind, true, false, false).2;
+            let text = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => Some(t),
+                _ => None,
+            });
+            let text = text.expect("label painted");
+            assert_eq!(text.fallback_color, expected);
+            // Any other section colour would override the fallback.
+            assert_eq!(
+                text.galley.job.sections[0].format.color,
+                Color32::PLACEHOLDER
+            );
+        }
+    }
+}

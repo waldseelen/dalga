@@ -12,7 +12,7 @@ use crate::theme::Palette;
 use crate::tokens;
 use crate::views::clock_label::clock_slot;
 use crate::views::inspect_helpers::format_elapsed_hms;
-use crate::views::metadata_links::{LinkStyle, artist_links_at, metadata_link_at};
+use crate::views::metadata_links::{LinkStyle, artist_links_at, artists_width, metadata_link_at};
 
 /// Render a fixed-width jitter-free clock label tinted with `color`, reusing `views::clock_label`.
 pub(crate) fn tinted_clock_slot(
@@ -122,7 +122,7 @@ pub(crate) fn player_track_metadata(
     let (sub_rect, _) = ui.allocate_exact_size(Vec2::new(w, sub_h), egui::Sense::hover());
     let mut x = sub_rect.left();
     // Only give room to the album link after every artist fits with comfortable breathing room.
-    let total_artists_w = measure_full_artists_width(ui, &artist_names, &sub_style.font_id);
+    let total_artists_w = artists_width(ui, &artist_names, &sub_style.font_id);
     let sep = if artist_names.is_empty() { "" } else { " · " };
     let sep_w = if album_name.is_some() && !sep.is_empty() {
         ui.fonts(|f| {
@@ -188,27 +188,4 @@ pub(crate) fn player_track_metadata(
     }
 
     activated
-}
-
-fn measure_full_artists_width(ui: &egui::Ui, artists: &[&str], font_id: &egui::FontId) -> f32 {
-    if artists.is_empty() {
-        return 0.0;
-    }
-    ui.fonts(|f| {
-        let sep_w = f
-            .layout_no_wrap(", ".to_owned(), font_id.clone(), Color32::WHITE)
-            .size()
-            .x;
-        let mut total = 0.0_f32;
-        for (i, name) in artists.iter().enumerate() {
-            if i > 0 {
-                total += sep_w;
-            }
-            total += f
-                .layout_no_wrap((*name).to_owned(), font_id.clone(), Color32::WHITE)
-                .size()
-                .x;
-        }
-        total
-    })
 }

@@ -229,10 +229,7 @@ fn show_playlists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiAp
                     let title = ui.add(
                         egui::Label::new(
                             RichText::new(&pl.name)
-                                .font(egui::FontId::new(
-                                    tokens::FONT_BODY,
-                                    crate::fonts::semibold_family(),
-                                ))
+                                .font(egui::FontId::proportional(tokens::FONT_BODY))
                                 .color(pal.text_primary),
                         )
                         .sense(egui::Sense::click()),

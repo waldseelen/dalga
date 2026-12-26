@@ -106,10 +106,7 @@ pub(super) fn render_group_row(
     text_ui.add(
         egui::Label::new(
             RichText::new(title)
-                .font(egui::FontId::new(
-                    tokens::FONT_BODY,
-                    crate::fonts::semibold_family(),
-                ))
+                .font(egui::FontId::proportional(tokens::FONT_BODY))
                 .color(title_col),
         )
         .truncate()

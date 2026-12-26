@@ -169,7 +169,8 @@ fn label_button(
             egui::TextStyle::Button.resolve(ui.style()),
         ),
     };
-    let galley = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font_id, Color32::WHITE));
+    // PLACEHOLDER takes the state colour chosen below; a fixed colour would win over it.
+    let galley = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font_id, Color32::PLACEHOLDER));
     let icon_w = if icon.is_some() {
         tokens::ICON_MD + tokens::SPACE_MD
     } else {

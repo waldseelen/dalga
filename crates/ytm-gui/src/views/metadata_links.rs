@@ -26,12 +26,12 @@ impl LinkStyle {
         }
     }
 
-    /// 14 pt semibold link used for track titles in the player bar and queue.
+    /// 14 pt regular-weight link used for track titles in the player bar and queue.
     #[must_use]
     pub fn title(ui: &egui::Ui, pal: &Palette) -> Self {
         let size = ui.text_style_height(&egui::TextStyle::Body) * 0.85;
         Self {
-            font_id: FontId::new(size.max(tokens::FONT_BODY), crate::fonts::semibold_family()),
+            font_id: FontId::proportional(size.max(tokens::FONT_BODY)),
             color: pal.text_primary,
             hover_color: pal.text_primary,
         }
@@ -151,6 +151,30 @@ pub fn artist_links_at(
         }
     }
     activated
+}
+
+/// Width the comma-separated `artists` need when nothing is cut.
+pub(crate) fn artists_width(ui: &egui::Ui, artists: &[&str], font_id: &FontId) -> f32 {
+    if artists.is_empty() {
+        return 0.0;
+    }
+    ui.fonts(|f| {
+        let sep_w = f
+            .layout_no_wrap(", ".to_owned(), font_id.clone(), Color32::WHITE)
+            .size()
+            .x;
+        let mut total = 0.0_f32;
+        for (i, name) in artists.iter().enumerate() {
+            if i > 0 {
+                total += sep_w;
+            }
+            total += f
+                .layout_no_wrap((*name).to_owned(), font_id.clone(), Color32::WHITE)
+                .size()
+                .x;
+        }
+        total
+    })
 }
 
 fn layout_elided(

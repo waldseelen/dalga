@@ -94,7 +94,10 @@ pub(crate) fn show_playlist_header(
             egui::Layout::bottom_up(egui::Align::Min),
             |ui| {
                 ui.spacing_mut().item_spacing.y = tokens::SPACE_XS;
-                ui.horizontal(|ui| {
+                // The row must know its height, or the buttons hang below the cover.
+                let row = Vec2::new(ui.available_width(), tokens::PRIMARY_BTN_H);
+                let row_layout = egui::Layout::left_to_right(egui::Align::Center);
+                ui.allocate_ui_with_layout(row, row_layout, |ui| {
                     ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
                     let has_tracks = !env.pl.tracks.is_empty();
                     if buttons::primary(
@@ -167,13 +170,17 @@ pub(crate) fn show_playlist_header(
                 Vec2::new((ui.available_width()).max(110.0), COVER_SIZE),
                 egui::Layout::bottom_up(egui::Align::Max),
                 |ui| {
-                    show_filter_box(
-                        ui,
-                        env.lang,
-                        env.search,
-                        env.focus_search,
-                        (filter_w - 28.0).max(96.0),
-                    );
+                    let row = Vec2::new(ui.available_width(), tokens::PRIMARY_BTN_H);
+                    let row_layout = egui::Layout::right_to_left(egui::Align::Center);
+                    ui.allocate_ui_with_layout(row, row_layout, |ui| {
+                        show_filter_box(
+                            ui,
+                            env.lang,
+                            env.search,
+                            env.focus_search,
+                            (filter_w - 28.0).max(96.0),
+                        );
+                    });
                 },
             );
         }
