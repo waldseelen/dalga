@@ -124,12 +124,22 @@ pub enum WorkerCmd {
         browse_id: String,
     },
     /// Account-free lookup: user file, cache, then LRCLIB (`force` asks LRCLIB even when synced
-    /// lyrics are cached).
+    /// lyrics are cached). When signed in, also starts manual YouTube captions in parallel.
     LoadLyricsAccountFree {
         video_id: String,
         query: ytm_core::lyrics::lrclib::TrackQuery,
         force: bool,
     },
+    /// Local audio file lookup: sidecar `.ttml`/`.lrc`, embedded tag, then LRCLIB fallback.
+    /// Sends nothing to YouTube. Emits `LyricsPayloadLoaded` / `LyricsMetaLoaded` under `track_key`.
+    LoadLocalFileLyrics {
+        track_key: String,
+        path: PathBuf,
+        query: ytm_core::lyrics::lrclib::TrackQuery,
+        force: bool,
+    },
+    /// Cancel/drop any in-flight lyrics requests for the previous track (e.g. Radio/Local switch).
+    CancelLyrics,
     SetLyricsPin {
         video_id: String,
         pin: Option<ytm_core::LyricsProvider>,

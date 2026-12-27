@@ -1,0 +1,23 @@
+{
+  "wireMagic": "pb3",
+  "pens": [{}],
+  "wsWinStyles": [{}],
+  "wpWinPositions": [{}],
+  "events": [
+    {
+      "tStartMs": 1360,
+      "dDurationMs": 1680,
+      "segs": [{ "utf8": "[♪♪♪]" }]
+    },
+    {
+      "tStartMs": 18640,
+      "dDurationMs": 3240,
+      "segs": [{ "utf8": "♪ First line of the song ♪" }]
+    },
+    {
+      "tStartMs": 22640,
+      "dDurationMs": 4320,
+      "segs": [{ "utf8": "♪ Second line\nacross two rows ♪" }]
+    }
+  ]
+}

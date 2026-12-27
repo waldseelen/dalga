@@ -313,9 +313,11 @@ pub(crate) fn apply_preview_scene(app: &mut YtmGuiApp) {
                         "Lights drift across the bay",
                         "Static fades before the dawn",
                         "Every signal finds its wave",
+                        "A longer line that has to wrap because the panel is narrow",
                     ]
                     .iter()
-                    .zip([0_u64, 4_000, 8_000])
+                    .cycle()
+                    .zip((0_u64..24).map(|i| i * 4_000))
                     .map(|(text, start)| ytm_core::RichLine::new(start, start + 3_500, *text))
                     .collect(),
                     is_instrumental: false,

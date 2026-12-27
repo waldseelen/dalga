@@ -3,8 +3,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use lofty::prelude::{Accessor, AudioFile, TaggedFileExt};
+use lofty::prelude::{Accessor, AudioFile, ItemKey, TaggedFileExt};
 use sha2::{Digest, Sha256};
+
+/// Maximum embedded lyrics tag size read from a local audio file (1 MiB).
+const MAX_EMBEDDED_LYRICS_BYTES: usize = 1024 * 1024;
 
 use crate::local_library::LocalTrack;
 
@@ -134,6 +137,30 @@ fn write_embedded_cover(cache_dir: &Path, bytes: &[u8]) -> Option<String> {
         }
     }
     Some(dest.to_string_lossy().to_string())
+}
+
+/// Read embedded lyrics (`ItemKey::Lyrics`: ID3 USLT, Vorbis LYRICS, MP4 `©lyr`, APE Lyrics)
+/// from a local audio file using `lofty`. Returns `Ok(None)` when absent or empty.
+pub fn read_embedded_lyrics(path: &Path) -> Result<Option<String>, String> {
+    let tagged = lofty::read_from_path(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let primary = tagged.primary_tag();
+    let candidates = primary.into_iter().chain(tagged.tags());
+    for tag in candidates {
+        if let Some(raw) = tag.get_string(&ItemKey::Lyrics) {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if raw.len() > MAX_EMBEDDED_LYRICS_BYTES {
+                return Err(format!(
+                    "{}: embedded lyrics tag is larger than 1 MiB",
+                    path.display()
+                ));
+            }
+            return Ok(Some(raw.to_string()));
+        }
+    }
+    Ok(None)
 }
 
 /// Export a local playlist to M3U8 (Task 28.4).

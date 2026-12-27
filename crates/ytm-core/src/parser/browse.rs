@@ -250,6 +250,21 @@ pub fn parse_browse_continuation(response: &Value) -> Result<BrowsePage, CoreErr
 
 /// Parse InnerTube `next` response into radio queue tracks and optional `MPLYt_...` lyrics browse ID.
 pub fn parse_watch_next(response: &Value) -> Result<WatchNextResult, CoreError> {
+    parse_watch_next_inner(response, None)
+}
+
+/// Parse InnerTube `next` response, keeping `segmentMap` only when it belongs to `playing_video_id`.
+pub fn parse_watch_next_for_video(
+    response: &Value,
+    playing_video_id: &str,
+) -> Result<WatchNextResult, CoreError> {
+    parse_watch_next_inner(response, Some(playing_video_id))
+}
+
+fn parse_watch_next_inner(
+    response: &Value,
+    playing_video_id: Option<&str>,
+) -> Result<WatchNextResult, CoreError> {
     check_innertube_error(response)?;
     if is_explicitly_logged_out(response) {
         return Err(CoreError::AuthExpired);
@@ -278,10 +293,15 @@ pub fn parse_watch_next(response: &Value) -> Result<WatchNextResult, CoreError> 
         }
     });
 
+    let segment_map = match playing_video_id {
+        Some(vid) => crate::lyrics::parse_segment_map_for_video(response, vid),
+        None => crate::lyrics::parse_segment_map(response),
+    };
+
     Ok(WatchNextResult {
         tracks,
         lyrics_browse_id,
-        segment_map: crate::lyrics::parse_segment_map(response),
+        segment_map,
     })
 }
 

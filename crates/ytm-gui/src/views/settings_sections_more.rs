@@ -85,6 +85,23 @@ pub(super) fn render_playback(ui: &mut egui::Ui, s: &mut SettingsSectionsCtx<'_>
     setting_row(
         ui,
         s.pal,
+        txt(
+            s.lang,
+            "Mini oynatıcıda şarkı sözleri",
+            "Mini player lyrics",
+        ),
+        Some(txt(
+            s.lang,
+            "Mini oynatıcıda geçerli ve sonraki senkron satırı gösterir.",
+            "Shows the current and next synced lyric line in the mini player.",
+        )),
+        |ui| {
+            ui.checkbox(&mut s.cfg.mini_player_lyrics_strip, "");
+        },
+    );
+    setting_row(
+        ui,
+        s.pal,
         txt(s.lang, "Bildirimler", "Notifications"),
         Some(txt(
             s.lang,

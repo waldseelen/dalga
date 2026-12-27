@@ -50,7 +50,7 @@ pub(super) fn render_header(
     let lang = app.lang();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        let controls_w = (HEADER_BTN_SIZE + 2.0) * 6.0 + 6.0;
+        let controls_w = (HEADER_BTN_SIZE + 2.0) * 7.0 + 6.0;
         let drag_w = (ui.available_width() - controls_w).max(52.0);
         let (drag_rect, drag_resp) =
             ui.allocate_exact_size(Vec2::new(drag_w, 18.0), egui::Sense::click_and_drag());
@@ -128,6 +128,47 @@ pub(super) fn render_header(
                     MiniPlayerMode::Expanded => MiniPlayerMode::Compact,
                 };
             }
+            let more_resp = neutral_icon_button_sized(
+                ui,
+                pal,
+                mini_btn(
+                    Icon::More,
+                    HEADER_BTN_SIZE,
+                    HEADER_ICON_SIZE,
+                    crate::i18n::txt(lang, "Mini oynatıcı seçenekleri", "Mini player options"),
+                    false,
+                    true,
+                ),
+            );
+            let popup_id = ui.make_persistent_id("mini_player_options_menu");
+            if more_resp.clicked() {
+                ui.memory_mut(|m| m.toggle_popup(popup_id));
+            }
+            egui::popup_below_widget(
+                ui,
+                popup_id,
+                &more_resp,
+                egui::PopupCloseBehavior::CloseOnClickOutside,
+                |ui| {
+                    ui.set_min_width(180.0);
+                    crate::views::menu_layout::scroll(ui, |ui| {
+                        let mut show_lyrics = app.gui_config.mini_player_lyrics_strip;
+                        if ui
+                            .checkbox(
+                                &mut show_lyrics,
+                                crate::i18n::txt(lang, "Şarkı sözlerini göster", "Show lyrics"),
+                            )
+                            .changed()
+                        {
+                            app.gui_config.mini_player_lyrics_strip = show_lyrics;
+                            let _ = app.cmd_tx.send(crate::state::WorkerCmd::UpdateGuiConfig(
+                                app.gui_config.clone(),
+                            ));
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                    });
+                },
+            );
             ui.add_space(4.0);
             let rep = app.play_queue.repeat_mode();
             if compact_accent_button(

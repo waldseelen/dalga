@@ -12,7 +12,7 @@ use crate::models::{
 };
 use crate::parser::{
     check_innertube_error, normalize_playlist_id, parse_delete_playlist_response,
-    parse_lyrics_response, parse_search_tracks, parse_session_status, parse_watch_next,
+    parse_lyrics_response, parse_search_tracks, parse_session_status, parse_watch_next_for_video,
 };
 use crate::traits::{HttpTransport, InnerTubeClientTrait};
 
@@ -341,7 +341,7 @@ impl<T: HttpTransport> InnerTubeClientTrait for InnerTubeClient<T> {
         let resp = self
             .post_authed_with_policy("next", body, RetryPolicy::IdempotentRead)
             .await?;
-        parse_watch_next(&resp)
+        parse_watch_next_for_video(&resp, video_id)
     }
 
     async fn get_lyrics(&self, lyrics_browse_id: &str) -> Result<Option<String>, CoreError> {

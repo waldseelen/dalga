@@ -354,6 +354,17 @@ async fn handle_cmd(
         } => {
             crate::worker_lyrics::spawn_account_free_lookup(state, video_id, query, force, tx, ctx);
         }
+        WorkerCmd::LoadLocalFileLyrics {
+            track_key,
+            path,
+            query,
+            force,
+        } => {
+            crate::worker_lyrics::local::spawn_local_file_lookup(
+                state, track_key, path, query, force, tx, ctx,
+            );
+        }
+        WorkerCmd::CancelLyrics => crate::worker_lyrics::cancel_active(),
         WorkerCmd::ConnectWithExtension => {
             let browser = state.config.preferred_external_browser.clone();
             crate::ext_bridge::spawn_connect(browser, tx, ctx);

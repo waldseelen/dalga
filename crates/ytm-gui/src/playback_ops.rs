@@ -225,6 +225,9 @@ fn start_item(item: &PlayableItem, app: &mut YtmGuiApp, seed_radio: bool) {
             playlist_id: None,
             seed_radio,
         });
+    } else if !matches!(item.source, MediaSource::LocalFile { .. }) {
+        // A local file starts its own lookup, which may already be running for this very track.
+        let _ = app.cmd_tx.send(WorkerCmd::CancelLyrics);
     }
 }
 

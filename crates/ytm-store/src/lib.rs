@@ -30,7 +30,7 @@ pub use local_favorites::MAX_LOCAL_FAVORITES;
 pub use local_library::{LocalPlaylist, LocalScanReport, LocalTrack};
 pub use local_scanner::{
     expand_drop_paths, export_local_playlist_m3u8, import_local_playlist_m3u8,
-    is_supported_audio_path, is_supported_video_path, scan_audio_file,
+    is_supported_audio_path, is_supported_video_path, read_embedded_lyrics, scan_audio_file,
 };
 pub use lyrics_meta::{LyricsMeta, clamp_offset_ms};
 pub use models::{

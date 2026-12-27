@@ -42,6 +42,27 @@ impl MediaSource {
         }
     }
 
+    /// Key lyrics requests, answers and saved settings are filed under: the plain `video_id` for
+    /// YouTube, [`Self::stable_id`] for local files, `None` when the source has no lyrics.
+    #[must_use]
+    pub fn lyrics_key(&self) -> Option<String> {
+        match self {
+            Self::YouTube { video_id } => Some(video_id.clone()),
+            Self::LocalFile { .. } => Some(self.stable_id()),
+            Self::Radio { .. } | Self::Video { .. } => None,
+        }
+    }
+
+    /// `true` when `key` is this source's [`Self::lyrics_key`]; allocation-free for per-frame use.
+    #[must_use]
+    pub fn has_lyrics_key(&self, key: &str) -> bool {
+        match self {
+            Self::YouTube { video_id } => video_id == key,
+            Self::LocalFile { path } => key.strip_prefix("file:") == Some(path.as_str()),
+            Self::Radio { .. } | Self::Video { .. } => false,
+        }
+    }
+
     /// Returns `true` if this source supports opening in mpv video window mode (K3).
     #[must_use]
     pub const fn supports_video(&self) -> bool {

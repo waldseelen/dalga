@@ -1,39 +1,43 @@
-//! Account-free lyrics sources (user files, LRCLIB) and per-track settings (`lyrics_meta`).
+//! Lyrics worker pipeline: user files, SQLite cache, LRCLIB, YouTube Music, and manual YouTube
+//! captions, plus bounded `segmentMap` retiming and stale-answer dropping.
 //!
-//! Neither source needs a session, so these commands run before the "not authenticated" gate.
-//! One `reqwest::Client` serves the whole process (CLAUDE.md 2.7).
+//! Account-free sources run before the "not authenticated" gate. YouTube captions and YouTube
+//! Music only run when `state.client` is `Some(...)`. One `reqwest::Client` serves each external
+//! service (CLAUDE.md 2.7).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, OnceLock};
 
 use eframe::egui;
-use ytm_core::lyrics::http::ReqwestLyricsTransport;
-use ytm_core::lyrics::local::{LOCAL_EXTENSIONS, is_safe_video_id, parse_local_lyrics};
-use ytm_core::lyrics::lrclib::{LRCLIB_USER_AGENT, TrackQuery, fetch_lrclib};
+use ytm_core::lyrics::lrclib::TrackQuery;
 use ytm_core::lyrics::selection::payload_quality;
+use ytm_core::lyrics::{SegmentMap, prepare_for_display};
 use ytm_core::{LyricsPayload, LyricsProvider};
 use ytm_store::SqliteStore;
 
+use crate::i18n::{ResolvedLang, resolve_lang};
 use crate::worker::BackendState;
+#[path = "worker_lyrics_local.rs"]
+pub(crate) mod local;
+#[path = "worker_lyrics_remote.rs"]
+pub(crate) mod remote;
+#[path = "worker_lyrics_state.rs"]
+pub(crate) mod state;
 use crate::worker_msgs::WorkerEvent;
+use local::{LOCAL_LYRICS_DIR, read_local_lyrics};
+pub(crate) use remote::spawn_ytm_lyrics_lookup;
+use remote::{CaptionLookup, captions_transport, fetch_lrclib_bounded, run_captions_lookup};
+pub(crate) use state::{LyricsCoordinator, coordinator};
 
-/// A cached payload at or above this quality is line-synced: no network lookup is needed.
+/// A cached payload at or above this quality is line-synced: no LRCLIB lookup is needed.
 const SYNCED_QUALITY: u8 = 2;
-/// Largest user lyrics file read from disk.
-const MAX_LOCAL_LYRICS_BYTES: u64 = 1024 * 1024;
-/// Folder under the data dir holding `<video_id>.lrc` / `<video_id>.ttml` overrides.
-pub(crate) const LOCAL_LYRICS_DIR: &str = "lyrics";
 
-fn transport() -> Option<Arc<ReqwestLyricsTransport>> {
-    static CLIENT: OnceLock<Option<Arc<ReqwestLyricsTransport>>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            ReqwestLyricsTransport::new(LRCLIB_USER_AGENT)
-                .map(Arc::new)
-                .ok()
-        })
-        .clone()
+fn ui_lang_code(state: &BackendState) -> &'static str {
+    match resolve_lang(state.config.ui_lang) {
+        ResolvedLang::En => "en",
+        ResolvedLang::Tr => "tr",
+    }
 }
 
 /// Provider a payload came from; untagged (legacy cache / native) payloads are YouTube Music.
@@ -49,13 +53,16 @@ pub(crate) fn is_upgrade(old: Option<&LyricsPayload>, new: &LyricsPayload) -> bo
     old.is_none_or(|o| payload_quality(new) > payload_quality(o))
 }
 
-/// Cache `payload` unless a better one is already stored for `video_id`.
+/// Cache raw `payload` unless a better one is already stored for `video_id`.
+/// Serialized in-process so parallel providers can never overwrite a higher-quality result.
 pub(crate) fn save_if_better(
     store: &SqliteStore,
     video_id: &str,
     browse_id: Option<&str>,
     payload: &LyricsPayload,
 ) {
+    static CACHE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = CACHE_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let cached = store.load_cached_lyrics(video_id).ok().flatten();
     if cached.as_ref() == Some(payload) || !is_upgrade(cached.as_ref(), payload) {
         return;
@@ -77,50 +84,83 @@ pub(crate) fn emit_meta(store: &SqliteStore, video_id: &str, tx: &Sender<WorkerE
     });
 }
 
-/// Read `<dir>/<video_id>.{ttml,lrc}` (bounded). `Ok(None)` = no file; `Err` = unreadable/invalid.
-pub(crate) fn read_local_lyrics(
-    dir: &Path,
-    video_id: &str,
-    duration_ms: Option<u64>,
-) -> Result<Option<LyricsPayload>, String> {
-    if !is_safe_video_id(video_id) {
-        return Ok(None);
-    }
-    for ext in LOCAL_EXTENSIONS {
-        let path = dir.join(format!("{video_id}.{ext}"));
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
-        if !meta.is_file() {
-            continue;
-        }
-        if meta.len() > MAX_LOCAL_LYRICS_BYTES {
-            return Err(format!("lyrics file {video_id}.{ext} is larger than 1 MiB"));
-        }
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("could not read lyrics file {video_id}.{ext}: {e}"))?;
-        return parse_local_lyrics(ext, &text, duration_ms)
-            .map(|rich| Some(LyricsPayload::Rich(rich)))
-            .map_err(|e| format!("lyrics file {video_id}.{ext}: {e}"));
-    }
-    Ok(None)
-}
-
-fn send(
+/// Emit `result` only if `(key, req_gen)` is still the active track request.
+pub(crate) fn emit_if_current(
+    coord: &LyricsCoordinator,
     tx: &Sender<WorkerEvent>,
-    video_id: &str,
+    key: &str,
+    req_gen: u64,
     provider: LyricsProvider,
     result: Result<Option<LyricsPayload>, String>,
-) {
+) -> bool {
+    if !coord.is_current(key, req_gen) {
+        return false;
+    }
+    let out = match result {
+        Ok(Some(raw)) => Ok(Some(coord.display_copy(key, provider, &raw).0)),
+        other => other,
+    };
     let _ = tx.send(WorkerEvent::LyricsPayloadLoaded {
-        video_id: video_id.to_string(),
+        video_id: key.to_string(),
         provider,
-        result,
+        result: out,
     });
+    true
 }
 
-/// User file first, then the cache, then LRCLIB. `force` (Reload) asks LRCLIB even when synced
-/// lyrics are already cached, so the source cycler has something to switch to.
+/// Called synchronously when `LoadWatchNext` is dispatched (cancels stale lyrics when switching
+/// tracks and returns the generation token to pass into the async task).
+pub(crate) fn note_watch_next_started(video_id: &str) -> u64 {
+    coordinator().note_track_if_new(video_id)
+}
+
+/// Cancel any in-flight lyrics lookup for the previous track.
+pub(crate) fn cancel_active() {
+    coordinator().cancel_active();
+}
+
+/// Store a `segmentMap` from watch-next and re-emit retimed copies for any already-arrived
+/// counterpart lyrics of the active track (only when `watch_gen` is still current).
+pub(crate) fn record_segment_map(
+    video_id: &str,
+    watch_gen: u64,
+    map: Option<SegmentMap>,
+    tx: &Sender<WorkerEvent>,
+    ctx: &egui::Context,
+) {
+    if !coordinator().is_current(video_id, watch_gen) {
+        return;
+    }
+    let Some(batch) = coordinator().store_segment_map(video_id, map.clone()) else {
+        return;
+    };
+    let Some(map) = map else {
+        return;
+    };
+    if !map.is_plausible(batch.duration_ms) || !map.has_shift() {
+        return;
+    }
+    let mut sent = false;
+    for (provider, raw) in batch.candidates {
+        if !coordinator().is_current(video_id, batch.req_gen) {
+            break;
+        }
+        let shown = prepare_for_display(&raw, Some(&map), batch.duration_ms, true);
+        let _ = tx.send(WorkerEvent::LyricsPayloadLoaded {
+            video_id: video_id.to_string(),
+            provider,
+            result: Ok(Some(shown)),
+        });
+        sent = true;
+    }
+    if sent {
+        ctx.request_repaint();
+    }
+}
+
+/// User file first, then the cache, then LRCLIB. When signed in, also starts manual YouTube
+/// captions in an independent parallel task (never delays or hides the other sources; sends
+/// nothing to YouTube when signed out or in Local/Radio mode).
 pub(crate) fn spawn_account_free_lookup(
     state: &BackendState,
     video_id: String,
@@ -129,45 +169,106 @@ pub(crate) fn spawn_account_free_lookup(
     tx: &Sender<WorkerEvent>,
     ctx: &egui::Context,
 ) {
+    let coord = coordinator();
+    let duration_ms = query.duration_sec.map(|d| u64::from(d) * 1000);
+    let req_gen = coord.begin_track(&video_id, duration_ms, force);
     let store = Arc::clone(&state.store);
     let dir: PathBuf = state.paths.data_dir().join(LOCAL_LYRICS_DIR);
-    let tx = tx.clone();
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
+    let ui_lang = ui_lang_code(state);
+
+    if let Some(client) = state.client.as_ref().map(Arc::clone) {
+        let (store_c, vid_c, tx_c, ctx_c) = (
+            Arc::clone(&store),
+            video_id.clone(),
+            tx.clone(),
+            ctx.clone(),
+        );
+        let cap_handle = tokio::spawn(async move {
+            let Some(http) = captions_transport() else {
+                return;
+            };
+            if run_captions_lookup(
+                CaptionLookup {
+                    coord,
+                    store: &store_c,
+                    video_id: &vid_c,
+                    req_gen,
+                    ui_lang,
+                    tx: &tx_c,
+                },
+                &client,
+                http.as_ref(),
+            )
+            .await
+            {
+                ctx_c.request_repaint();
+            }
+        });
+        coord.track_task(&video_id, req_gen, cap_handle.abort_handle());
+    }
+
+    let vid_for_task = video_id.clone();
+    let (tx, ctx) = (tx.clone(), ctx.clone());
+    let lrc_handle = tokio::spawn(async move {
+        if !coord.is_current(&video_id, req_gen) {
+            return;
+        }
         emit_meta(&store, &video_id, &tx);
-        let duration_ms = query.duration_sec.map(|d| u64::from(d) * 1000);
         let (local_dir, local_id) = (dir, video_id.clone());
         let local = tokio::task::spawn_blocking(move || {
             read_local_lyrics(&local_dir, &local_id, duration_ms)
         })
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
-        if !matches!(local, Ok(None)) {
-            send(&tx, &video_id, LyricsProvider::LocalFile, local);
+        if !matches!(local, Ok(None))
+            && emit_if_current(
+                coord,
+                &tx,
+                &video_id,
+                req_gen,
+                LyricsProvider::LocalFile,
+                local,
+            )
+        {
             ctx.request_repaint();
         }
         let cached = store.load_cached_lyrics(&video_id).ok().flatten();
         let mut have_synced = false;
         if let Some(payload) = cached {
             have_synced = payload_quality(&payload) >= SYNCED_QUALITY;
-            send(&tx, &video_id, provider_of(&payload), Ok(Some(payload)));
-            ctx.request_repaint();
+            if emit_if_current(
+                coord,
+                &tx,
+                &video_id,
+                req_gen,
+                provider_of(&payload),
+                Ok(Some(payload)),
+            ) {
+                ctx.request_repaint();
+            }
         }
-        if have_synced && !force {
+        if (have_synced && !force) || !coord.is_current(&video_id, req_gen) {
             return;
         }
-        let result = match transport() {
-            Some(http) => fetch_lrclib(http.as_ref(), &query)
-                .await
-                .map_err(|e| e.to_string()),
-            None => Err("lyrics HTTP client could not be created".to_string()),
-        };
+        let result = fetch_lrclib_bounded(&query).await;
+        if !coord.is_current(&video_id, req_gen) {
+            return;
+        }
         if let Ok(Some(payload)) = &result {
             save_if_better(&store, &video_id, None, payload);
         }
-        send(&tx, &video_id, LyricsProvider::Lrclib, result);
-        ctx.request_repaint();
+        if emit_if_current(
+            coord,
+            &tx,
+            &video_id,
+            req_gen,
+            LyricsProvider::Lrclib,
+            result,
+        ) {
+            ctx.request_repaint();
+        }
     });
+    coord.track_task(&vid_for_task, req_gen, lrc_handle.abort_handle());
 }
 
 fn report(tx: &Sender<WorkerEvent>, what: &str, err: &dyn std::fmt::Display) {
@@ -199,8 +300,10 @@ pub(crate) fn save_pin(
     tx: &Sender<WorkerEvent>,
 ) {
     let now = chrono::Utc::now().timestamp();
-    let id = pin.map(LyricsProvider::id);
-    if let Err(err) = state.store.set_lyrics_pin(video_id, id, now) {
+    if let Err(err) = state
+        .store
+        .set_lyrics_pin(video_id, pin.map(LyricsProvider::id), now)
+    {
         report(tx, "source", &err);
     }
 }

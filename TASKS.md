@@ -142,8 +142,8 @@ At most three agents at once (memory and disk of the development machine), each 
   - [x] verify: table-driven parser tests in `ytm-core/tests` covering all-caps normalization, music-note trimming, and malformed lines
 
 ### Task 33 — Multi-Provider Race, Quiet-Window Selection & Pinning
-- [ ] **33.1 Zero-Turnstile provider clients**
-  - [ ] Implement LRCLIB REST client (`lrclib.net/api/get` exact duration+artist+title -> `/api/search` fuzzy fallback using `segment`/duration bounds) and local `.lrc`/`.ttml` override loader alongside native YouTube Music & YouTube Captions — partial: core client, race, local dispatch and caption parsing/track selection are done and tested; LRCLIB, YouTube Music and local `<data dir>/lyrics/<video_id>.lrc|.ttml` files are wired in the worker (one client per service); YouTube captions are not
+- [x] **33.1 Zero-Turnstile provider clients**
+  - [x] Implement LRCLIB REST client (`lrclib.net/api/get` exact duration+artist+title -> `/api/search` fuzzy fallback using `segment`/duration bounds) and local `.lrc`/`.ttml` override loader alongside native YouTube Music & YouTube Captions — captions only when signed in, never auto-generated ones; local tracks use a sidecar file, then the embedded tag, then LRCLIB
   - [x] verify: mock HTTP transport tests for exact hit, fuzzy fallback, instrumental flag, and timeout isolation
 - [x] **33.2 `LyricsSelection` quiet-window arbiter & per-track pinning**
   - [x] Port `selection.ts` quiet-window coordinator (`Pending | Rejected | Displayable`, upgrade-only on higher-ranked provider arrival, quiet coalescing window) + `providerPin.ts` per-`video_id` pinning & 1-click source cycler
@@ -151,20 +151,20 @@ At most three agents at once (memory and disk of the development machine), each 
 
 ### Task 34 — Timeline Sync, `segmentMap`, Offset & Translation
 - [ ] **34.1 `segmentMap` ATV ↔ OMV retiming & instrumental intermissions**
-  - [ ] Extract `segmentMap` timing deltas (when present) to shift ATV lyrics onto OMV playback (`retime_to_segment_map`) and inject instrumental break rows for gaps > `5000 ms` with remaining countdown — partial: pure retime, interlude injection and `parse_watch_next` extraction done (fixture shape is a guess, unverified live); not yet applied in the app or rendered
+  - [ ] Extract `segmentMap` timing deltas (when present) to shift ATV lyrics onto OMV playback (`retime_to_segment_map`) and inject instrumental break rows for gaps > `5000 ms` with remaining countdown — partial: applied in the app and rendered; the real `next` response shape was never observed (fixture is a guess), an absent or implausible map changes nothing
   - [x] verify: unit tests in `ytm-core` asserting copy-on-shift immutability and gap-coalescing boundaries
 - [ ] **34.2 Per-track `+/- ms` timing offset & on-demand Translation/Romanization**
-  - [ ] Add persisted per-track offset (`-500ms` / `-100ms` / `+100ms` / `+500ms` / `Reset`) applied at render time without re-fetching — done: toolbar, worker command and `lyrics_meta` persistence
+  - [x] Add persisted per-track offset (`-500ms` / `-100ms` / `+100ms` / `+500ms` / `Reset`) applied at render time without re-fetching — in the lyrics `…` menu
   - [ ] Add opt-in, button-triggered Translation & non-Latin Romanization (off by default, zero network calls until clicked, cached in `lyrics_meta`) — partial: translation core, script detection and cache table done; no button/worker; backend endpoint is an owner decision
   - [ ] verify: unit tests for non-Latin script detection, offset math, and disabled-by-default zero-network guarantee — partial: script, offset and aligned-translation tests exist; the zero-network check is API-level only until the worker exists
 
 ### Task 35 — Lyrics UI v2 & Mini Player Lyrics Strip
 - [ ] **35.1 Interactive drawer (`queue_lyrics.rs`)**
-  - [ ] Click-to-Seek on any timed line, smart auto-scroll that pauses on manual wheel/drag and surfaces a `"Resume Scroll"` button, word-level highlight sweep, source badge + cycler, offset toolbar, and translate/romanize toggle — partial: click-to-seek, auto-scroll pause/resume (wheel), word-level sweep, source badge + cycler with per-track pin and offset toolbar done; translate toggle not started (owner decision on the service)
+  - [ ] Click-to-Seek on any timed line, smart auto-scroll that pauses on manual wheel/drag and surfaces a `"Resume Scroll"` button, word-level highlight sweep, source badge + cycler, offset toolbar, and translate/romanize toggle — done except the translate/romanize toggle (owner left translation out)
   - [ ] verify: manual check + unit tests for auto-scroll pause/resume state reducer
-- [ ] **35.2 Mini Player synced strip**
-  - [x] Optional 1–2 line current/next synced lyric preview inside `mini_player_view.rs` (shown whenever timed lyrics exist; no off switch yet)
-  - [ ] verify: G1 gates green; `wc -l <= 400` across all modified files
+- [x] **35.2 Mini Player synced strip**
+  - [x] Optional 1–2 line current/next synced lyric preview inside `mini_player_view.rs` (shown whenever timed lyrics exist; off switch in Settings)
+  - [x] verify: G1 gates green; `wc -l <= 400` across all modified files
 
 ---
 

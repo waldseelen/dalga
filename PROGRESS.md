@@ -4,6 +4,29 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-27 — `v0.10.0`: lyrics (owner asked for the fixes, push and release)
+
+- **After the owner's look at the old screen:** lyric lines are centred; the docked drawer no longer keeps an empty strip at the bottom (it reserved room for the player, which floats beside it, not over it).
+- **Gates:** fmt and clippy `--all-targets -D warnings` exit 0; 782 passed / 1 failed (single-instance lock test, the owner's Dalga was running). `frame_budget --check` BUDGET OK, `LyricsWordTimed(300)` 0.013 ms.
+- **Checked live** (release build without the instance lock, scratch profile, silent WAV files, beside the owner's Dalga): playing, next, pause; the mixer session of its mpv carries Dalga's icon path; CPU 31 to 47 ms over 5 s (n=3). In 1 of 8 starts the first track was paused after 0.3 s; cause unknown, not seen again in 7 starts.
+- **Not verified:** captions with a signed-in account, a real `segmentMap`, local lyrics on screen with a real file.
+
+## 2026-12-27 — Lyrics v2 finished except translation (local, not pushed)
+
+- **Merged:** V2 lyrics screen and data side (captions, `segmentMap`, local files). Each lane was reviewed by Astra; every finding was fixed, except one left for the merge: local lyrics were not reachable from the screen. Fixed here.
+- **Also fixed:** in Turkish at 560 to about 680 points the queue title ran into the shuffle and repeat buttons.
+- **Screenshot build** no longer takes the single-instance lock, so scenes can be drawn while a real Dalga runs.
+- **Gates:** fmt and clippy `--all-targets -D warnings` exit 0; `cargo test --workspace` 781 passed / 1 failed: the single-instance lock test, because the owner's Dalga was running. No source file over 400 lines.
+- **Perf** (`frame_budget --check`, release): BUDGET OK; new scene `LyricsWordTimed(300)` 0.012 ms / 54 allocations per frame.
+- **Rendered** with demo data: lyrics drawer (light, 1280x820 and 560x480 TR), Queue and Lyrics page (560x480 to 1280x820, 125 %), Mini Player.
+- **Not verified:** the whole app with real playback, including the mixer icon and local lyrics (the owner's Dalga was open); captions with a signed-in account; a real `segmentMap` (never returned without an account); Linux.
+
+## 2026-12-27 — `v0.9.0` Published (owner asked for commit, push and release)
+
+- **Release:** `master` at `105850f` (V2 squashed; history kept on local branch `v2`), tag `v0.9.0`, run 52096419761 green on Ubuntu and Windows on the first try. Both archives were downloaded and match `SHA256SUMS.txt`.
+- **Local gates before the push:** fmt and clippy exit 0; 752 passed, 1 failed: the single-instance lock test, because the owner's Dalga was running. It passed with Dalga closed and on both runners.
+- **After the release, on local branch `next`:** Dalga's icon in the Windows volume mixer (`win_audio_session.rs`; new direct dependency `windows` 0.62, approved by the owner, already in the lock file through `souvlaki`). Checked with a separate silent mpv in both Windows mixers, not yet with the whole app.
+
 ## 2026-12-27 — V2 Wave 4: Whole-Branch Review and Fixes on `v2` (not pushed)
 
 - **Review:** Astra, read-only, 14 findings. 11 fixed (two lanes, each reviewed again). Kept on purpose: QuickLike sends a like at once (opt-in setting, off by default); creating a playlist takes no snapshot (there is no earlier state to save); a v0.8.0 column setting with every column on moves to the new default (it cannot be told apart from the old default).

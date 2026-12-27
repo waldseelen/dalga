@@ -116,6 +116,7 @@ mod tray_linux;
 #[cfg(windows)]
 mod tray_windows;
 pub mod views;
+mod win_audio_session;
 #[cfg(windows)]
 pub mod win_clipboard;
 mod win_hidden_pump;
