@@ -12,6 +12,12 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 - **Links:** the title in the player goes to the track's place in the list it plays from; each artist and album opens its own page.
 - **New playlist page and track rows:** cover, short header, filter, and one `…` menu instead of a play button on every row. Columns can be chosen, including compact rows.
 - **Pending changes** are a small button in the top bar; it only opens the review.
+- **One search:** the top field shows matches from your library, local files and radio at once, with YouTube below them. The two-pane library view no longer opens while typing; it is the "Organizer" in Studio.
+- **Settings → Appearance → Track list** chooses the fields of a track row, with a live preview.
+
+### Redesigned
+
+- Home, Explore, artist and album pages, Radio, Local files, Watch, Downloads, Settings, Account, Studio tools, Changes and Backups. Cards open on click; Play appears on the cover on hover.
 
 ### Changed
 

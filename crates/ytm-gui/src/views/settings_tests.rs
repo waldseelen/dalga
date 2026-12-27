@@ -115,7 +115,7 @@ fn settings_renders_all_existing_fields_and_one_primary_button() {
         tr(ResolvedLang::En, Key::SettingsVersionLabel),
         tr(ResolvedLang::En, Key::SettingsShortcutsHeading),
         tr(ResolvedLang::En, Key::DlSystemCheckBtn),
-        tr(ResolvedLang::En, Key::SettingsSave),
+        "Save",
         "Track list",
         "High contrast",
         "Font scale",
@@ -319,5 +319,45 @@ fn settings_turkish_125_percent_fits_inside_560x480() {
             rect.right(),
             size.x
         );
+    }
+}
+
+#[test]
+fn settings_texts_never_overlap_at_any_width() {
+    for (w, lang) in [
+        (1100.0, ResolvedLang::En),
+        (1100.0, ResolvedLang::Tr),
+        (700.0, ResolvedLang::Tr),
+        (528.0, ResolvedLang::Tr),
+    ] {
+        let ctx = setup_ctx(1.0);
+        let pal = Palette::ultra_dark(AccentPalette::Emerald);
+        let mut cfg = GuiAppConfig::default();
+        let (tx, _rx) = mpsc::channel();
+        let (mut picker, mut scale) = (false, 1.0);
+        // Tall enough that every section is laid out and painted.
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(w, 6000.0))),
+            ..Default::default()
+        };
+        let out = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                show(ui, lang, &pal, &mut cfg, &tx, &mut picker, &mut scale);
+            });
+        });
+        let mut texts = Vec::new();
+        for s in &out.shapes {
+            collect_texts(&s.shape, &mut texts);
+        }
+        texts.retain(|(t, _)| !t.trim().is_empty());
+        for (i, (a, ra)) in texts.iter().enumerate() {
+            for (b, rb) in &texts[i + 1..] {
+                let hit = ra.intersect(*rb);
+                assert!(
+                    hit.width() <= 2.0 || hit.height() <= 3.0,
+                    "{lang:?} at {w}: {a:?} {ra:?} overlaps {b:?} {rb:?}"
+                );
+            }
+        }
     }
 }

@@ -73,6 +73,7 @@ pub fn show(
             |ui| {
                 egui::ScrollArea::horizontal()
                     .id_salt("home_sub_tabs_scroll")
+                    .max_width(target_w - crate::tokens::ICON_TARGET - crate::tokens::SPACE_MD)
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -91,6 +92,18 @@ pub fn show(
                             }
                         });
                     });
+                // Refresh reopens the page these tabs show, so it needs no row of its own.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = tr(lang, Key::BrowseRefresh);
+                    let icon = crate::icons::Icon::Refresh;
+                    let refresh =
+                        crate::views::buttons::icon_button(ui, pal, icon, label, false, true);
+                    if refresh.clicked()
+                        && let Some((id, _)) = HOME_TABS.iter().find(|(id, _)| *id == browse_target)
+                    {
+                        pick = Some(NavPick::Browse(id));
+                    }
+                });
             },
         );
     });

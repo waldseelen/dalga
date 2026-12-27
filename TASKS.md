@@ -72,11 +72,11 @@ At most three agents at once (memory and disk of the development machine), each 
 - [x] **V2.2 Tokens and buttons:** V1–V3 and V6 in `tokens.rs`, theme and shared widgets
 - [x] **V2.3 Track row and playlist page:** V4 for playlist, artist, search and local lists; short playlist header (Play, Shuffle, `…`, filter)
   - verify: 700 rows under 4 ms per frame; four full rows visible at 900×600 and 125 %
-- [ ] **V2.4 Links and origin:** V5 with a play origin carried by the queue, duplicates included; Back steps between artist, album and home
+- [x] **V2.4 Links and origin:** V5 with a play origin carried by the queue, duplicates included; Back steps between artist, album and home
 - [x] **V2.5 Player bar and mini player:** V1, V5 and V6
 - [x] **V2.6 Navigation:** V7; old `last_view` values keep working
-- [ ] **V2.7 One search:** V8
-- [ ] **V2.8 Pages:** Home, Radio, Local, Watch, Download, tools, Changes and Backups, Settings
+- [x] **V2.7 One search:** V8
+- [x] **V2.8 Pages:** Home, Radio, Local, Watch, Download, tools, Changes and Backups, Settings
 - [ ] **V2.9 Finish:** Turkish and English at 125 %, keyboard, screen reader names, contrast, both themes
 
 ---

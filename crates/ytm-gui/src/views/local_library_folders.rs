@@ -61,10 +61,10 @@ pub(super) fn show_folders_panel(
                 bottom: 4,
             };
             let field_w = (ui.available_width() - margin.sum().x).clamp(120.0, 420.0);
+            ui.spacing_mut().interact_size.y = tokens::PRIMARY_BTN_H;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(tokens::GAP_BUTTONS, tokens::SPACE_SM);
                 // Row height of the tallest control, so shorter ones are centred beside it.
-                ui.spacing_mut().interact_size.y = tokens::PRIMARY_BTN_H;
                 ui.add(
                     egui::TextEdit::singleline(&mut app.local_lib.new_folder_input)
                         .hint_text(tr(lang, Key::LocalAddFolderHint))

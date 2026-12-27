@@ -81,12 +81,14 @@ fn render_paste_card(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         let url_trimmed = app.media_dl.url_input.trim().to_string();
         let can_fetch = !url_trimmed.is_empty();
         let mut submit = false;
+        ui.spacing_mut().interact_size.y = tokens::PRIMARY_BTN_H;
         ui.horizontal(|ui| {
-            let btn_reserve = 112.0;
+            let btn_reserve = 120.0;
             let url_w = (ui.available_width() - btn_reserve).max(120.0);
             let url_resp = ui.add(
                 egui::TextEdit::singleline(&mut app.media_dl.url_input)
                     .id_salt("dl_url_input")
+                    .margin(egui::Margin::symmetric(8, 4))
                     .hint_text(tr(lang, Key::DlUrlHint))
                     .desired_width(url_w),
             );
@@ -150,6 +152,7 @@ fn render_options_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let has_probe = !matches!(app.media_dl.probe_state, AsyncState::Idle);
     calm_card(ui, &pal, |ui| {
         ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
+        ui.spacing_mut().interact_size.y = tokens::CONTROL_H;
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(tr(lang, Key::DlOutDirLabel))
@@ -160,6 +163,7 @@ fn render_options_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             ui.add(
                 egui::TextEdit::singleline(&mut app.media_dl.out_dir)
                     .id_salt("dl_out_dir_input")
+                    .margin(egui::Margin::symmetric(8, 4))
                     .hint_text("/path/to/Downloads")
                     .desired_width(dir_w),
             );

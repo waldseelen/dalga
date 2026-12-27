@@ -142,12 +142,19 @@ fn account_status(
                 Some(handle) => format!("{}: {name} ({handle})", tr(lang, view.label())),
                 None => format!("{}: {name}", tr(lang, view.label())),
             };
+            ui.spacing_mut().interact_size.y = tokens::CONTROL_H;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = tokens::SPACE_MD;
                 status_notice(ui, Icon::Check, pal.status_ok, &text);
-                if buttons::primary(ui, pal, None, tr(lang, Key::AccountConnect), true)
-                    .on_hover_text(tr(lang, Key::AuthExtHint))
-                    .clicked()
+                if buttons::secondary(
+                    ui,
+                    pal,
+                    None,
+                    txt(lang, "Yeniden bağlan", "Reconnect"),
+                    true,
+                )
+                .on_hover_text(tr(lang, Key::AuthExtHint))
+                .clicked()
                 {
                     action = Some(AccountAction::Connect);
                 }

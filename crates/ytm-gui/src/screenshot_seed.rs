@@ -287,7 +287,8 @@ pub(crate) fn apply_preview_scene(app: &mut YtmGuiApp) {
             if let Some((rid, _)) = due.fetch_live {
                 app.search_controller.apply_live_results(rid, page);
             }
-            app.search_controller.dropdown_open = true;
+            app.search_controller.dropdown_open = std::env::var_os("DALGA_PREVIEW_STATE").is_none();
+            app.search_controller.catalog_request = Some(("nora".into(), SearchFilter::Top));
         }
         "lightbox" => {
             app.gui_config.theme_mode = ThemeMode::Dark;

@@ -8,7 +8,7 @@ use std::sync::mpsc::Sender;
 
 use eframe::egui::{self, CornerRadius, FontId, Vec2};
 
-use crate::i18n::{Key, ResolvedLang, tr, txt};
+use crate::i18n::{ResolvedLang, txt};
 use crate::state::{GuiAppConfig, WorkerCmd};
 use crate::theme::Palette;
 use crate::tokens;
@@ -71,7 +71,7 @@ pub fn show(
                     page_title(
                         ui,
                         pal,
-                        tr(lang, Key::SettingsTitle),
+                        txt(lang, "Ayarlar", "Settings"),
                         Some(txt(
                             lang,
                             "Hesap, görünüm, oynatma, entegrasyon ve sistem tercihleri.",
@@ -80,7 +80,7 @@ pub fn show(
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if buttons::primary(ui, pal, None, tr(lang, Key::SettingsSave), true).clicked()
+                    if buttons::primary(ui, pal, None, txt(lang, "Kaydet", "Save"), true).clicked()
                     {
                         let _ = cmd_tx.send(WorkerCmd::UpdateGuiConfig(cfg.clone()));
                     }
@@ -158,6 +158,8 @@ fn render_scroll_body(
         .id_salt("settings_panel_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            // Keep controls clear of the scroll bar.
+            ui.set_max_width(ui.available_width() - tokens::SPACE_LG);
             ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
             for (idx, sec) in SettingsSection::ALL.iter().enumerate() {
                 if idx > 0 {

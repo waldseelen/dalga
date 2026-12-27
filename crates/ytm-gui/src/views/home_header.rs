@@ -80,30 +80,12 @@ pub(super) fn render_header(
     if plain {
         if is_home_tab(&page.browse_id) {
             // Home / Explore / History tabs above already name the page; avoid duplicating it.
-            let mut refresh = false;
-            ui.horizontal(|ui| {
-                if let Some(note) = cache_note {
-                    ui.label(
-                        egui::RichText::new(note)
-                            .font(FontId::proportional(tokens::FONT_CAPTION))
-                            .color(pal.text_subtle),
-                    );
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    refresh = buttons::icon_button(
-                        ui,
-                        pal,
-                        Icon::Refresh,
-                        tr(lang, Key::BrowseRefresh),
-                        false,
-                        true,
-                    )
-                    .clicked();
-                });
-            });
-            if refresh {
-                env.actions
-                    .push(PlayAction::OpenBrowse(page.browse_id.clone()));
+            if let Some(note) = cache_note {
+                ui.label(
+                    egui::RichText::new(note)
+                        .font(FontId::proportional(tokens::FONT_CAPTION))
+                        .color(pal.text_subtle),
+                );
             }
         } else {
             let title = page_title(lang, &page.browse_id, &page.title);

@@ -55,7 +55,8 @@ pub(crate) fn palette_from_visuals(visuals: &egui::Visuals) -> Palette {
 /// Scaled semibold title font helper.
 #[must_use]
 pub(crate) fn title_font(base_size: f32, ui: &egui::Ui) -> FontId {
-    let scale = (ui.text_style_height(&egui::TextStyle::Body) / tokens::FONT_BODY).clamp(0.8, 1.5);
+    let body = egui::TextStyle::Body.resolve(ui.style()).size;
+    let scale = (body / tokens::FONT_BODY).clamp(0.8, 1.5);
     FontId::new(
         (base_size * scale).clamp(13.0, 34.0),
         crate::fonts::semibold_family(),
@@ -105,7 +106,7 @@ pub(crate) fn section_heading(ui: &mut egui::Ui, pal: &Palette, title: &str) {
 }
 
 /// Calm Settings / options row: label + short help on the left, control on the right.
-/// Automatically stacks vertically when the column is narrow (e.g. 560×480 at 125 %).
+/// Stacks when the column is narrow, or when the control turns out too wide to fit beside it.
 pub(crate) fn setting_row(
     ui: &mut egui::Ui,
     pal: &Palette,
@@ -114,14 +115,20 @@ pub(crate) fn setting_row(
     control: impl FnOnce(&mut egui::Ui),
 ) {
     let avail = ui.available_width();
-    if avail < 420.0 {
+    let label_w = (avail * 0.50).clamp(150.0, 320.0);
+    let control_w = avail - label_w - tokens::SPACE_XL;
+    let need_id = ui.id().with(("setting_row_need", label));
+    let need: f32 = ui.data(|d| d.get_temp(need_id)).unwrap_or(0.0);
+    if avail < 420.0 || need > control_w + 0.5 {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = tokens::SPACE_XS;
             row_label(ui, pal, label, help);
-            ui.horizontal_wrapped(control);
+            ui.horizontal_wrapped(|ui| {
+                outline_controls(ui, pal);
+                control(ui);
+            });
         });
     } else {
-        let label_w = (avail * 0.50).clamp(150.0, 320.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = tokens::SPACE_XL;
             ui.allocate_ui_with_layout(
@@ -132,14 +139,18 @@ pub(crate) fn setting_row(
                     row_label(ui, pal, label, help);
                 },
             );
-            ui.allocate_ui_with_layout(
-                Vec2::new((avail - label_w - tokens::SPACE_XL).max(120.0), 0.0),
-                egui::Layout::right_to_left(egui::Align::Center),
-                |ui| {
-                    ui.set_min_height(tokens::CONTROL_H);
-                    control(ui);
-                },
-            );
+            let layout = egui::Layout::right_to_left(egui::Align::Center);
+            let used = ui.allocate_ui_with_layout(Vec2::new(control_w, 0.0), layout, |ui| {
+                ui.set_min_height(tokens::CONTROL_H);
+                outline_controls(ui, pal);
+                control(ui);
+            });
+            let used = used.response.rect.width();
+            if used > control_w + 0.5 {
+                // It ran over the label: lay this row out again, stacked, before anything is shown.
+                ui.data_mut(|d| d.insert_temp(need_id, used));
+                ui.ctx().request_discard("setting row too wide");
+            }
         });
     }
     ui.add_space(tokens::SPACE_SM);
@@ -148,6 +159,11 @@ pub(crate) fn setting_row(
     ui.painter()
         .hline(x_range, y, Stroke::new(1.0_f32, pal.border_subtle));
     ui.add_space(tokens::SPACE_SM);
+}
+
+/// An unchecked box is a dark dot on a dark page without an outline.
+fn outline_controls(ui: &mut egui::Ui, pal: &Palette) {
+    ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0_f32, pal.text_subtle);
 }
 
 fn row_label(ui: &mut egui::Ui, pal: &Palette, label: &str, help: Option<&str>) {
@@ -160,14 +176,7 @@ fn row_label(ui: &mut egui::Ui, pal: &Palette, label: &str, help: Option<&str>) 
         .wrap(),
     );
     if let Some(h) = help {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(h)
-                    .font(FontId::proportional(tokens::FONT_SMALL))
-                    .color(pal.text_subtle),
-            )
-            .wrap(),
-        );
+        small_wrapped(ui, h, pal.text_subtle);
     }
 }
 

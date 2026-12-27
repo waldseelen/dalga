@@ -4,6 +4,15 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-27 — V2 Wave 3 merged on local branch `v2` (not pushed)
+
+- **Merged:** one search, listening pages, Studio and settings. Each lane was reviewed read-only by Astra (25 findings: 24 accepted, 1 accepted in part), fixed in its lane.
+- **Fixed after the merge:** Settings rows with wide controls were drawn over their labels, and the Save button over the title in narrow windows. A new test compares every text rectangle on the page; it fails without the fix.
+- **Perf** (`frame_budget`, release, ms/frame): `BrowseList(200)` 0.067, `SearchResults(100)` 0.079, `SearchLocal(5000)` 0.052 (new scene), `Inspector(2000)` 0.337, `LocalSongs(5000)` 0.045. Budget OK. Timings of this run are lower overall than the wave 2 run, so only allocations compare safely: `BrowseList(200)` 1,238 → 348 per frame.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 726 passed / 0 failed; no source file over 400 lines.
+- **Checked live** (release build, scratch profile, silent WAV files): start, playing, next, pause through the Windows media session.
+- **Not verified:** YouTube playback, search and sign-in with this build, real mouse input, volume mixer name, tray menu by hand, Linux.
+
 ## 2026-12-27 — V2 Waves 1 and 2 merged on local branch `v2` (not pushed)
 
 - **Merged:** foundation, reliability, play origin and history, shell, player, lists (`TASKS.md`, V2).

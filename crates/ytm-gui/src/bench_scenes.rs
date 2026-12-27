@@ -154,6 +154,9 @@ fn apply(app: &mut YtmGuiApp, scene: Scene) {
                 cards: Vec::new(),
                 continuation: None,
             });
+            // The results belong to the typed query, or the page would not show them.
+            app.search_controller.query = "bench".to_string();
+            app.search_controller.catalog_request = Some(("bench".to_string(), app.catalog_filter));
         }
         Scene::SearchLocal(n) => {
             app.active_tab = GuiTab::Search;
