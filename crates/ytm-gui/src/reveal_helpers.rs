@@ -122,6 +122,12 @@ pub(super) fn open_remote_link(
     }
 }
 
+pub(crate) fn local_names_match(a: &str, b: &str) -> bool {
+    let a = a.trim();
+    let b = b.trim();
+    a.eq_ignore_ascii_case(b) || a.to_lowercase() == b.to_lowercase()
+}
+
 pub(super) fn open_local_link(
     item: &PlayableItem,
     target: MetadataLinkTarget,
@@ -133,6 +139,36 @@ pub(super) fn open_local_link(
             if let Some(al) = item.album.as_ref().filter(|a| !a.name.trim().is_empty()) {
                 app.local_lib.sub_view = LocalSubView::Albums;
                 app.local_lib.filter = al.name.clone();
+                let artist_hint = item.artists.first().map(|a| a.name.trim());
+                let matched = app
+                    .local_lib
+                    .tracks
+                    .iter()
+                    .find(|t| {
+                        local_names_match(&t.album, &al.name)
+                            && artist_hint
+                                .filter(|n| !n.is_empty() && *n != "Local File")
+                                .is_some_and(|n| local_names_match(&t.artist, n))
+                    })
+                    .or_else(|| {
+                        app.local_lib
+                            .tracks
+                            .iter()
+                            .find(|t| local_names_match(&t.album, &al.name))
+                    });
+                if let Some(tr) = matched {
+                    app.reveal.target = Some(RevealTarget {
+                        list: ListOrigin::LocalAlbum {
+                            album: tr.album.clone(),
+                            artist: tr.artist.clone(),
+                        },
+                        entry: EntryKey::default(),
+                        requested_at: Instant::now(),
+                        awaiting_load: false,
+                        fallback_artist: None,
+                        fallback_title: String::new(),
+                    });
+                }
             } else {
                 open_local_link(item, MetadataLinkTarget::Artist(0), app);
             }
@@ -146,6 +182,23 @@ pub(super) fn open_local_link(
             if let Some(artist) = name {
                 app.local_lib.sub_view = LocalSubView::Artists;
                 app.local_lib.filter = artist.to_string();
+                if let Some(tr) = app
+                    .local_lib
+                    .tracks
+                    .iter()
+                    .find(|t| local_names_match(&t.artist, artist))
+                {
+                    app.reveal.target = Some(RevealTarget {
+                        list: ListOrigin::LocalArtist {
+                            artist: tr.artist.clone(),
+                        },
+                        entry: EntryKey::default(),
+                        requested_at: Instant::now(),
+                        awaiting_load: false,
+                        fallback_artist: None,
+                        fallback_title: String::new(),
+                    });
+                }
             } else {
                 app.local_lib.sub_view = LocalSubView::Songs;
             }

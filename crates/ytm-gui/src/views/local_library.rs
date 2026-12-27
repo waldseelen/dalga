@@ -1,22 +1,36 @@
+//! Local Library workspace (V2): calm header, folder management inside a panel (or directly
+//! shown as a helpful empty state when empty), quiet tabs, monochrome controls, and V4 rows.
+
 use std::path::PathBuf;
 
-use eframe::egui::{self, RichText};
-use ytm_store::LocalPlaylist;
+use eframe::egui::{self, FontId, RichText};
 
 use crate::app::YtmGuiApp;
-use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, paint_icon};
-use crate::local_state::{LocalSubView, search_local_cached};
-use crate::play_origin::ListOrigin;
+use crate::i18n::{Key, ResolvedLang, tr, txt};
+use crate::icons::Icon;
+use crate::local_state::LocalSubView;
 use crate::state::WorkerCmd;
+use crate::theme::Palette;
 use crate::tokens;
-use crate::views::local_library_detail::{LocalDetail, show_detail};
+use crate::views::buttons;
+use crate::views::layout_helpers::centered_container;
+use crate::views::local_library_detail::LocalDetail;
 use crate::views::local_library_tables::{
     show_albums_view, show_artists_view, show_favorites_view, show_songs_view,
 };
 
-/// Render the Local Library workspace (Tasks 28.1–28.4) as a full-width single-rail view
-/// with horizontal segmented sub-tabs (eliminating the redundant double sidebar).
+#[path = "local_library_folders.rs"]
+mod folders;
+#[path = "local_library_panels.rs"]
+mod panels;
+use folders::show_folders_panel;
+use panels::show_playlists_view;
+
+fn folders_open_id() -> egui::Id {
+    egui::Id::new("local_folders_panel_open")
+}
+
+/// Render the Local Library workspace inside a centred `CONTENT_MAX_PAGE` column.
 pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     if !app.local_lib.loaded_once {
         app.local_lib.loaded_once = true;
@@ -25,121 +39,157 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
 
     let lang = app.lang();
     let pal = app.theme_state.palette;
+    let is_empty = app.local_lib.tracks.is_empty();
+    let mut folders_open = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(folders_open_id()))
+        .unwrap_or(false);
 
-    // Unified top bar: title + segmented tabs + track count + folder actions.
-    ui.horizontal_wrapped(|ui| {
-        paint_icon(ui, Icon::Music, 16.0, pal.accent_primary);
-        ui.heading(tr(lang, Key::LocalLibrary));
-        ui.separator();
+    centered_container(ui, tokens::CONTENT_MAX_PAGE, |ui| {
+        show_header(ui, &pal, lang, is_empty, &mut folders_open, app);
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(folders_open_id(), folders_open));
 
-        for (view, key) in [
-            (LocalSubView::Songs, Key::LocalSongs),
-            (LocalSubView::Albums, Key::LocalAlbums),
-            (LocalSubView::Artists, Key::LocalArtists),
-            (LocalSubView::Playlists, Key::LocalPlaylists),
-            (LocalSubView::Favorites, Key::LocalFavorites),
-        ] {
-            if ui
-                .selectable_label(app.local_lib.sub_view == view, tr(lang, key))
-                .clicked()
-            {
-                app.local_lib.sub_view = view;
-                LocalDetail::clear(ui.ctx());
-            }
+        if is_empty {
+            show_folders_panel(ui, &pal, lang, true, app);
+            return;
         }
 
-        ui.separator();
-        let count = RichText::new(format!(
-            "{} {}",
-            app.local_lib.tracks.len(),
-            tr(lang, Key::LocalTracksSuffix)
-        ));
-        ui.add(egui::Label::new(count.small().color(pal.text_muted)).extend());
+        if folders_open {
+            show_folders_panel(ui, &pal, lang, false, app);
+        }
+
+        show_tabs(ui, &pal, lang, app);
+
+        match app.local_lib.sub_view {
+            LocalSubView::Songs => show_songs_view(ui, lang, app),
+            LocalSubView::Albums => show_albums_view(ui, lang, app),
+            LocalSubView::Artists => show_artists_view(ui, lang, app),
+            LocalSubView::Playlists => show_playlists_view(ui, &pal, lang, app),
+            LocalSubView::Favorites => show_favorites_view(ui, lang, app),
+        }
+    });
+}
+
+fn show_header(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    lang: ResolvedLang,
+    is_empty: bool,
+    folders_open: &mut bool,
+    app: &mut YtmGuiApp,
+) {
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::Label::new(
+                RichText::new(tr(lang, Key::LocalLibrary))
+                    .font(FontId::new(
+                        tokens::FONT_PAGE_TITLE,
+                        crate::fonts::semibold_family(),
+                    ))
+                    .color(pal.text_primary),
+            )
+            .truncate(),
+        );
+        if !is_empty {
+            ui.add_space(tokens::SPACE_SM);
+            ui.label(
+                RichText::new(format!(
+                    "{} {}",
+                    app.local_lib.tracks.len(),
+                    tr(lang, Key::LocalTracksSuffix)
+                ))
+                .font(FontId::proportional(tokens::FONT_SMALL))
+                .color(pal.text_muted),
+            );
+        }
         if app.local_lib.scanning {
             ui.spinner();
         }
-
-        // Right-aligned actions in a short remainder would draw over the tabs.
-        if ui.available_size_before_wrap().x < 400.0 {
-            ui.end_row();
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button(tr(lang, Key::LocalScanNow)).clicked() {
-                trigger_scan(app);
-            }
-            if ui
-                .add(
-                    egui::Button::new(
-                        RichText::new(tr(lang, Key::LocalAddFolderBtn))
-                            .color(pal.accent_text)
-                            .strong(),
-                    )
-                    .fill(pal.accent_primary),
-                )
-                .clicked()
-            {
-                let p = app.local_lib.new_folder_input.trim().to_string();
-                if p.is_empty() {
-                    let _ = app.cmd_tx.send(WorkerCmd::LocalPickFolder);
-                } else if !app.gui_config.watched_folders.contains(&p) {
-                    app.gui_config.watched_folders.push(p);
-                    app.local_lib.new_folder_input.clear();
-                    trigger_scan(app);
-                }
-            }
-            ui.add(
-                egui::TextEdit::singleline(&mut app.local_lib.new_folder_input)
-                    .hint_text(tr(lang, Key::LocalAddFolderHint))
-                    .desired_width(180.0),
-            );
-        });
-    });
-
-    show_watched_folders_strip(ui, lang, app);
-    ui.separator();
-
-    match app.local_lib.sub_view {
-        LocalSubView::Songs => show_songs_view(ui, lang, app),
-        LocalSubView::Albums => show_albums_view(ui, lang, app),
-        LocalSubView::Artists => show_artists_view(ui, lang, app),
-        LocalSubView::Playlists => show_playlists_view(ui, lang, app),
-        LocalSubView::Favorites => show_favorites_view(ui, lang, app),
-    }
-}
-
-fn show_watched_folders_strip(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
-    let pal = app.theme_state.palette;
-    if app.gui_config.watched_folders.is_empty() && app.local_lib.last_report.is_none() {
-        return;
-    }
-    let mut remove_idx = None;
-    ui.horizontal_wrapped(|ui| {
-        if !app.gui_config.watched_folders.is_empty() {
-            ui.label(
-                RichText::new(tr(lang, Key::LocalWatchedLabel))
-                    .small()
-                    .color(pal.text_muted),
-            );
-            for (idx, folder) in app.gui_config.watched_folders.iter().enumerate() {
-                ui.label(RichText::new(folder).small());
-                if ui.small_button("x").clicked() {
-                    remove_idx = Some(idx);
-                }
-            }
-        }
-        if let Some(rep) = &app.local_lib.last_report {
+        if !is_empty {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(rep).small().color(pal.text_muted));
+                ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
+                let resp = buttons::icon_button(
+                    ui,
+                    pal,
+                    Icon::More,
+                    txt(lang, "Diğer", "More"),
+                    false,
+                    true,
+                );
+                let popup_id = ui.make_persistent_id("local_header_more");
+                if resp.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(popup_id));
+                }
+                egui::popup_below_widget(
+                    ui,
+                    popup_id,
+                    &resp,
+                    egui::PopupCloseBehavior::CloseOnClickOutside,
+                    |ui| {
+                        ui.set_min_width(170.0);
+                        if ui.button(tr(lang, Key::LocalScanNow)).clicked() {
+                            trigger_scan(app);
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                        let folder_lbl = if *folders_open {
+                            txt(lang, "Klasörleri gizle", "Hide folders")
+                        } else {
+                            txt(lang, "Klasörleri yönet", "Manage folders")
+                        };
+                        if ui.button(folder_lbl).clicked() {
+                            *folders_open = !*folders_open;
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                    },
+                );
+                if buttons::secondary(ui, pal, None, txt(lang, "Klasörler", "Folders"), true)
+                    .clicked()
+                {
+                    *folders_open = !*folders_open;
+                }
             });
         }
     });
-    if let Some(idx) = remove_idx {
-        app.gui_config.watched_folders.remove(idx);
-        trigger_scan(app);
-    }
+    ui.add_space(tokens::SPACE_SM);
 }
 
-fn trigger_scan(app: &mut YtmGuiApp) {
+fn show_tabs(ui: &mut egui::Ui, pal: &Palette, lang: ResolvedLang, app: &mut YtmGuiApp) {
+    egui::ScrollArea::horizontal()
+        .id_salt("local_tabs_scroll")
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = tokens::SPACE_XS;
+                for (view, key) in [
+                    (LocalSubView::Songs, Key::LocalSongs),
+                    (LocalSubView::Albums, Key::LocalAlbums),
+                    (LocalSubView::Artists, Key::LocalArtists),
+                    (LocalSubView::Playlists, Key::LocalPlaylists),
+                    (LocalSubView::Favorites, Key::LocalFavorites),
+                ] {
+                    let label = tr(lang, key);
+                    if crate::studio_menu::neutral_tab_button(
+                        ui,
+                        pal,
+                        label,
+                        app.local_lib.sub_view == view,
+                        label,
+                    )
+                    .clicked()
+                    {
+                        app.local_lib.sub_view = view;
+                        LocalDetail::clear(ui.ctx());
+                    }
+                }
+            });
+        });
+    ui.add_space(tokens::SPACE_XS);
+    ui.separator();
+    ui.add_space(tokens::SPACE_MD);
+}
+
+pub(super) fn trigger_scan(app: &mut YtmGuiApp) {
     app.local_lib.scanning = true;
     let folders: Vec<PathBuf> = app
         .gui_config
@@ -148,119 +198,4 @@ fn trigger_scan(app: &mut YtmGuiApp) {
         .map(PathBuf::from)
         .collect();
     let _ = app.cmd_tx.send(WorkerCmd::LocalScanFolders(folders));
-}
-
-fn show_playlists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
-    let pal = app.theme_state.palette;
-    if let Some(target) = app.reveal.target.as_ref()
-        && let ListOrigin::LocalPlaylist { id } = &target.list
-        && !target.awaiting_load
-        && let Some(pl) = app.local_lib.playlists.iter().find(|p| &p.id == id)
-    {
-        LocalDetail::open(
-            ui.ctx(),
-            LocalDetail::Playlist {
-                id: pl.id.clone(),
-                name: pl.name.clone(),
-            },
-        );
-    }
-
-    if let Some(LocalDetail::Playlist { id, name }) = LocalDetail::load(ui.ctx())
-        && let Some(pl) = app.local_lib.playlists.iter().find(|p| p.id == id)
-    {
-        let tracks = app
-            .local_lib
-            .playlist_rows
-            .rows(&app.local_lib.tracks, &pl.track_paths);
-        let tracks: Vec<&ytm_store::LocalTrack> = tracks.iter().collect();
-        show_detail(
-            ui,
-            lang,
-            &pal,
-            &LocalDetail::Playlist { id, name },
-            &tracks,
-            app,
-        );
-        return;
-    }
-
-    ui.horizontal_wrapped(|ui| {
-        ui.add(
-            egui::TextEdit::singleline(&mut app.local_lib.new_playlist_name)
-                .hint_text(tr(lang, Key::LocalNewPlaylistHint))
-                .desired_width(200.0),
-        );
-        if ui.button(tr(lang, Key::LocalSavePlaylistBtn)).clicked() {
-            let name = app.local_lib.new_playlist_name.trim().to_string();
-            if !name.is_empty() {
-                let all_tracks = std::sync::Arc::clone(&app.local_lib.tracks);
-                let paths: Vec<String> =
-                    search_local_cached(&all_tracks, &app.local_lib.filter, all_tracks.len())
-                        .into_iter()
-                        .map(|t| t.path.clone())
-                        .collect();
-                let pl = LocalPlaylist {
-                    id: format!("local-{}", chrono::Utc::now().timestamp_millis()),
-                    name,
-                    track_paths: paths,
-                };
-                app.local_lib.new_playlist_name.clear();
-                let _ = app.cmd_tx.send(WorkerCmd::LocalSavePlaylist(pl));
-            }
-        }
-        ui.add(
-            egui::TextEdit::singleline(&mut app.local_lib.export_path)
-                .hint_text("/path/to/local.m3u8")
-                .desired_width(180.0),
-        );
-    });
-    ui.add_space(6.0);
-
-    let suffix = tr(lang, Key::LocalTracksSuffix);
-    let mut open_pl: Option<(String, String)> = None;
-    let mut export_req: Option<(PathBuf, Vec<String>)> = None;
-    egui::ScrollArea::vertical()
-        .id_salt("local_playlists_list")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            for pl in &app.local_lib.playlists {
-                ui.horizontal(|ui| {
-                    let title = ui.add(
-                        egui::Label::new(
-                            RichText::new(&pl.name)
-                                .font(egui::FontId::proportional(tokens::FONT_BODY))
-                                .color(pal.text_primary),
-                        )
-                        .sense(egui::Sense::click()),
-                    );
-                    if title.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
-                    if title.clicked() {
-                        open_pl = Some((pl.id.clone(), pl.name.clone()));
-                    }
-                    ui.label(
-                        RichText::new(format!("({} {suffix})", pl.track_paths.len()))
-                            .small()
-                            .color(pal.text_muted),
-                    );
-                    if ui.small_button(tr(lang, Key::LocalExportM3u8)).clicked() {
-                        let out = app.local_lib.export_path.trim();
-                        if !out.is_empty() {
-                            export_req = Some((PathBuf::from(out), pl.track_paths.clone()));
-                        }
-                    }
-                });
-            }
-            ui.add_space(tokens::PLAYER_CLEARANCE);
-        });
-    if let Some((id, name)) = open_pl {
-        LocalDetail::open(ui.ctx(), LocalDetail::Playlist { id, name });
-    }
-    if let Some((path, track_paths)) = export_req {
-        let _ = app
-            .cmd_tx
-            .send(WorkerCmd::LocalExportPlaylistM3u8 { path, track_paths });
-    }
 }
