@@ -5,6 +5,10 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Windows volume mixer:** Dalga's own icon instead of mpv's.
+
 ## [v0.9.0] — 2026-12-27
 
 ### Added

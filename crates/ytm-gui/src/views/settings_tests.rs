@@ -104,6 +104,7 @@ fn settings_renders_all_existing_fields_and_one_primary_button() {
         tr(ResolvedLang::En, Key::SettingsTrayEnabled),
         tr(ResolvedLang::En, Key::SettingsCloseAction),
         tr(ResolvedLang::En, Key::MiniPlayerOpacityIdle),
+        "Mini player lyrics",
         tr(ResolvedLang::En, Key::SettingsBrowserLabel),
         tr(ResolvedLang::En, Key::SettingsAllowLanStreams),
         tr(ResolvedLang::En, Key::SettingsFastMode),

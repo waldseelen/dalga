@@ -128,24 +128,35 @@ pub(crate) fn spawn_ipc_reader(
     snapshot: Arc<Mutex<PlayerSnapshot>>,
     ctx: Option<egui::Context>,
     log_path: PathBuf,
+    mpv_pid: u32,
 ) {
     std::thread::spawn(move || {
         let mut last_time_pos: Option<Instant> = None;
         for raw in BufReader::new(read_stream).lines().map_while(Result::ok) {
-            if let Ok(val) = serde_json::from_str::<Value>(&raw)
-                && apply_ipc_event_throttled(
-                    &val,
-                    &snapshot,
-                    &mut last_time_pos,
-                    Instant::now(),
-                    Some(&log_path),
-                )
-                && let Some(c) = &ctx
+            let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            if opened_audio_output(&val) {
+                crate::win_audio_session::brand_player(mpv_pid);
+            }
+            if apply_ipc_event_throttled(
+                &val,
+                &snapshot,
+                &mut last_time_pos,
+                Instant::now(),
+                Some(&log_path),
+            ) && let Some(c) = &ctx
             {
                 crate::win_hidden_pump::wake(c);
             }
         }
     });
+}
+
+/// mpv opened or reopened its audio output; without one the property is null or missing.
+fn opened_audio_output(event: &Value) -> bool {
+    event.get("name").and_then(Value::as_str) == Some("audio-out-params")
+        && event.get("data").is_some_and(Value::is_object)
 }
 
 /// Apply an `mpv` JSON IPC event line while throttling `time-pos` repaints to `>= 200ms`.

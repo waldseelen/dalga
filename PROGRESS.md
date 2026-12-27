@@ -4,6 +4,12 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-27 — `v0.9.0` Published (owner asked for commit, push and release)
+
+- **Release:** `master` at `105850f` (V2 squashed; history kept on local branch `v2`), tag `v0.9.0`, run 52096419761 green on Ubuntu and Windows on the first try. Both archives were downloaded and match `SHA256SUMS.txt`.
+- **Local gates before the push:** fmt and clippy exit 0; 752 passed, 1 failed: the single-instance lock test, because the owner's Dalga was running. It passed with Dalga closed and on both runners.
+- **After the release, on local branch `next`:** Dalga's icon in the Windows volume mixer (`win_audio_session.rs`; new direct dependency `windows` 0.62, approved by the owner, already in the lock file through `souvlaki`). Checked with a separate silent mpv in both Windows mixers, not yet with the whole app.
+
 ## 2026-12-27 — V2 Wave 4: Whole-Branch Review and Fixes on `v2` (not pushed)
 
 - **Review:** Astra, read-only, 14 findings. 11 fixed (two lanes, each reviewed again). Kept on purpose: QuickLike sends a like at once (opt-in setting, off by default); creating a playlist takes no snapshot (there is no earlier state to save); a v0.8.0 column setting with every column on moves to the new default (it cannot be told apart from the old default).

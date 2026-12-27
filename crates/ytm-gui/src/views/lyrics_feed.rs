@@ -7,6 +7,7 @@ use ytm_core::{LyricsPayload, LyricsProvider};
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::state::{AsyncState, WorkerCmd};
+use crate::views::lyrics_panel_model::is_radio_source;
 
 /// Put the selected candidate on screen (clones only when the selection changed).
 pub(super) fn refresh_displayed(app: &mut YtmGuiApp) {
@@ -15,6 +16,7 @@ pub(super) fn refresh_displayed(app: &mut YtmGuiApp) {
     };
     if !matches!(&app.lyrics_payload, AsyncState::Ready(Some(shown)) if shown == payload) {
         app.lyrics_payload = AsyncState::Ready(Some(payload.clone()));
+        app.lyrics_ui.payload_rev = app.lyrics_ui.payload_rev.wrapping_add(1);
         app.lyrics_ui.last_active = None;
     }
 }
@@ -30,6 +32,7 @@ pub(crate) fn payload_loaded(
     if current != Some(video_id) || app.lyrics_ui.video_id.as_deref() != Some(video_id) {
         return;
     }
+    app.lyrics_ui.record_tried(provider);
     match result {
         Ok(Some(payload)) => {
             app.lyrics_ui.offer(provider, payload);
@@ -66,8 +69,17 @@ pub(crate) fn meta_loaded(
 }
 
 /// Ask each source once per track; user files and LRCLIB need no account, YouTube Music needs
-/// the lyrics tab id from watch-next.
+/// the lyrics tab id from watch-next. Live radio streams never request lyrics.
 pub(super) fn request_providers(app: &mut YtmGuiApp, lang: ResolvedLang) {
+    if let Some(track) = app.play_queue.current_track()
+        && is_radio_source(track)
+    {
+        if app.lyrics_ui.video_id.is_some() || !matches!(app.lyrics_payload, AsyncState::Idle) {
+            app.lyrics_ui.reset_for(None);
+            app.lyrics_payload = AsyncState::Idle;
+        }
+        return;
+    }
     let current = app.play_queue.current_track().and_then(|t| t.video_id());
     if current != app.lyrics_ui.video_id.as_deref() {
         app.lyrics_ui.reset_for(current);

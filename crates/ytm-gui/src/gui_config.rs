@@ -41,6 +41,59 @@ fn default_radio_country() -> String {
     "TR".to_string()
 }
 
+/// Reading size of the synced and plain lyrics view (persisted in `config.toml`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricsTextSize {
+    Small,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl LyricsTextSize {
+    pub const ALL: [Self; 3] = [Self::Small, Self::Normal, Self::Large];
+
+    /// Regular-weight synced lyric line font size (pt, before accessibility font scale).
+    #[must_use]
+    pub const fn line_pt(self) -> f32 {
+        match self {
+            Self::Small => 17.0,
+            Self::Normal => 21.0,
+            Self::Large => 25.0,
+        }
+    }
+
+    /// Regular-weight plain lyric line font size (pt, before accessibility font scale).
+    #[must_use]
+    pub const fn plain_pt(self) -> f32 {
+        match self {
+            Self::Small => 14.0,
+            Self::Normal => 16.0,
+            Self::Large => 19.0,
+        }
+    }
+
+    /// Vertical space between synced lyric lines (pt).
+    #[must_use]
+    pub const fn line_gap(self) -> f32 {
+        match self {
+            Self::Small => 12.0,
+            Self::Normal => 16.0,
+            Self::Large => 20.0,
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self, lang: crate::i18n::ResolvedLang) -> &'static str {
+        match self {
+            Self::Small => crate::i18n::txt(lang, "Küçük", "Small"),
+            Self::Normal => crate::i18n::txt(lang, "Normal", "Normal"),
+            Self::Large => crate::i18n::txt(lang, "Büyük", "Large"),
+        }
+    }
+}
+
 /// Persisted TOML application settings loaded from `config.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -88,6 +141,12 @@ pub struct GuiAppConfig {
     pub high_contrast: bool,
     #[serde(default)]
     pub mini_player_opacity_on_idle: bool,
+    /// Show the current and next synced lyric lines in the Mini Player (default on).
+    #[serde(default = "default_true")]
+    pub mini_player_lyrics_strip: bool,
+    /// Reading text size in the lyrics panel (default normal).
+    #[serde(default)]
+    pub lyrics_text_size: LyricsTextSize,
     #[serde(default)]
     pub mini_player_layouts: HashMap<String, MiniPlayerGeometry>,
     #[serde(default = "default_radio_country")]
@@ -138,6 +197,8 @@ impl Default for GuiAppConfig {
             ui_scale: default_ui_scale(),
             high_contrast: false,
             mini_player_opacity_on_idle: false,
+            mini_player_lyrics_strip: true,
+            lyrics_text_size: LyricsTextSize::default(),
             mini_player_layouts: HashMap::new(),
             radio_country: default_radio_country(),
             allow_lan_streams: false,
@@ -161,6 +222,21 @@ mod tests {
         let cfg: GuiAppConfig = toml::from_str("reduced_motion = true\n").expect("old config");
         assert!((cfg.ui_scale - 1.0).abs() < f32::EPSILON);
         assert!(cfg.reduced_motion);
+        assert!(cfg.mini_player_lyrics_strip);
+        assert_eq!(cfg.lyrics_text_size, LyricsTextSize::Normal);
+    }
+
+    #[test]
+    fn lyrics_prefs_round_trip_through_toml() {
+        let cfg = GuiAppConfig {
+            mini_player_lyrics_strip: false,
+            lyrics_text_size: LyricsTextSize::Large,
+            ..GuiAppConfig::default()
+        };
+        let text = toml::to_string(&cfg).expect("serialise");
+        let back: GuiAppConfig = toml::from_str(&text).expect("parse");
+        assert!(!back.mini_player_lyrics_strip);
+        assert_eq!(back.lyrics_text_size, LyricsTextSize::Large);
     }
 
     #[test]

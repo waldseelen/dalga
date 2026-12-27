@@ -1,6 +1,11 @@
 use super::*;
-use crate::views::lyrics_panel_model::LyricsUi;
-use ytm_core::{LyricsProvider, RichLine, RichLyrics, TimedWord};
+use crate::i18n::Key;
+use crate::views::lyrics_panel_model::{
+    LyricsUi, active_line_target_offset, active_row, detect_external_seek, interlude_text_and_tick,
+    is_offline_error, ms_until_next_word, plain_copy_text, repaint_delay_ms, rows,
+    scroll_anim_offset, seek_target_sec, source_key, sung_prefix_len,
+};
+use ytm_core::{LineKind, LyricsProvider, RichLine, RichLyrics, TimedWord};
 
 fn rich(starts: &[u64]) -> LyricsPayload {
     LyricsPayload::Rich(RichLyrics {
@@ -62,7 +67,6 @@ fn seek_target_undoes_the_offset_and_never_goes_negative() {
     assert!((seek_target_sec(10_000, 500) - 10.5).abs() < f64::EPSILON);
     assert!((seek_target_sec(10_000, -500) - 9.5).abs() < f64::EPSILON);
     assert!(seek_target_sec(200, -5_000).abs() < f64::EPSILON);
-    // Round trip with the render-side maths.
     let playback_ms = (seek_target_sec(42_000, -1_500) * 1000.0) as u64;
     assert_eq!(lyric_position_ms(playback_ms, -1_500), 42_000);
 }
@@ -145,7 +149,6 @@ fn word_sweep_splits_on_the_last_started_word_whatever_the_spacing() {
     assert_eq!(sung_prefix_len(text, &words, 9_000), text.len());
     assert_eq!(ms_until_next_word(&words, 2_500), Some(500));
     assert_eq!(ms_until_next_word(&words, 9_000), None);
-    // A word the line does not contain stops the sweep instead of panicking.
     assert_eq!(sung_prefix_len("abc", &[w(0, "zzz")], 10), 0);
 }
 
@@ -157,4 +160,84 @@ fn timed_repaints_stop_when_paused_or_when_the_window_is_inactive() {
     assert_eq!(repaint_delay_ms(Some(120), false, true), None);
     assert_eq!(repaint_delay_ms(Some(120), true, false), None);
     assert_eq!(repaint_delay_ms(None, true, true), None);
+}
+
+#[test]
+fn scroll_animation_respects_reduced_motion_and_anchor_places_line_at_third() {
+    let target = active_line_target_offset(600.0, 300.0, 1_000.0);
+    assert!((target - 500.0).abs() < 0.01);
+
+    let (mid, running) = scroll_anim_offset(0.0, 100.0, 0.09, false);
+    assert!(running && mid > 50.0 && mid < 100.0);
+
+    let (done, running) = scroll_anim_offset(0.0, 100.0, 0.20, false);
+    assert!(!running && (done - 100.0).abs() < f32::EPSILON);
+
+    let (snapped, running) = scroll_anim_offset(0.0, 100.0, 0.01, true);
+    assert!(!running && (snapped - 100.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn external_seek_and_interlude_and_copy_helpers() {
+    assert!(detect_external_seek(
+        Some(1_000),
+        Some(0.0),
+        10_000,
+        0.1,
+        true
+    ));
+    assert!(!detect_external_seek(
+        Some(1_000),
+        Some(0.0),
+        2_000,
+        1.0,
+        true
+    ));
+    assert!(!detect_external_seek(
+        Some(1_000),
+        Some(0.0),
+        1_000,
+        5.0,
+        false
+    ));
+    assert!(detect_external_seek(
+        Some(10_000),
+        Some(5.0),
+        4_000,
+        5.1,
+        false
+    ));
+
+    let (idle, tick) = interlude_text_and_tick(false, 0, Some(10_000), ResolvedLang::En);
+    assert_eq!(idle, "· · ·");
+    assert_eq!(tick, None);
+    let (active_en, tick) = interlude_text_and_tick(true, 4_300, Some(10_000), ResolvedLang::En);
+    assert_eq!(active_en, "· · ·  6 s");
+    assert_eq!(tick, Some(700));
+    let (active_tr, _) = interlude_text_and_tick(true, 4_300, Some(10_000), ResolvedLang::Tr);
+    assert_eq!(active_tr, "· · ·  6 sn");
+
+    let payload = LyricsPayload::Rich(RichLyrics {
+        lines: vec![
+            RichLine::new(0, 1_000, "First"),
+            RichLine {
+                start_ms: 1_000,
+                end_ms: 8_000,
+                text: String::new(),
+                words: Vec::new(),
+                kind: LineKind::Interlude,
+            },
+            RichLine::new(8_000, 9_000, "Second"),
+        ],
+        is_instrumental: false,
+        source_provider: Some(LyricsProvider::Lrclib),
+    });
+    assert_eq!(plain_copy_text(&payload).as_deref(), Some("First\nSecond"));
+    assert!(has_copy_text(&payload));
+    assert!(!has_copy_text(&LyricsPayload::Plain("   ".into())));
+    assert!(!has_copy_text(&LyricsPayload::Rich(
+        RichLyrics::instrumental(LyricsProvider::Lrclib)
+    )));
+    assert!(is_offline_error("DNS failed to resolve host"));
+    assert!(!is_offline_error("HTTP 404 Not Found"));
 }
