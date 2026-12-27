@@ -3,7 +3,7 @@
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
-use ytm_core::{PlaylistSummary, SearchPage, Track};
+use ytm_core::{PlaylistSummary, SearchFilter, SearchPage, Track};
 
 use crate::artwork::ArtworkCache;
 use crate::i18n::{Key, ResolvedLang, tr, txt};
@@ -22,11 +22,12 @@ use crate::views::search::format_search_error;
 use crate::views::search::plain_rows::{
     paint_quiet_icon_line, render_card_row, render_section_heading,
 };
-use crate::views::search::rows::{TrackRowEnv, TrackRowMeta, render_track_row};
+use crate::views::search::rows::{OriginRef, TrackRowEnv, TrackRowMeta, render_track_row};
 use crate::views::track_row::TrackRowFields;
 
 pub(crate) struct YoutubeSectionCtx<'a> {
     pub active_query: &'a str,
+    pub active_filter: SearchFilter,
     pub lang: ResolvedLang,
     pub pal: &'a Palette,
     pub fields: TrackRowFields,
@@ -106,6 +107,21 @@ pub(crate) fn render_youtube_section(ui: &mut egui::Ui, ctx: YoutubeSectionCtx<'
                 return;
             }
 
+            let matches_active = ctx
+                .search
+                .is_current_catalog(ctx.active_query, ctx.active_filter);
+            if !matches_active {
+                ui.label(
+                    egui::RichText::new(txt(
+                        ctx.lang,
+                        "YouTube Music sonuçları için Enter'a bas.",
+                        "Press Enter to search YouTube Music.",
+                    ))
+                    .size(tokens::FONT_SMALL)
+                    .color(ctx.pal.text_muted),
+                );
+                return;
+            }
             match ctx.results {
                 AsyncState::Idle => {
                     ui.label(
@@ -158,10 +174,14 @@ pub(crate) fn render_youtube_section(ui: &mut egui::Ui, ctx: YoutubeSectionCtx<'
                         );
                         return;
                     }
-                    let q_owned = ctx.active_query.to_string();
                     let now = std::time::Instant::now();
-                    let (scroll_to, hl_row) =
-                        resolve_search_reveal(ctx.reveal, &q_owned, &page.tracks, now, ui.ctx());
+                    let (scroll_to, hl_row) = resolve_search_reveal(
+                        ctx.reveal,
+                        ctx.active_query,
+                        &page.tracks,
+                        now,
+                        ui.ctx(),
+                    );
                     let mut env = TrackRowEnv {
                         lang: ctx.lang,
                         pal: ctx.pal,
@@ -179,9 +199,7 @@ pub(crate) fn render_youtube_section(ui: &mut egui::Ui, ctx: YoutubeSectionCtx<'
                         let meta = TrackRowMeta {
                             row_id: ui.id().with(("search_yt_tr", idx, &t.video_id)),
                             number: idx + 1,
-                            origin: ListOrigin::Search {
-                                query: q_owned.clone(),
-                            },
+                            origin: OriginRef::Search(ctx.active_query),
                             reveal_scroll: scroll_to == Some(idx),
                             reveal_highlight: hl_row == Some(idx),
                         };
@@ -193,10 +211,17 @@ pub(crate) fn render_youtube_section(ui: &mut egui::Ui, ctx: YoutubeSectionCtx<'
                             render_card_row(ui, card, idx, &mut env);
                         }
                     }
+                    if let Some(err) = &ctx.search.catalog_more_error {
+                        ui.add_space(tokens::SPACE_SM);
+                        let msg = format_search_error(ctx.lang, err);
+                        paint_quiet_icon_line(ui, ctx.pal, Icon::Warn, &msg);
+                    }
                     if let Some(token) = &page.continuation {
                         ui.add_space(tokens::SPACE_MD);
                         let label = if ctx.search.catalog_more {
                             tr(ctx.lang, Key::BrowseLoading)
+                        } else if ctx.search.catalog_more_error.is_some() {
+                            txt(ctx.lang, "Tekrar Dene", "Retry")
                         } else {
                             txt(ctx.lang, "Daha Fazla Sonuç", "Load More Results")
                         };

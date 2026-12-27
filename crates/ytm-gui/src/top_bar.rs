@@ -253,7 +253,7 @@ fn render_search_slot(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, search_width: 
             ctx.focus_search_once,
         );
     });
-    if out.cleared {
+    if out.cleared || (query_buf != ctx.search_controller.query && query_buf.trim().is_empty()) {
         ctx.search_controller.clear_query();
         ctx.catalog_query.clear();
     } else if query_buf != ctx.search_controller.query {
@@ -280,9 +280,8 @@ fn render_search_slot(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, search_width: 
             ctx.search_controller.start_catalog(&q, ctx.catalog_filter);
         }
     }
-    if ctx.uses_youtube {
-        ctx.search_controller.send_due(true, ctx.now_ms, ctx.cmd_tx);
-    }
+    ctx.search_controller
+        .send_due(ctx.uses_youtube, ctx.now_ms, ctx.cmd_tx);
     search_resp.response.rect
 }
 

@@ -73,6 +73,18 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
         return actions;
     }
 
+    let hl_key_id = egui::Id::new("dalga_search_dd_hl_key");
+    if let Some(prev_key) = ctx.data(|d| d.get_temp::<String>(hl_key_id))
+        && dd.ctrl.highlighted_idx.is_some()
+    {
+        // Re-resolve by stable row key so arriving YouTube rows never shift selection.
+        dd.ctrl.highlighted_idx = entries
+            .iter()
+            .position(|r| format!("{}::{}", r.section, r.label) == prev_key);
+    } else if dd.ctrl.highlighted_idx.is_some_and(|i| i >= entries.len()) {
+        dd.ctrl.highlighted_idx = None;
+    }
+
     let (down, up, enter) = ctx.input(|i| {
         (
             i.key_pressed(egui::Key::ArrowDown),
@@ -80,6 +92,7 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
             i.key_pressed(egui::Key::Enter),
         )
     });
+    let kb_moved = down || up;
     if !entries.is_empty() {
         if down {
             dd.ctrl.highlighted_idx = Some(
@@ -95,6 +108,14 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
         }
     } else {
         dd.ctrl.highlighted_idx = None;
+    }
+    if let Some(idx) = dd.ctrl.highlighted_idx
+        && let Some(row) = entries.get(idx)
+    {
+        let key = format!("{}::{}", row.section, row.label);
+        ctx.data_mut(|d| d.insert_temp(hl_key_id, key));
+    } else {
+        ctx.data_mut(|d| d.remove::<String>(hl_key_id));
     }
 
     let mut chosen: Option<DropdownItem> = None;
@@ -149,7 +170,13 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
                                     }
                                 }
                                 let selected = dd.ctrl.highlighted_idx == Some(idx);
-                                if render_dropdown_row(ui, dd.palette, row, selected) {
+                                if render_dropdown_row(
+                                    ui,
+                                    dd.palette,
+                                    row,
+                                    selected,
+                                    selected && kb_moved,
+                                ) {
                                     chosen = Some(row.item.clone());
                                 }
                             }
@@ -201,7 +228,7 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
             cmd_tx: dd.cmd_tx,
             actions: &mut actions,
         };
-        dispatch_item(item, &mut d);
+        dispatch_item(ctx, item, &mut d);
         return actions;
     }
 
@@ -222,6 +249,7 @@ fn render_dropdown_row(
     pal: &Palette,
     row: &DropdownRow,
     selected: bool,
+    scroll_into_view: bool,
 ) -> bool {
     let icon = match &row.item {
         DropdownItem::Query(_) => Icon::Search,
@@ -283,6 +311,9 @@ fn render_dropdown_row(
         if selected {
             crate::play_ahead::mark_focused(ui.ctx(), &t.video_id);
         }
+    }
+    if scroll_into_view {
+        resp.scroll_to_me(Some(egui::Align::Center));
     }
     resp.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, &row.label)

@@ -43,6 +43,8 @@ pub struct SearchController {
     pub catalog_started: bool,
     /// A "load more" request is running.
     pub catalog_more: bool,
+    /// Error from the last "load more" request (kept inside the YouTube section, V8).
+    pub catalog_more_error: Option<String>,
     /// [`Self::send_catalog`] still has to send `catalog_request`.
     catalog_unsent: bool,
 }
@@ -56,6 +58,7 @@ impl SearchController {
         self.catalog_request = Some((trimmed, filter));
         self.catalog_started = true;
         self.catalog_more = false;
+        self.catalog_more_error = None;
         self.catalog_unsent = true;
     }
 
@@ -72,6 +75,7 @@ impl SearchController {
         self.catalog_request = None;
         self.catalog_started = false;
         self.catalog_more = false;
+        self.catalog_more_error = None;
         self.catalog_unsent = false;
         self.next_request_id = self.next_request_id.saturating_add(1);
         self.active_suggestion_req = self.next_request_id;
@@ -110,6 +114,7 @@ impl SearchController {
         if let Some((query, filter)) = &self.catalog_request
             && !std::mem::replace(&mut self.catalog_more, true)
         {
+            self.catalog_more_error = None;
             let _ = tx.send(WorkerCmd::SearchCatalog {
                 query: query.clone(),
                 filter: *filter,
@@ -189,9 +194,12 @@ impl SearchController {
         out
     }
 
-    /// Poll due suggestion/live requests and dispatch them only when YouTube is enabled.
+    /// Poll due suggestion/live requests; disables debounce when YouTube is off so `due_in` stays `None`.
     pub(crate) fn send_due(&mut self, uses_youtube: bool, now_ms: u64, tx: &Sender<WorkerCmd>) {
         if !uses_youtube {
+            self.suggestion_sent = true;
+            self.live_sent = true;
+            self.live_loading = false;
             return;
         }
         let due = self.poll_due(now_ms);

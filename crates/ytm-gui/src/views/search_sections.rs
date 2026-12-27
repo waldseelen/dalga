@@ -1,18 +1,17 @@
 //! Local result sections (Your library and Local files) for the V2 unified Search page.
 
 use eframe::egui;
-use ytm_core::{SearchFilter, Track};
+use ytm_core::SearchFilter;
 
 use crate::i18n::{ResolvedLang, txt};
 use crate::icons::Icon;
-use crate::play_origin::ListOrigin;
 use crate::theme::Palette;
 use crate::tokens;
 use crate::views::local_library_detail::LocalDetail;
 use crate::views::search::matches::InstantMatches;
 use crate::views::search::plain_rows::{render_plain_row, render_section_heading};
 use crate::views::search::rows::{
-    TrackRowEnv, TrackRowMeta, render_local_track_row, render_track_row,
+    OriginRef, TrackRowEnv, TrackRowMeta, render_local_track_row, render_track_row,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -81,22 +80,16 @@ pub(super) fn render_library_section(
         }
     }
     if matches!(filter, SearchFilter::Top | SearchFilter::Songs) {
-        let lib_tracks: Vec<Track> = local
-            .library_tracks
-            .iter()
-            .map(|(_, t)| t.clone())
-            .collect();
+        let lib_tracks = &local.library_track_list;
         for (idx, (pl_id, track)) in local.library_tracks.iter().enumerate() {
             let meta = TrackRowMeta {
                 row_id: ui.id().with(("search_lib_tr", idx, &track.video_id)),
                 number: idx + 1,
-                origin: ListOrigin::YouTubePlaylist {
-                    playlist_id: pl_id.clone(),
-                },
+                origin: OriginRef::Playlist(pl_id.as_str()),
                 reveal_scroll: false,
                 reveal_highlight: false,
             };
-            render_track_row(ui, track, &lib_tracks, idx, meta, env);
+            render_track_row(ui, track, lib_tracks, idx, meta, env);
         }
     }
 }

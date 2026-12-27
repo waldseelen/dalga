@@ -192,7 +192,7 @@ pub(super) struct DispatchArgs<'a> {
     pub actions: &'a mut Vec<PlayAction>,
 }
 
-pub(super) fn dispatch_item(item: DropdownItem, d: &mut DispatchArgs<'_>) {
+pub(super) fn dispatch_item(ctx: &egui::Context, item: DropdownItem, d: &mut DispatchArgs<'_>) {
     match item {
         DropdownItem::Query(q) => {
             d.ctrl.query = q.clone();
@@ -204,6 +204,7 @@ pub(super) fn dispatch_item(item: DropdownItem, d: &mut DispatchArgs<'_>) {
             }
         }
         DropdownItem::LibraryPlaylist(pid) => {
+            crate::views::repertoire_tree::close(ctx);
             *d.recent_persisted = d.ctrl.record_recent(&d.ctrl.query.clone());
             *d.selected_playlist_id = Some(pid.clone());
             *d.active_tab = GuiTab::Inspector;

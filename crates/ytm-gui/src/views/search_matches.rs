@@ -49,6 +49,8 @@ pub(crate) struct InstantMatches {
     pub library_playlists: Vec<PlaylistSummary>,
     /// `(source_playlist_id, track)` pairs deduplicated by `video_id`.
     pub library_tracks: Vec<(String, Track)>,
+    /// Contiguous track slice matching `library_tracks` (avoids per-frame `Vec<Track>` clones).
+    pub library_track_list: Arc<[Track]>,
     pub local_tracks: Vec<LocalTrack>,
     pub total_local_tracks: usize,
     /// `(album, artist, cover_path)` tuples.
@@ -170,7 +172,8 @@ fn library_fingerprint(playlists: &[PlaylistSummary]) -> u64 {
     playlists.len().hash(&mut h);
     for p in playlists {
         p.id.hash(&mut h);
-        p.title.len().hash(&mut h);
+        p.title.hash(&mut h);
+        p.track_count.hash(&mut h);
     }
     h.finish()
 }
@@ -181,9 +184,17 @@ fn playlist_cache_fingerprint(cache: &HashMap<String, Playlist>) -> u64 {
     for (id, pl) in cache {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         id.hash(&mut h);
-        pl.tracks.len().hash(&mut h);
+        pl.title.hash(&mut h);
+        let len = pl.tracks.len();
+        len.hash(&mut h);
+        for idx in [0, len / 2, len.saturating_sub(1)] {
+            if let Some(t) = pl.tracks.get(idx) {
+                t.video_id.hash(&mut h);
+                t.title.hash(&mut h);
+            }
+        }
         xor_sum ^= h.finish();
-        total_tracks = total_tracks.wrapping_add(pl.tracks.len());
+        total_tracks = total_tracks.wrapping_add(len);
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
     cache.len().hash(&mut h);
@@ -195,18 +206,14 @@ fn playlist_cache_fingerprint(cache: &HashMap<String, Playlist>) -> u64 {
 fn radio_fingerprint(radio: &RadioState) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     radio.favorites.len().hash(&mut h);
-    if let Some(first) = radio.favorites.first() {
-        first.stationuuid.hash(&mut h);
-    }
-    if let Some(last) = radio.favorites.last() {
-        last.stationuuid.hash(&mut h);
+    for s in &radio.favorites {
+        s.stationuuid.hash(&mut h);
+        s.name.hash(&mut h);
     }
     radio.recent.len().hash(&mut h);
-    if let Some(first) = radio.recent.first() {
-        first.stationuuid.hash(&mut h);
-    }
-    if let Some(last) = radio.recent.last() {
-        last.stationuuid.hash(&mut h);
+    for s in &radio.recent {
+        s.stationuuid.hash(&mut h);
+        s.name.hash(&mut h);
     }
     if let Some(c) = radio.country_stations.data() {
         (c.as_ptr() as usize).hash(&mut h);
@@ -291,10 +298,12 @@ pub(crate) fn collect_instant_matches(inputs: &MatchInputs<'_>) -> InstantMatche
     }
 
     let radio_stations = match_radio_stations(inputs.radio, q, caps.radio);
+    let library_track_list: Arc<[Track]> = library_tracks.iter().map(|(_, t)| t.clone()).collect();
 
     InstantMatches {
         library_playlists,
         library_tracks,
+        library_track_list,
         local_tracks,
         total_local_tracks,
         local_albums,

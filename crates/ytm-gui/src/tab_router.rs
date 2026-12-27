@@ -58,6 +58,10 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     });
 
     let mut pending_actions = Vec::new();
+    // Leaving Inspector clears Organizer state so opening a playlist later never reopens it.
+    if app.active_tab != GuiTab::Inspector && views::repertoire_tree::is_open(ui.ctx()) {
+        views::repertoire_tree::close(ui.ctx());
+    }
     match app.active_tab {
         GuiTab::Browse => {
             if matches!(app.browse_state, AsyncState::Idle) && app.session.data().is_some() {

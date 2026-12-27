@@ -57,10 +57,28 @@ pub(crate) struct TrackRowEnv<'a> {
     pub actions: &'a mut Vec<PlayAction>,
 }
 
-pub(crate) struct TrackRowMeta {
+pub(crate) enum OriginRef<'a> {
+    Search(&'a str),
+    Playlist(&'a str),
+}
+
+impl OriginRef<'_> {
+    fn to_origin(&self) -> ListOrigin {
+        match *self {
+            Self::Search(query) => ListOrigin::Search {
+                query: query.to_string(),
+            },
+            Self::Playlist(playlist_id) => ListOrigin::YouTubePlaylist {
+                playlist_id: playlist_id.to_string(),
+            },
+        }
+    }
+}
+
+pub(crate) struct TrackRowMeta<'a> {
     pub row_id: egui::Id,
     pub number: usize,
-    pub origin: ListOrigin,
+    pub origin: OriginRef<'a>,
     pub reveal_scroll: bool,
     pub reveal_highlight: bool,
 }
@@ -71,7 +89,7 @@ pub(crate) fn render_track_row(
     track: &Track,
     list: &[Track],
     idx: usize,
-    meta: TrackRowMeta,
+    meta: TrackRowMeta<'_>,
     env: &mut TrackRowEnv<'_>,
 ) {
     let matched =
@@ -133,7 +151,7 @@ pub(crate) fn render_track_row(
             } else {
                 env.actions.push(PlayAction::PlayFromOrigin {
                     tracks: list.to_vec(),
-                    origin: meta.origin,
+                    origin: meta.origin.to_origin(),
                     start_idx: idx,
                 });
             }
@@ -142,7 +160,7 @@ pub(crate) fn render_track_row(
             SearchSelection::set(ui.ctx(), meta.row_id);
             env.actions.push(PlayAction::PlayFromOrigin {
                 tracks: list.to_vec(),
-                origin: meta.origin,
+                origin: meta.origin.to_origin(),
                 start_idx: idx,
             });
         }

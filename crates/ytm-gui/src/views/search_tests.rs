@@ -217,7 +217,8 @@ fn youtube_failure_keeps_local_sections_and_shows_retry_and_local_mode_hides_yt(
     let (playlists, cache, locals, radio) = sample_data();
     let (tx, _rx) = mpsc::channel();
     let mut ctrl = SearchController::default();
-    ctrl.query = "night".into();
+    ctrl.start_catalog("night", SearchFilter::Top);
+    ctrl.catalog_started = false;
 
     let mut render_page = |uses_yt: bool, results: &mut AsyncState<SearchPage>| {
         let mut cat_q = "night".to_string();
@@ -283,6 +284,21 @@ fn youtube_failure_keeps_local_sections_and_shows_retry_and_local_mode_hides_yt(
     assert!(labels_local.iter().any(|l| l == "Night Local"));
     assert!(!labels_local.iter().any(|l| l == "YouTube Music"));
     assert!(!labels_local.iter().any(|l| l == "Retry"));
+}
+
+#[test]
+fn local_mode_disables_debounce_wakeup_and_stale_catalog_stays_hidden() {
+    let (tx, rx) = mpsc::channel();
+    let mut ctrl = SearchController::default();
+    ctrl.on_query_change("night", 10);
+    ctrl.send_due(false, 500, &tx);
+    assert_eq!(ctrl.due_in(500), None);
+    assert!(!ctrl.live_loading);
+    assert!(rx.try_recv().is_err());
+
+    ctrl.start_catalog("first", SearchFilter::Top);
+    assert!(ctrl.is_current_catalog("first", SearchFilter::Top));
+    assert!(!ctrl.is_current_catalog("second", SearchFilter::Top));
 }
 
 #[path = "search_dropdown_tests.rs"]

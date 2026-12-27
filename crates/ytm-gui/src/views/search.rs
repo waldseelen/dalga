@@ -127,11 +127,7 @@ pub struct SearchPageCtx<'a> {
 /// Render the unified Search page (no second search field; results follow the top bar query).
 pub fn show(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> Vec<PlayAction> {
     let mut actions = Vec::new();
-    let active_query = if !ctx.search.query.trim().is_empty() {
-        ctx.search.query.trim().to_string()
-    } else {
-        ctx.catalog_query.trim().to_string()
-    };
+    let active_query = ctx.search.query.trim().to_string();
 
     if std::mem::take(&mut ctx.search.catalog_started) && ctx.uses_youtube {
         *ctx.results = AsyncState::Loading(format!(
@@ -193,14 +189,20 @@ pub fn show(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> Vec<PlayAction> {
 
                     if active_query.is_empty() {
                         ui.add_space(tokens::SPACE_XL);
-                        ui.label(
-                            egui::RichText::new(txt(
+                        let empty_hint = if ctx.uses_youtube {
+                            txt(
                                 ctx.lang,
                                 "Yukarıdaki arama çubuğuna bir şey yaz. Kitaplığın, yerel dosyalar ve radyo anında süzülür; Enter YouTube Music'te de arar.",
                                 "Type in the top search bar. Your library, local files, and radio filter instantly; Enter also searches YouTube Music.",
-                            ))
-                            .color(ctx.pal.text_muted),
-                        );
+                            )
+                        } else {
+                            txt(
+                                ctx.lang,
+                                "Yukarıdaki arama çubuğuna bir şey yaz. Yerel dosyaların ve radyo anında süzülür.",
+                                "Type in the top search bar. Your local files and radio filter instantly.",
+                            )
+                        };
+                        ui.label(egui::RichText::new(empty_hint).color(ctx.pal.text_muted));
                         ui.add_space(tokens::PLAYER_CLEARANCE);
                         return;
                     }
@@ -241,6 +243,7 @@ pub fn show(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> Vec<PlayAction> {
                             ui,
                             YoutubeSectionCtx {
                                 active_query: &active_query,
+                                active_filter: *ctx.filter,
                                 lang: ctx.lang,
                                 pal: ctx.pal,
                                 fields: ctx.fields,
@@ -291,6 +294,7 @@ pub fn show(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> Vec<PlayAction> {
         *ctx.active_tab = GuiTab::Auth;
     }
     if let Some(pid) = open_playlist {
+        crate::views::repertoire_tree::close(ui.ctx());
         *ctx.selected_playlist_id = Some(pid.clone());
         *ctx.active_tab = GuiTab::Inspector;
         if !ctx.playlist_cache.contains_key(&pid) && ctx.loading_playlists.insert(pid.clone()) {
