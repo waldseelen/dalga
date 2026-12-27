@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/waldseelen/dalga/releases"><img alt="Version 0.10.0" src="https://img.shields.io/badge/version-0.10.0-4CAF80?style=flat-square"></a>
+  <a href="https://github.com/waldseelen/dalga/releases"><img alt="Version 0.11.0" src="https://img.shields.io/badge/version-0.11.0-4CAF80?style=flat-square"></a>
   <a href="LICENSE-MIT"><img alt="License MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square"></a>
   <img alt="Platforms Linux & Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-222834?style=flat-square">
   <img alt="Rust 1.85+" src="https://img.shields.io/badge/rust-1.85%2B-orange?style=flat-square">
@@ -84,8 +84,8 @@ Pre-built archives and checksums are published on [**GitHub Releases**](https://
 
 | Platform | Target | Archive | Binaries Included |
 | :--- | :--- | :--- | :--- |
-| **Linux (x86_64)** | `x86_64-unknown-linux-gnu` | `dalga-v0.6.0-linux-x86_64.tar.gz` | `dalga`, `dalga-cli` |
-| **Windows (x86_64)** | `x86_64-pc-windows-msvc` | `dalga-v0.10.0-windows-x86_64.zip` | `dalga.exe`, `dalga-cli.exe`, `bin/` (runtime tools), `extension/` |
+| **Linux (x86_64)** | `x86_64-unknown-linux-gnu` | `dalga-v0.11.0-linux-x86_64.tar.gz` | `dalga`, `dalga-cli` |
+| **Windows (x86_64)** | `x86_64-pc-windows-msvc` | `dalga-v0.11.0-windows-x86_64.zip` | `dalga.exe`, `dalga-cli.exe`, `bin/` (runtime tools), `extension/` |
 
 ### Verify Checksums (`SHA256SUMS.txt`)
 
@@ -93,14 +93,14 @@ Download `SHA256SUMS.txt` alongside the archive from the [**GitHub Release**](ht
 
 #### Linux
 ```bash
-tar -xzf dalga-v0.6.0-linux-x86_64.tar.gz
+tar -xzf dalga-v0.11.0-linux-x86_64.tar.gz
 sha256sum -c SHA256SUMS.txt --ignore-missing
-./dalga-v0.6.0-linux-x86_64/dalga
+./dalga-v0.11.0-linux-x86_64/dalga
 ```
 
 #### Windows (PowerShell)
 ```powershell
-Expand-Archive .\dalga-v0.10.0-windows-x86_64.zip -DestinationPath .\dalga
+Expand-Archive .\dalga-v0.11.0-windows-x86_64.zip -DestinationPath .\dalga
 Get-FileHash .\dalga\dalga.exe -Algorithm SHA256
 .\dalga\dalga.exe
 ```

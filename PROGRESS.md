@@ -4,7 +4,7 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
-## 2026-12-27 — Runtime tools and extension in the archives (local, not released)
+## 2026-12-27 — `v0.11.0`: runtime tools and extension in the archives (owner approved the release)
 
 - **Pinned:** mpv 20261210 (afd386480c), yt-dlp 2026.12.12, ffmpeg 9.1, deno 2.9.10, aria2 1.37.0. Local package: full 222 MB, lite 27 MB, sources 32 MB.
 - **Gates:** fmt and clippy `--all-targets -D warnings` exit 0; no source file over 400 lines; 784 passed, 1 failed: the single-instance lock test (the owner's Dalga was running).

@@ -5,6 +5,8 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ## [Unreleased]
 
+## [v0.11.0] — 2026-12-27
+
 ### Added
 
 - **Nothing left to install on Windows:** the archive contains `mpv`, `yt-dlp`, `ffmpeg`, `deno` and `aria2`. A small `-lite` archive without them is there too.
