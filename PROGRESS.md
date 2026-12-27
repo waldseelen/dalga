@@ -4,6 +4,14 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-27 — `v0.10.0`: lyrics (owner asked for the fixes, push and release)
+
+- **Release:** `master` at `541cc94`, tag `v0.10.0`, run 52112763980 green on Ubuntu and Windows on the first try. Both archives were downloaded and match `SHA256SUMS.txt`.
+- **After the owner's look at the old screen:** lyric lines are centred; the docked drawer no longer keeps an empty strip at the bottom (it reserved room for the player, which floats beside it, not over it).
+- **Gates:** fmt and clippy `--all-targets -D warnings` exit 0; 782 passed / 1 failed (single-instance lock test, the owner's Dalga was running). `frame_budget --check` BUDGET OK, `LyricsWordTimed(300)` 0.013 ms.
+- **Checked live** (release build without the instance lock, scratch profile, silent WAV files, beside the owner's Dalga): playing, next, pause; the mixer session of its mpv carries Dalga's icon path; CPU 31 to 47 ms over 5 s (n=3). In 1 of 8 starts the first track was paused after 0.3 s; cause unknown, not seen again in 7 starts.
+- **Not verified:** captions with a signed-in account, a real `segmentMap`, local lyrics on screen with a real file.
+
 ## 2026-12-27 — Lyrics v2 finished except translation (local, not pushed)
 
 - **Merged:** V2 lyrics screen and data side (captions, `segmentMap`, local files). Each lane was reviewed by Astra; every finding was fixed, except one left for the merge: local lyrics were not reachable from the screen. Fixed here.
