@@ -236,6 +236,18 @@ pub(in crate::views) fn interlude_text_and_tick(
     (format!("· · ·  {secs} {unit}"), Some(tick))
 }
 
+/// Allocation-free check for whether `payload` contains any copyable lyric text.
+pub(in crate::views) fn has_copy_text(payload: &LyricsPayload) -> bool {
+    match payload {
+        LyricsPayload::Plain(text) => !text.trim().is_empty(),
+        LyricsPayload::Synced(lines) => lines.iter().any(|l| !l.text.trim().is_empty()),
+        LyricsPayload::Rich(rich) => rich
+            .lines
+            .iter()
+            .any(|l| l.kind != LineKind::Interlude && !l.text.trim().is_empty()),
+    }
+}
+
 /// Clean newline-joined lyrics text for the Copy lyrics menu action.
 pub(in crate::views) fn plain_copy_text(payload: &LyricsPayload) -> Option<String> {
     let text = match payload {

@@ -74,6 +74,10 @@ pub(super) fn request_providers(app: &mut YtmGuiApp, lang: ResolvedLang) {
     if let Some(track) = app.play_queue.current_track()
         && is_radio_source(track)
     {
+        if app.lyrics_ui.video_id.is_some() || !matches!(app.lyrics_payload, AsyncState::Idle) {
+            app.lyrics_ui.reset_for(None);
+            app.lyrics_payload = AsyncState::Idle;
+        }
         return;
     }
     let current = app.play_queue.current_track().and_then(|t| t.video_id());

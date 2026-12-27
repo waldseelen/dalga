@@ -7,9 +7,10 @@ use ytm_core::{LyricsPayload, LyricsProvider};
 mod math;
 
 pub(in crate::views) use math::{
-    Row, TimedView, active_line_target_offset, detect_external_seek, interlude_text_and_tick,
-    is_offline_error, is_radio_source, ms_until_next_word, plain_copy_text, repaint_delay_ms,
-    scroll_anim_offset, seek_target_sec, source_key, sung_prefix_len,
+    Row, TimedView, active_line_target_offset, detect_external_seek, has_copy_text,
+    interlude_text_and_tick, is_offline_error, is_radio_source, ms_until_next_word,
+    plain_copy_text, repaint_delay_ms, scroll_anim_offset, seek_target_sec, source_key,
+    sung_prefix_len,
 };
 #[cfg(test)]
 pub(in crate::views) use math::{active_row, rows};
@@ -23,6 +24,7 @@ pub(super) struct ScrollState {
     pub(super) anim_start_t: f64,
     pub(super) anim_active: bool,
     pub(super) last_max_offset: f32,
+    pub(super) last_layout_key: Option<(i32, i32, i32, i32)>,
     pub(super) last_playback_ms: Option<u64>,
     pub(super) last_frame_t: Option<f64>,
 }

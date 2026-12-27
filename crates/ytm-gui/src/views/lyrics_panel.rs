@@ -15,8 +15,8 @@ use crate::views::lyrics_feed::{refresh_displayed, request_providers};
 pub use crate::views::lyrics_panel_model::LyricsUi;
 pub(crate) use crate::views::lyrics_panel_model::ScrollEvent;
 use crate::views::lyrics_panel_model::{
-    TimedView, detect_external_seek, is_offline_error, is_radio_source, plain_copy_text,
-    repaint_delay_ms,
+    TimedView, detect_external_seek, has_copy_text, is_offline_error, is_radio_source,
+    plain_copy_text, repaint_delay_ms,
 };
 use crate::worker_lyrics::provider_of;
 
@@ -49,11 +49,16 @@ pub(crate) fn show_lyrics_section_with_bg(ui: &mut egui::Ui, app: &mut YtmGuiApp
     let playing = matches!(snap.state, crate::player::PlayerState::Playing { .. });
     let is_radio = app.play_queue.current_track().is_some_and(is_radio_source) || snap.is_live;
 
-    if !is_radio {
+    if is_radio {
+        if app.lyrics_ui.video_id.is_some() || !matches!(app.lyrics_payload, AsyncState::Idle) {
+            app.lyrics_ui.reset_for(None);
+            app.lyrics_payload = AsyncState::Idle;
+        }
+    } else {
         request_providers(app, lang);
     }
 
-    let has_track = app.lyrics_ui.video_id.is_some() || is_radio;
+    let has_track = !is_radio && app.lyrics_ui.video_id.is_some();
     let now_t = ui.ctx().input(|i| i.time);
     let playback_ms = (snap.position_sec.max(0.0) * 1000.0) as u64;
     if !is_radio {
@@ -72,26 +77,34 @@ pub(crate) fn show_lyrics_section_with_bg(ui: &mut egui::Ui, app: &mut YtmGuiApp
     }
 
     let pos_ms = lyric_position_ms(playback_ms, app.lyrics_ui.offset_ms);
-    let is_timed = matches!(
-        &app.lyrics_payload,
-        AsyncState::Ready(Some(LyricsPayload::Synced(_) | LyricsPayload::Rich(_)))
-    );
-    let current_source = match &app.lyrics_payload {
-        AsyncState::Ready(Some(payload)) => app
-            .lyrics_ui
-            .selected()
-            .map_or_else(|| provider_of(payload), |(p, _)| *p)
-            .into(),
-        _ => None,
+    let is_timed = !is_radio
+        && matches!(
+            &app.lyrics_payload,
+            AsyncState::Ready(Some(LyricsPayload::Synced(_) | LyricsPayload::Rich(_)))
+        );
+    let current_source = if is_radio {
+        None
+    } else {
+        match &app.lyrics_payload {
+            AsyncState::Ready(Some(payload)) => app
+                .lyrics_ui
+                .selected()
+                .map_or_else(|| provider_of(payload), |(p, _)| *p)
+                .into(),
+            _ => None,
+        }
     };
     let can_copy =
-        matches!(&app.lyrics_payload, AsyncState::Ready(Some(p)) if plain_copy_text(p).is_some());
-    let candidate_providers: Vec<LyricsProvider> = app
-        .lyrics_ui
-        .ordered()
-        .into_iter()
-        .map(|(p, _)| *p)
-        .collect();
+        !is_radio && matches!(&app.lyrics_payload, AsyncState::Ready(Some(p)) if has_copy_text(p));
+    let candidate_providers: Vec<LyricsProvider> = if is_radio {
+        Vec::new()
+    } else {
+        app.lyrics_ui
+            .ordered()
+            .into_iter()
+            .map(|(p, _)| *p)
+            .collect()
+    };
 
     let header_out = show_header_line(
         ui,
@@ -101,7 +114,7 @@ pub(crate) fn show_lyrics_section_with_bg(ui: &mut egui::Ui, app: &mut YtmGuiApp
             has_track,
             is_radio,
             source: current_source,
-            pinned: app.lyrics_ui.pin,
+            pinned: (!is_radio).then_some(app.lyrics_ui.pin).flatten(),
             candidates: &candidate_providers,
             show_resume: app.lyrics_ui.scroll_paused && is_timed,
             show_timing: is_timed,
@@ -118,6 +131,7 @@ pub(crate) fn show_lyrics_section_with_bg(ui: &mut egui::Ui, app: &mut YtmGuiApp
         bg,
         text_size: app.gui_config.lyrics_text_size,
         reduced_motion: app.gui_config.reduced_motion,
+        playing,
     };
     let mut outcome = ListOutcome::default();
     let mut reload_from_state = false;
@@ -179,7 +193,7 @@ pub(crate) fn show_lyrics_section_with_bg(ui: &mut egui::Ui, app: &mut YtmGuiApp
             ui.ctx().request_repaint();
         }
     }
-    if outcome.active.is_some() {
+    if !is_radio && matches!(&app.lyrics_payload, AsyncState::Ready(Some(_))) {
         app.lyrics_ui.last_active = outcome.active;
     }
     if let Some(sec) = outcome.seek_to_sec {
@@ -190,7 +204,7 @@ pub(crate) fn show_lyrics_section_with_bg(ui: &mut egui::Ui, app: &mut YtmGuiApp
     let window_active = ui
         .ctx()
         .input(|i| i.viewport().minimized != Some(true) && i.viewport().focused != Some(false));
-    if outcome.anim_running && window_active {
+    if playing && outcome.anim_running && window_active {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(16));
     } else if let Some(ms) = repaint_delay_ms(outcome.repaint_in_ms, playing, window_active) {

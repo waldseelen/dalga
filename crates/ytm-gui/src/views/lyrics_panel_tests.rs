@@ -233,6 +233,11 @@ fn external_seek_and_interlude_and_copy_helpers() {
         source_provider: Some(LyricsProvider::Lrclib),
     });
     assert_eq!(plain_copy_text(&payload).as_deref(), Some("First\nSecond"));
+    assert!(has_copy_text(&payload));
+    assert!(!has_copy_text(&LyricsPayload::Plain("   ".into())));
+    assert!(!has_copy_text(&LyricsPayload::Rich(
+        RichLyrics::instrumental(LyricsProvider::Lrclib)
+    )));
     assert!(is_offline_error("DNS failed to resolve host"));
     assert!(!is_offline_error("HTTP 404 Not Found"));
 }

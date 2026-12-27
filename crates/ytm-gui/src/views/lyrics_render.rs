@@ -39,6 +39,7 @@ pub(super) struct RenderEnv {
     pub(super) bg: Color32,
     pub(super) text_size: LyricsTextSize,
     pub(super) reduced_motion: bool,
+    pub(super) playing: bool,
 }
 
 pub(super) fn plain_list(ui: &mut egui::Ui, env: &RenderEnv, payload_rev: u64, text: &str) {
@@ -56,7 +57,7 @@ pub(super) fn plain_list(ui: &mut egui::Ui, env: &RenderEnv, payload_rev: u64, t
 
     let mut cache = ui
         .ctx()
-        .data(|d| d.get_temp::<PlainLayoutCache>(cache_id))
+        .data_mut(|d| d.remove_temp::<PlainLayoutCache>(cache_id))
         .unwrap_or_default();
     cache.prepare(payload_rev, text, text_w, font_pt, gap);
 
@@ -129,8 +130,9 @@ pub(super) fn timed_list(
     let cache_id = ui.id().with("lyrics_timed_layout_cache");
     let mut cache = ui
         .ctx()
-        .data(|d| d.get_temp::<TimedLayoutCache>(cache_id))
+        .data_mut(|d| d.remove_temp::<TimedLayoutCache>(cache_id))
         .unwrap_or_default();
+    let prev_total_h = cache.total_height;
     cache.prepare(lyrics_ui.payload_rev, view, text_w, font_pt, gap);
 
     if let Some(a_idx) = active
@@ -141,22 +143,38 @@ pub(super) fn timed_list(
         let _ = cache.ensure_galley(ui, a_idx, row.text, text_w, font_pt, gap);
     }
 
+    let layout_key = (
+        (view_h / 4.0).round() as i32,
+        (text_w / 4.0).round() as i32,
+        (font_pt * 10.0).round() as i32,
+        (gap * 10.0).round() as i32,
+    );
+    let geometry_changed = lyrics_ui.scroll.last_layout_key != Some(layout_key)
+        || (cache.total_height - prev_total_h).abs() > 1.0;
+    lyrics_ui.scroll.last_layout_key = Some(layout_key);
+
     let max_offset_est = (top_pad + cache.total_height + bottom_pad - view_h).max(0.0);
-    let follow = lyrics_ui.should_follow(active);
+    let snap_now = reduced_motion || !env.playing;
+    let follow_line = lyrics_ui.should_follow(active);
+    let follow_intro =
+        !lyrics_ui.scroll_paused && active.is_none() && lyrics_ui.last_active.is_some();
+    let follow_resize = !lyrics_ui.scroll_paused && active.is_some() && geometry_changed;
     let mut driven_offset: Option<f32> = None;
 
-    if follow
+    if (follow_line || follow_resize)
         && let Some(a_idx) = active
         && let Some(center_y) = cache.row_center_y(a_idx)
     {
         let target_y = active_line_target_offset(top_pad + center_y, view_h, max_offset_est);
-        driven_offset = Some(
-            lyrics_ui
-                .scroll
-                .start_or_snap(target_y, now_t, reduced_motion),
-        );
+        driven_offset = Some(lyrics_ui.scroll.start_or_snap(
+            target_y,
+            now_t,
+            snap_now || follow_resize,
+        ));
+    } else if follow_intro {
+        driven_offset = Some(lyrics_ui.scroll.start_or_snap(0.0, now_t, snap_now));
     } else if !lyrics_ui.scroll_paused
-        && let Some(y) = lyrics_ui.scroll.tick(now_t, reduced_motion)
+        && let Some(y) = lyrics_ui.scroll.tick(now_t, snap_now)
     {
         driven_offset = Some(y.clamp(0.0, max_offset_est));
     }
@@ -257,10 +275,8 @@ pub(super) fn timed_list(
         && ui.input(|i| i.raw_scroll_delta.y.abs() > 0.0 || i.smooth_scroll_delta.y.abs() > 0.0);
     let drag_input = pointer_in_area
         && ui.input(|i| i.pointer.is_decidedly_dragging() && i.pointer.delta().y.abs() > 0.5);
-    let offset_moved = match driven_offset {
-        Some(expected) => (actual_y - expected.clamp(0.0, max_offset)).abs() > 2.0,
-        None => prev_offset.is_some_and(|p| (actual_y - p.clamp(0.0, max_offset)).abs() > 1.5),
-    };
+    let offset_moved = driven_offset.is_none()
+        && prev_offset.is_some_and(|p| (actual_y - p.clamp(0.0, max_offset)).abs() > 1.5);
     out.user_scrolled = wheel_input || drag_input || offset_moved;
 
     lyrics_ui.scroll.offset_y = Some(actual_y);
