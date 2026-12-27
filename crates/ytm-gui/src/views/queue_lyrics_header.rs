@@ -21,7 +21,7 @@ pub(super) enum NarrowTab {
     Lyrics,
 }
 
-const NARROW_HEADER_MENU_BELOW: f32 = 490.0;
+const NARROW_HEADER_MENU_BELOW: f32 = 620.0;
 const TAB_STATE_SALT: &str = "queue_lyrics_narrow_tab";
 
 /// Read the active narrow-mode tab persisted in egui temporary memory.

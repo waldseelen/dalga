@@ -4,6 +4,16 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-27 — Lyrics v2 finished except translation (local, not pushed)
+
+- **Merged:** V2 lyrics screen and data side (captions, `segmentMap`, local files). Each lane was reviewed by Astra; every finding was fixed, except one left for the merge: local lyrics were not reachable from the screen. Fixed here.
+- **Also fixed:** in Turkish at 560 to about 680 points the queue title ran into the shuffle and repeat buttons.
+- **Screenshot build** no longer takes the single-instance lock, so scenes can be drawn while a real Dalga runs.
+- **Gates:** fmt and clippy `--all-targets -D warnings` exit 0; `cargo test --workspace` 781 passed / 1 failed: the single-instance lock test, because the owner's Dalga was running. No source file over 400 lines.
+- **Perf** (`frame_budget --check`, release): BUDGET OK; new scene `LyricsWordTimed(300)` 0.012 ms / 54 allocations per frame.
+- **Rendered** with demo data: lyrics drawer (light, 1280x820 and 560x480 TR), Queue and Lyrics page (560x480 to 1280x820, 125 %), Mini Player.
+- **Not verified:** the whole app with real playback, including the mixer icon and local lyrics (the owner's Dalga was open); captions with a signed-in account; a real `segmentMap` (never returned without an account); Linux.
+
 ## 2026-12-27 — `v0.9.0` Published (owner asked for commit, push and release)
 
 - **Release:** `master` at `105850f` (V2 squashed; history kept on local branch `v2`), tag `v0.9.0`, run 52096419761 green on Ubuntu and Windows on the first try. Both archives were downloaded and match `SHA256SUMS.txt`.

@@ -5,9 +5,23 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Lyrics for local files:** a `.lrc` or `.ttml` file next to the song, then the lyrics stored in the song file, then LRCLIB.
+- **YouTube captions as a lyrics source** when signed in. Auto-generated captions are never used.
+- **Lyrics text size**, copying the lyrics, and a Settings switch for the Mini Player's lyrics lines.
+- **Instrumental breaks** longer than 5 seconds are shown between timed lines.
+
+### Changed
+
+- **Lyrics look:** large calm lines, the current one bright. Source, timing, text size, copy and reload moved into one `…` menu.
+- **Queue and Lyrics** are two tabs in narrow windows.
+
 ### Fixed
 
 - **Windows volume mixer:** Dalga's own icon instead of mpv's.
+- **Queue header:** the title no longer runs into the buttons in narrow windows.
+- **Changing tracks** drops lyrics requests still running for the previous one.
 
 ## [v0.9.0] — 2026-12-27
 

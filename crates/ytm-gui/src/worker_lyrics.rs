@@ -97,16 +97,7 @@ pub(crate) fn emit_if_current(
         return false;
     }
     let out = match result {
-        Ok(Some(raw)) => {
-            let (shown, retimed) = coord.display_copy(key, provider, &raw);
-            if retimed {
-                let _ = tx.send(WorkerEvent::LyricsRetimed {
-                    video_id: key.to_string(),
-                    active: true,
-                });
-            }
-            Ok(Some(shown))
-        }
+        Ok(Some(raw)) => Ok(Some(coord.display_copy(key, provider, &raw).0)),
         other => other,
     };
     let _ = tx.send(WorkerEvent::LyricsPayloadLoaded {
@@ -149,10 +140,6 @@ pub(crate) fn record_segment_map(
     if !map.is_plausible(batch.duration_ms) || !map.has_shift() {
         return;
     }
-    let _ = tx.send(WorkerEvent::LyricsRetimed {
-        video_id: video_id.to_string(),
-        active: true,
-    });
     let mut sent = false;
     for (provider, raw) in batch.candidates {
         if !coordinator().is_current(video_id, batch.req_gen) {

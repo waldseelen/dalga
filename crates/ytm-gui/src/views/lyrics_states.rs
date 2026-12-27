@@ -149,7 +149,7 @@ pub(super) fn show_not_found(
     pal: &Palette,
     lang: ResolvedLang,
     tried: &[LyricsProvider],
-    video_id: Option<&str>,
+    lyrics_key: Option<&str>,
     error_detail: Option<&str>,
 ) -> bool {
     let mut reload = false;
@@ -163,7 +163,20 @@ pub(super) fn show_not_found(
             .join(", ");
         Some(format!("{}: {names}", txt(lang, "Denenen", "Tried")))
     };
-    let file_hint = match video_id {
+    let local_file = lyrics_key
+        .and_then(|key| key.strip_prefix("file:"))
+        .and_then(|path| std::path::Path::new(path).file_stem()?.to_str());
+    let file_hint = match lyrics_key {
+        _ if local_file.is_some() => format!(
+            "{} {}.lrc {}",
+            txt(lang, "Şarkının yanına", "Put"),
+            local_file.unwrap_or_default(),
+            txt(
+                lang,
+                "(veya .ttml) dosyası koyup yeniden yükleyin.",
+                "(or .ttml) next to the song file, then reload."
+            )
+        ),
         Some(id) => format!(
             "{} lyrics/{id}.lrc {}",
             txt(lang, "Kendi söz dosyanızı", "Add your own file at"),

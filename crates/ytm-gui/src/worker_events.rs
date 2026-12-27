@@ -116,11 +116,6 @@ pub enum WorkerEvent {
         offset_ms: i64,
         pin: Option<ytm_core::LyricsProvider>,
     },
-    /// Optional signal telling the UI whether a plausible `segmentMap` shifted the track's lyrics.
-    LyricsRetimed {
-        video_id: String,
-        active: bool,
-    },
     AudioConfigUpdated {
         cookie_jar: Option<PathBuf>,
         quality: AudioQuality,

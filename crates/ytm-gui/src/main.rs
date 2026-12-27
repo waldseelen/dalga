@@ -7,6 +7,8 @@ fn main() -> Result<()> {
     let _log = ytm_gui::logging::init();
     ytm_gui::logging::install_panic_hook();
 
+    // The screenshot build shows seeded demo data only, so it may run beside a real Dalga.
+    #[cfg(not(feature = "screenshot-harness"))]
     let Some(_instance_guard) = ytm_gui::single_instance::acquire_or_activate() else {
         return Ok(());
     };
