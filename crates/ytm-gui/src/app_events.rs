@@ -131,11 +131,14 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                 app.search_controller.apply_suggestions(req_id, items, now);
             }
         }
-        WorkerEvent::InstantLiveLoaded { req_id, result } => {
-            if let Ok(page) = result {
+        WorkerEvent::InstantLiveLoaded { req_id, result } => match result {
+            Ok(page) => {
                 app.search_controller.apply_live_results(req_id, page);
             }
-        }
+            Err(err) => {
+                app.search_controller.apply_live_error(req_id, err);
+            }
+        },
         WorkerEvent::Progress {
             done,
             total,

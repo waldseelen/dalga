@@ -65,9 +65,10 @@ const LIST_ROWS: usize = 700;
 const VISIBLE_ROWS: usize = 32;
 const LIBRARY_TRACKS: usize = 5_000;
 
-const SCENES: [Scene; 10] = [
+const SCENES: [Scene; 11] = [
     Scene::BrowseList(200),
     Scene::SearchResults(100),
+    Scene::SearchLocal(LIBRARY_TRACKS),
     Scene::Inspector(2_000),
     Scene::InspectorSorted(2_000),
     Scene::Queue(2_000),

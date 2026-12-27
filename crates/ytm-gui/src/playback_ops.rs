@@ -63,6 +63,7 @@ pub enum PlayAction {
     },
     SearchMyLibrary(String),
     PlayLocalTrack(ytm_store::LocalTrack),
+    PlayRadioStation(ytm_core::RadioStation),
     OpenDownloadUrl(String),
 }
 
@@ -154,14 +155,17 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
                 open_browse_target(browse_id, params, app);
             }
             PlayAction::SearchMyLibrary(query) => {
-                app.sidebar_search_mode = crate::state::SidebarSearchMode::AllTracks;
-                app.sidebar_filter = query;
-                app.active_tab = GuiTab::Inspector;
+                app.search_controller.query = query.clone();
+                app.catalog_query = query;
+                app.active_tab = GuiTab::Search;
             }
             PlayAction::PlayLocalTrack(lt) => {
                 let item = PlayableItem::from_local_track(&lt);
                 app.play_queue.start_with_items(vec![item.clone()], 0, 1);
                 start_playing_item(&item, app);
+            }
+            PlayAction::PlayRadioStation(station) => {
+                crate::views::radio::play_radio_station(station, app);
             }
             PlayAction::OpenDownloadUrl(url) => {
                 app.media_dl.url_input = url;

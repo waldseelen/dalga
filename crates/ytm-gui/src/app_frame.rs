@@ -139,6 +139,9 @@ pub(crate) fn finish_frame(
 
     let prev_recent_len = app.gui_config.recent_searches.len();
     let prev_recent = app.gui_config.recent_searches.clone();
+    let uses_youtube =
+        crate::sidebar_mode::SourceScope::from_app_mode(app.gui_config.app_mode).uses_youtube();
+    let playlists_for_dd = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
     let dd_actions = crate::views::search_dropdown::show_search_dropdown(
         ctx,
         crate::views::search_dropdown::SearchDropdownCtx {
@@ -151,6 +154,17 @@ pub(crate) fn finish_frame(
             active_tab: &mut app.active_tab,
             recent_persisted: &mut app.gui_config.recent_searches,
             local_tracks: &app.local_lib.tracks,
+            playlists: playlists_for_dd,
+            playlist_cache: &app.playlist_cache,
+            sync_queue: &app.sync_queue,
+            radio: &app.radio,
+            uses_youtube,
+            no_account: app.no_account,
+            offline_mode: app.offline_mode,
+            selected_playlist_id: &mut app.selected_playlist_id,
+            loading_playlists: &mut app.loading_playlists,
+            now_ms,
+            cmd_tx: &app.cmd_tx,
         },
     );
     if app.gui_config.recent_searches.len() != prev_recent_len

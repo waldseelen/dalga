@@ -15,7 +15,6 @@ use crate::sidebar_mode::{
     SIDEBAR_DRAWER_WIDTH, SIDEBAR_RESIZE_MAX, SIDEBAR_RESIZE_MIN, SidebarMode, SourceScope,
     running_downloads_count, sidebar_mode_for,
 };
-use crate::state::GuiTab;
 use crate::tab_router::show_central_panel;
 use crate::tokens;
 use crate::top_bar::{TopBarCtx, show_top_bar};
@@ -127,8 +126,8 @@ pub(crate) fn update(app: &mut YtmGuiApp, ctx: &egui::Context) {
     };
 
     let prev_selected = app.selected_playlist_id.clone();
-    let focus_sidebar = app.focus_search_once
-        && (app.active_tab != GuiTab::Inspector || app.selected_playlist_id.is_none());
+    // Ctrl+F and `/` focus the single top-bar search field instead of stealing focus to the sidebar.
+    let focus_sidebar = false;
     let running_dl = running_downloads_count(&app.media_dl.jobs);
     let mut sidebar_out = SidebarOutcome::default();
 

@@ -238,10 +238,13 @@ fn render_left_controls(
 }
 
 fn render_search_slot(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, search_width: f32) -> egui::Rect {
+    let field_id = egui::Id::new("dalga_global_search_input");
+    let had_focus = ui.ctx().memory(|m| m.has_focus(field_id));
     let mut query_buf = ctx.search_controller.query.clone();
     let input_w = (search_width - 24.0).max(40.0);
+    let mut out = crate::interaction::SearchBoxOutput::default();
     let search_resp = ui.scope(|ui| {
-        let out = search_box_with_clear(
+        out = search_box_with_clear(
             ui,
             "dalga_global_search_input",
             &mut query_buf,
@@ -249,42 +252,36 @@ fn render_search_slot(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, search_width: 
             input_w,
             ctx.focus_search_once,
         );
-        if query_buf != ctx.search_controller.query {
-            ctx.search_controller
-                .on_query_change(&query_buf, ctx.now_ms);
-        }
-        if ctx.focus_search_once {
-            ctx.search_controller.dropdown_open = true;
-        }
-        if out.submitted
-            && !query_buf.trim().is_empty()
-            && ctx.search_controller.highlighted_idx.is_none()
-        {
-            let q = query_buf.trim().to_string();
-            ctx.gui_config.recent_searches = ctx.search_controller.record_recent(&q);
-            ctx.search_controller.dropdown_open = false;
-            *ctx.catalog_query = q.clone();
-            *ctx.active_tab = GuiTab::Search;
-            ctx.search_controller.start_catalog(&q, ctx.catalog_filter);
-        }
     });
-    if search_resp.response.clicked()
-        || ui
-            .ctx()
-            .memory(|m| m.has_focus(egui::Id::new("dalga_global_search_input")))
-    {
+    if out.cleared {
+        ctx.search_controller.clear_query();
+        ctx.catalog_query.clear();
+    } else if query_buf != ctx.search_controller.query {
+        ctx.search_controller
+            .on_query_change(&query_buf, ctx.now_ms);
+        if !ctx.uses_youtube {
+            ctx.search_controller.live_loading = false;
+        }
+    }
+    let gained = !had_focus && ui.ctx().memory(|m| m.has_focus(field_id));
+    if ctx.focus_search_once || search_resp.response.clicked() || gained {
         ctx.search_controller.dropdown_open = true;
     }
-    let due = ctx.search_controller.poll_due(ctx.now_ms);
-    if let Some((req_id, query)) = due.fetch_suggestions {
-        let _ = ctx
-            .cmd_tx
-            .send(WorkerCmd::FetchSearchSuggestions { req_id, query });
+    if out.submitted
+        && !query_buf.trim().is_empty()
+        && ctx.search_controller.highlighted_idx.is_none()
+    {
+        let q = query_buf.trim().to_string();
+        ctx.gui_config.recent_searches = ctx.search_controller.record_recent(&q);
+        ctx.search_controller.dropdown_open = false;
+        *ctx.catalog_query = q.clone();
+        *ctx.active_tab = GuiTab::Search;
+        if ctx.uses_youtube {
+            ctx.search_controller.start_catalog(&q, ctx.catalog_filter);
+        }
     }
-    if let Some((req_id, query)) = due.fetch_live {
-        let _ = ctx
-            .cmd_tx
-            .send(WorkerCmd::SearchInstantLive { req_id, query });
+    if ctx.uses_youtube {
+        ctx.search_controller.send_due(true, ctx.now_ms, ctx.cmd_tx);
     }
     search_resp.response.rect
 }

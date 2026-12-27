@@ -3,7 +3,7 @@ use eframe::egui;
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, tr};
 use crate::playback_ops::{PlayAction, dispatch_play_actions};
-use crate::state::{AsyncState, GuiTab, SidebarSearchMode, WorkerCmd};
+use crate::state::{AsyncState, GuiTab, WorkerCmd};
 use crate::tab_bar::show_tab_bar;
 use crate::views;
 
@@ -94,33 +94,17 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         GuiTab::Watch => views::watch::show(ui, app),
         GuiTab::Download => views::download::show(ui, app),
         GuiTab::Search => {
-            let lang = app.lang();
-            views::browse_rows::RowListContext::stash_for_search(ui.ctx(), app);
-            let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
-            pending_actions = views::search::show(
-                ui,
-                lang,
-                &mut app.catalog_query,
-                &mut app.catalog_filter,
-                &mut app.catalog_results,
-                &mut app.search_controller,
-                playlists,
-                &mut app.sync_queue,
-                &mut app.artwork,
-                &mut app.toast,
-                &app.cmd_tx,
-            );
-            views::browse_rows::RowListContext::clear(ui.ctx());
+            pending_actions = views::search::show_tab(ui, app);
         }
         GuiTab::QueueLyrics => {
             pending_actions = views::queue_lyrics::show(ui, app);
         }
         GuiTab::Inspector => {
-            // A long playlist still loading: show what has arrived, without any edit action.
-            let searching_all = app.sidebar_search_mode == SidebarSearchMode::AllTracks
-                && !app.sidebar_filter.trim().is_empty();
+            // Organizer opens ONLY on explicit user click (sidebar Organizer button or Studio menu),
+            // never from typing in a search or filter field (V8).
+            let organizer_open = views::repertoire_tree::is_open(ui.ctx());
             let preview = sel_id
-                .filter(|_| draft_active.is_none() && !searching_all)
+                .filter(|_| draft_active.is_none() && !organizer_open)
                 .and_then(|id| app.draft_cache.preview(id))
                 .map(|p| std::sync::Arc::clone(&p.playlist));
             if let Some(page) = preview {
@@ -141,10 +125,14 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                         app.draft_cache.preview_played(id, list);
                     }
                 }
-            } else if searching_all {
+            } else if organizer_open {
+                let lang = app.lang();
+                let pal = app.theme_state.palette;
                 let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
                 pending_actions = views::repertoire_tree::show(
                     ui,
+                    lang,
+                    &pal,
                     &mut app.sidebar_filter,
                     &mut app.sidebar_search_mode,
                     playlists,

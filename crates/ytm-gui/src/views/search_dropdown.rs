@@ -1,22 +1,35 @@
+//! V2 instant search dropdown anchored below the top-bar search input (V8).
+//!
+//! Shows cached matches in fixed sections: Your library, Local files, Radio, and YouTube
+//! strictly below them so rows already shown never jump when YouTube responds.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::mpsc::Sender;
+
 use eframe::egui;
-use ytm_core::SearchFilter;
+use ytm_core::{Playlist, PlaylistSummary, SearchFilter};
+use ytm_store::LocalTrack;
+
+#[path = "search_dropdown_items.rs"]
+mod items;
 
 use crate::i18n::{Key, ResolvedLang, tr, txt};
-use crate::icons::{Icon, paint_icon};
+use crate::icons::Icon;
 use crate::playback_ops::PlayAction;
+use crate::radio_state::RadioState;
 use crate::search_controller::SearchController;
-use crate::state::GuiTab;
+use crate::state::{GuiTab, WorkerCmd};
+use crate::sync_queue::SyncQueue;
 use crate::theme::Palette;
+use crate::tokens;
 
-#[derive(Clone)]
-enum DropdownItem {
-    Query(String),
-    MyLibrary(String),
-    LocalTrack(ytm_store::LocalTrack),
-    Track(ytm_core::Track),
-    Browse(String),
-}
+use items::{
+    DispatchArgs, DropdownItem, DropdownRow, build_entries, dispatch_item, render_section_label,
+    render_yt_status_footer,
+};
 
+/// Borrowed state for [`show_search_dropdown`].
 pub struct SearchDropdownCtx<'a> {
     pub anchor_rect: egui::Rect,
     pub ctrl: &'a mut SearchController,
@@ -26,122 +39,37 @@ pub struct SearchDropdownCtx<'a> {
     pub catalog_filter: SearchFilter,
     pub active_tab: &'a mut GuiTab,
     pub recent_persisted: &'a mut Vec<String>,
-    pub local_tracks: &'a [ytm_store::LocalTrack],
+    pub local_tracks: &'a Arc<[LocalTrack]>,
+    pub playlists: &'a [PlaylistSummary],
+    pub playlist_cache: &'a HashMap<String, Playlist>,
+    pub sync_queue: &'a SyncQueue,
+    pub radio: &'a RadioState,
+    pub uses_youtube: bool,
+    pub no_account: bool,
+    pub offline_mode: bool,
+    pub selected_playlist_id: &'a mut Option<String>,
+    pub loading_playlists: &'a mut HashSet<String>,
+    pub now_ms: u64,
+    pub cmd_tx: &'a Sender<WorkerCmd>,
 }
 
 /// Render the instant search dropdown anchored directly below the top-bar search input.
 pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> Vec<PlayAction> {
-    let SearchDropdownCtx {
-        anchor_rect,
-        ctrl,
-        palette,
-        lang,
-        catalog_query,
-        catalog_filter,
-        active_tab,
-        recent_persisted,
-        local_tracks,
-    } = dd;
     let mut actions = Vec::new();
-    if !ctrl.dropdown_open || !anchor_rect.is_positive() {
+    if !dd.ctrl.dropdown_open || !dd.anchor_rect.is_positive() {
         return actions;
     }
 
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        ctrl.dropdown_open = false;
-        ctrl.highlighted_idx = None;
+        dd.ctrl.dropdown_open = false;
+        dd.ctrl.highlighted_idx = None;
         return actions;
     }
 
-    let mut entries: Vec<(String, String, DropdownItem)> = Vec::new();
-    if ctrl.query.trim().is_empty() {
-        for q in ctrl.recent_queries.iter().take(6) {
-            entries.push((
-                tr(lang, Key::SearchRecent).to_string(),
-                q.clone(),
-                DropdownItem::Query(q.clone()),
-            ));
-        }
-    } else {
-        let trimmed = ctrl.query.trim().to_string();
-        entries.push((
-            txt(lang, "Kitaplığım", "My Library").to_string(),
-            format!(
-                "{} \"{trimmed}\"",
-                txt(
-                    lang,
-                    "Listelerimde ve albümlerimde ara:",
-                    "Search personal playlists & saved albums:"
-                )
-            ),
-            DropdownItem::MyLibrary(trimmed.clone()),
-        ));
-        for lt in crate::local_state::search_local_cached(local_tracks, &trimmed, 4) {
-            entries.push((
-                "Local".to_string(),
-                format!("{} — {}", lt.title, lt.artist),
-                DropdownItem::LocalTrack(lt.clone()),
-            ));
-        }
-        for s in ctrl.suggestions.iter().take(4) {
-            entries.push((
-                tr(lang, Key::SearchSuggestions).to_string(),
-                s.clone(),
-                DropdownItem::Query(s.clone()),
-            ));
-        }
-        let preview = ctrl.grouped_preview();
-        if let Some(card) = preview.top_card {
-            if let Some(bid) = &card.browse_id {
-                entries.push((
-                    tr(lang, Key::SearchTopMatch).to_string(),
-                    format!("{} — {}", card.title, card.subtitle),
-                    DropdownItem::Browse(bid.clone()),
-                ));
-            }
-        } else if let Some(track) = preview.top_track {
-            entries.push((
-                tr(lang, Key::SearchTopMatch).to_string(),
-                format!(
-                    "{} — {}",
-                    track.title,
-                    track.primary_artist_name().unwrap_or("-")
-                ),
-                DropdownItem::Track(track.clone()),
-            ));
-        }
-        for track in preview.songs {
-            entries.push((
-                tr(lang, Key::SearchSongs).to_string(),
-                format!(
-                    "{} — {}",
-                    track.title,
-                    track.primary_artist_name().unwrap_or("-")
-                ),
-                DropdownItem::Track(track.clone()),
-            ));
-        }
-        if let Some(artist) = preview.artist
-            && let Some(bid) = &artist.browse_id
-        {
-            entries.push((
-                tr(lang, Key::SearchArtist).to_string(),
-                artist.title.clone(),
-                DropdownItem::Browse(bid.clone()),
-            ));
-        }
-        if let Some(album) = preview.album
-            && let Some(bid) = &album.browse_id
-        {
-            entries.push((
-                tr(lang, Key::SearchAlbum).to_string(),
-                format!("{} — {}", album.title, album.subtitle),
-                DropdownItem::Browse(bid.clone()),
-            ));
-        }
-    }
-
-    if entries.is_empty() {
+    let trimmed = dd.ctrl.query.trim().to_string();
+    let entries = build_entries(ctx, &dd, &trimmed);
+    let show_yt_section = !trimmed.is_empty() && dd.uses_youtube;
+    if entries.is_empty() && !show_yt_section {
         return actions;
     }
 
@@ -152,123 +80,212 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
             i.key_pressed(egui::Key::Enter),
         )
     });
-    if down {
-        ctrl.highlighted_idx = Some(ctrl.highlighted_idx.map_or(0, |i| (i + 1) % entries.len()));
-    } else if up {
-        ctrl.highlighted_idx = Some(match ctrl.highlighted_idx {
-            Some(0) | None => entries.len() - 1,
-            Some(i) => i - 1,
-        });
+    if !entries.is_empty() {
+        if down {
+            dd.ctrl.highlighted_idx = Some(
+                dd.ctrl
+                    .highlighted_idx
+                    .map_or(0, |i| (i + 1) % entries.len()),
+            );
+        } else if up {
+            dd.ctrl.highlighted_idx = Some(match dd.ctrl.highlighted_idx {
+                Some(0) | None => entries.len() - 1,
+                Some(i) => i - 1,
+            });
+        }
+    } else {
+        dd.ctrl.highlighted_idx = None;
     }
 
     let mut chosen: Option<DropdownItem> = None;
     if enter
-        && let Some(idx) = ctrl
-            .highlighted_idx
-            .and_then(|i| entries.get(i).map(|e| e.2.clone()))
+        && let Some(idx) = dd.ctrl.highlighted_idx
+        && let Some(row) = entries.get(idx)
     {
-        chosen = Some(idx);
+        chosen = Some(row.item.clone());
     }
 
-    let pos = egui::pos2(anchor_rect.left(), anchor_rect.bottom() + 4.0);
+    let screen = ctx.screen_rect();
+    let margin = tokens::SPACE_MD;
+    let max_w = (screen.width() - margin * 2.0).max(160.0);
+    let dd_w = dd.anchor_rect.width().max(320.0).min(max_w);
+    let left = dd.anchor_rect.left().clamp(
+        screen.left() + margin,
+        (screen.right() - margin - dd_w).max(screen.left() + margin),
+    );
+    let top = dd.anchor_rect.bottom() + tokens::SPACE_XS;
+    let max_h = (screen.bottom() - top - margin).max(96.0);
+    let mut retry_live = false;
+
     let area_resp = egui::Area::new(egui::Id::new("dalga_instant_search_dropdown"))
         .order(egui::Order::Foreground)
-        .fixed_pos(pos)
+        .fixed_pos(egui::pos2(left, top))
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
-                .fill(palette.bg_panel)
-                .stroke(egui::Stroke::new(1.0_f32, palette.border_subtle))
-                .corner_radius(6.0)
-                .inner_margin(8.0)
+                .fill(dd.palette.bg_elevated)
+                .stroke(egui::Stroke::new(1.0_f32, dd.palette.border_subtle))
+                .corner_radius(tokens::RADIUS_OVERLAY)
+                .inner_margin(tokens::SPACE_MD)
                 .show(ui, |ui| {
-                    ui.set_width(anchor_rect.width().max(340.0));
-                    let mut last_group = String::new();
-                    for (idx, (group, label, item)) in entries.iter().enumerate() {
-                        if *group != last_group {
-                            if !last_group.is_empty() {
-                                ui.separator();
-                            }
-                            ui.colored_label(
-                                palette.text_muted,
-                                egui::RichText::new(group).small().strong(),
-                            );
-                            last_group = group.clone();
-                        }
-                        let selected = ctrl.highlighted_idx == Some(idx);
-                        let icon = match item {
-                            DropdownItem::Query(_) => Icon::Search,
-                            DropdownItem::MyLibrary(_) => Icon::Search,
-                            DropdownItem::LocalTrack(_) => Icon::Music,
-                            DropdownItem::Track(_) => Icon::Play,
-                            DropdownItem::Browse(_) => Icon::ExternalLink,
-                        };
-                        ui.horizontal(|ui| {
-                            paint_icon(ui, icon, 13.0, palette.text_muted);
-                            let row = ui.selectable_label(selected, label);
-                            if let DropdownItem::Track(track) = item {
-                                crate::play_ahead::mark(&row, &track.video_id);
-                                if selected {
-                                    crate::play_ahead::mark_focused(ui.ctx(), &track.video_id);
+                    ui.set_width((dd_w - tokens::SPACE_MD * 2.0).max(120.0));
+                    ui.set_max_height(max_h);
+                    egui::ScrollArea::vertical()
+                        .id_salt("dalga_search_dd_scroll")
+                        .max_height((max_h - 32.0).max(60.0))
+                        .show(ui, |ui| {
+                            let yt_sec = txt(dd.lang, "YouTube Music", "YouTube Music");
+                            let mut last_section = "";
+                            let mut yt_header_shown = false;
+
+                            for (idx, row) in entries.iter().enumerate() {
+                                if row.section != last_section {
+                                    if !last_section.is_empty() {
+                                        ui.add_space(tokens::SPACE_XS);
+                                    }
+                                    render_section_label(ui, dd.palette, row.section);
+                                    last_section = row.section;
+                                    if row.section == yt_sec {
+                                        yt_header_shown = true;
+                                    }
+                                }
+                                let selected = dd.ctrl.highlighted_idx == Some(idx);
+                                if render_dropdown_row(ui, dd.palette, row, selected) {
+                                    chosen = Some(row.item.clone());
                                 }
                             }
-                            if row.clicked() {
-                                chosen = Some(item.clone());
+
+                            if show_yt_section {
+                                render_yt_status_footer(
+                                    ui,
+                                    dd.lang,
+                                    dd.palette,
+                                    dd.ctrl,
+                                    dd.no_account,
+                                    dd.offline_mode,
+                                    yt_header_shown,
+                                    !last_section.is_empty(),
+                                    &mut chosen,
+                                    &mut retry_live,
+                                );
                             }
                         });
-                    }
-                    ui.separator();
-                    ui.colored_label(
-                        palette.text_muted,
-                        egui::RichText::new(tr(lang, Key::SearchEnterHint)).small(),
+                    ui.add_space(tokens::SPACE_XS);
+                    ui.label(
+                        egui::RichText::new(tr(dd.lang, Key::SearchEnterHint))
+                            .size(tokens::FONT_CAPTION)
+                            .color(dd.palette.text_subtle),
                     );
                 });
         })
         .response;
 
+    if retry_live && let Some((req_id, query)) = dd.ctrl.retry_live(dd.now_ms) {
+        let _ = dd
+            .cmd_tx
+            .send(WorkerCmd::SearchInstantLive { req_id, query });
+    }
+
     if let Some(item) = chosen {
-        ctrl.dropdown_open = false;
-        ctrl.highlighted_idx = None;
-        match item {
-            DropdownItem::Query(q) => {
-                ctrl.query = q.clone();
-                *recent_persisted = ctrl.record_recent(&q);
-                *catalog_query = q.clone();
-                *active_tab = GuiTab::Search;
-                ctrl.start_catalog(&q, catalog_filter);
-            }
-            DropdownItem::Track(t) => {
-                let q = ctrl.query.trim().to_string();
-                *recent_persisted = ctrl.record_recent(&q);
-                actions.push(PlayAction::PlayFromOrigin {
-                    tracks: vec![t],
-                    origin: crate::play_origin::ListOrigin::Search { query: q },
-                    start_idx: 0,
-                });
-            }
-            DropdownItem::Browse(bid) => {
-                *recent_persisted = ctrl.record_recent(&ctrl.query.clone());
-                actions.push(PlayAction::OpenBrowse(bid));
-            }
-            DropdownItem::MyLibrary(q) => {
-                *recent_persisted = ctrl.record_recent(&q);
-                actions.push(PlayAction::SearchMyLibrary(q));
-            }
-            DropdownItem::LocalTrack(lt) => {
-                *recent_persisted = ctrl.record_recent(&ctrl.query.clone());
-                actions.push(PlayAction::PlayLocalTrack(lt));
-            }
-        }
+        dd.ctrl.dropdown_open = false;
+        dd.ctrl.highlighted_idx = None;
+        let mut d = DispatchArgs {
+            ctrl: dd.ctrl,
+            catalog_query: dd.catalog_query,
+            catalog_filter: dd.catalog_filter,
+            active_tab: dd.active_tab,
+            recent_persisted: dd.recent_persisted,
+            selected_playlist_id: dd.selected_playlist_id,
+            loading_playlists: dd.loading_playlists,
+            playlist_cache: dd.playlist_cache,
+            uses_youtube: dd.uses_youtube,
+            cmd_tx: dd.cmd_tx,
+            actions: &mut actions,
+        };
+        dispatch_item(item, &mut d);
         return actions;
     }
 
     if ctx.input(|i| i.pointer.any_pressed())
         && let Some(ptr) = ctx.pointer_interact_pos()
         && !area_resp.rect.contains(ptr)
-        && !anchor_rect.contains(ptr)
+        && !dd.anchor_rect.contains(ptr)
     {
-        ctrl.dropdown_open = false;
-        ctrl.highlighted_idx = None;
+        dd.ctrl.dropdown_open = false;
+        dd.ctrl.highlighted_idx = None;
     }
 
     actions
+}
+
+fn render_dropdown_row(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    row: &DropdownRow,
+    selected: bool,
+) -> bool {
+    let icon = match &row.item {
+        DropdownItem::Query(_) => Icon::Search,
+        DropdownItem::LibraryPlaylist(_) => Icon::ListMusic,
+        DropdownItem::LibraryTrack { .. } | DropdownItem::LocalTrack(_) => Icon::Music,
+        DropdownItem::RadioStation(_) => Icon::Radio,
+        DropdownItem::Track(_) => Icon::Play,
+        DropdownItem::Browse(_) => Icon::Layers,
+        DropdownItem::ConnectAccount => Icon::ExternalLink,
+    };
+    let h = 28.0;
+    let w = ui.available_width().max(80.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+    if selected || resp.hovered() {
+        let fill = if selected {
+            pal.selection_bg
+        } else {
+            pal.bg_hover
+        };
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(tokens::RADIUS_CONTROL), fill);
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+    }
+    let ic_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 12.0, rect.center().y),
+        egui::Vec2::splat(tokens::ICON_SM),
+    );
+    icon.image(tokens::ICON_SM, pal.text_muted)
+        .paint_at(ui, ic_rect);
+    let text = if row.sub.is_empty() {
+        row.label.clone()
+    } else {
+        format!("{} — {}", row.label, row.sub)
+    };
+    let mut job = egui::text::LayoutJob::single_section(
+        text,
+        egui::TextFormat {
+            font_id: egui::FontId::proportional(tokens::FONT_BODY),
+            color: pal.text_primary,
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: (rect.width() - 32.0).max(20.0),
+        max_rows: 1,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    let galley = ui.fonts(|f| f.layout_job(job));
+    ui.painter().galley(
+        egui::pos2(rect.left() + 26.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        pal.text_primary,
+    );
+    if let DropdownItem::Track(t) | DropdownItem::LibraryTrack { track: t, .. } = &row.item {
+        crate::play_ahead::mark(&resp, &t.video_id);
+        if selected {
+            crate::play_ahead::mark_focused(ui.ctx(), &t.video_id);
+        }
+    }
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, &row.label)
+    });
+    resp.clicked()
 }
