@@ -71,7 +71,8 @@ ytm-cli (`dalga-cli` + Ratatui TUI)                        ──┼──> ytm-
 - `main.rs`, `lib.rs`, `cli.rs`, `config.rs`, `runner.rs`, `mutations.rs`, `restore.rs`, `render.rs`, `tui.rs`, `tui_render.rs`.
 
 ### `crates/ytm-gui/src/`
-- **App Shell & Navigation:** `main.rs`, `lib.rs` (Wayland `vsync` guard + window icon), `app.rs` (`YtmGuiApp`), `app_frame.rs` (`sync_theme_and_input`, `finish_frame`), `frame_schedule.rs` (when an idle window wakes itself), `transport.rs` (play/pause, media keys), `system_status.rs` (areas in the status popup), `app_events.rs` (`apply_worker_event`), `tab_bar.rs`, `tab_router.rs`, `overlays.rs`, `navigation.rs`, `interaction.rs`, `shortcuts.rs`, `command_palette.rs`, `sidebar.rs`.
+- **App Shell & Navigation:** `main.rs`, `lib.rs` (Wayland `vsync` guard + window icon), `app.rs` (`YtmGuiApp`), `app_frame.rs` (`sync_theme_and_input`, `finish_frame`), `frame_schedule.rs` (when an idle window wakes itself), `transport.rs` (play/pause, media keys), `system_status.rs` (areas in the status popup), `app_events.rs` (`apply_worker_event`), `tab_bar.rs`, `tab_router.rs`, `overlays.rs`, `navigation.rs`, `interaction.rs`, `shortcuts.rs`, `command_palette.rs`, `sidebar*.rs`.
+- **V2 Shell & Navigation:** `app_shell.rs` (draws the top bar, sidebar, drawers and page, then the floating player), `top_bar.rs`, `studio_menu.rs`, `nav_history.rs` (Back/Forward with searches and local pages), `play_origin.rs` + `play_queue_origin.rs` (which list a queued track came from), `reveal*.rs` (from a title, artist or album to its place), `tokens.rs` + `theme_palette.rs` (metrics and colour roles).
 - **Tray, Window Lifecycle & Mini Player:** `tray.rs` (`TrayBackend`, `TrayController`), `tray_linux.rs` (`ksni`), `tray_windows.rs` (`tray-icon`), `window_lifecycle.rs` (`resolve_close_request`), `mini_player.rs` (edge snap, monitor clamping, idle opacity).
 - **Brand, Theme & Icons:** `brand.rs` (centralized `Dalga` strings & embedded Concept A logos), `contracts.rs` (`ThemeMode`, `AccentPalette`, `UiLang`, `MiniPlayerMode`, `CloseAction`, `StatusPriority`, `StatusMessage`), `theme.rs`, `icons.rs`.
 - **Credentials & Config:** `auth_store.rs` (`0600` `auth.json` primary, `YTM_USE_SECRET_SERVICE=1` opt-in, `$XDG_RUNTIME_DIR` tmpfs `mpv` cookie jar).
@@ -88,6 +89,7 @@ ytm-cli (`dalga-cli` + Ratatui TUI)                        ──┼──> ytm-
   - `worker_media.rs`, `worker_jobs.rs`, `worker_plans.rs`, `worker_exec.rs`, `worker_sync.rs`, `worker_sync_ops.rs`.
 - **Views (`views/`):**
   - Core & Home: `auth.rs`, `browse.rs`, `home_cards.rs`, `search.rs`, `search_dropdown.rs`, `queue_lyrics.rs`, `player_bar.rs`, `mini_player_view.rs` (window and its height), `mini_player_contents.rs`, `mini_player_search.rs`, `menu_layout.rs` (menu sections and scrolling), `settings.rs`, `components.rs`, `context_menu.rs`, `context_menu_model.rs`.
+  - Shared V2 widgets: `buttons.rs`, `track_row*.rs` (one row for every track list), `metadata_links.rs`, `tool_frame.rs` (Studio tools and settings rows), `player_bar_*.rs` (floating player), `search_*.rs` (sections of the one search), `home_*.rs`, `radio_*.rs`, `local_library_*.rs`, `settings_*.rs`.
   - Library & Repertoire: `inspect.rs`, `inspect_toolbar.rs`, `inspect_helpers.rs`, `inspect_rows.rs`, `inspect_actions.rs`, `inspect_sort.rs`, `repertoire_tree.rs`, `repertoire_target.rs`, `repertoire_batch.rs`, `split_diff.rs`, `split_pane.rs`.
   - Studio & Safety: `dedupe.rs`, `sort.rs`, `set_ops.rs`, `health.rs`, `genres_snapshots.rs`, `sync.rs`.
 

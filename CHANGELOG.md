@@ -5,9 +5,11 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ## [Unreleased]
 
+## [v0.9.0] — 2026-12-27
+
 ### Added
 
-- **New layout (V2, in progress):** one left sidebar replaces the seven top tabs, and becomes a drawer in narrow windows. The Settings gear is always visible (`Ctrl+,`). Maintenance tools live in a separate Studio.
+- **New layout (V2):** one left sidebar replaces the seven top tabs, and becomes a drawer in narrow windows. The Settings gear is always visible (`Ctrl+,`). Maintenance tools live in a separate Studio.
 - **Floating player:** it is centred over the page and drops controls as the window narrows. Effects, speed, sleep timer and "add to playlist" moved into its `…` menu. The Mini Player has the same look.
 - **Links:** the title in the player goes to the track's place in the list it plays from; each artist and album opens its own page.
 - **New playlist page and track rows:** cover, short header, filter, and one `…` menu instead of a play button on every row. Columns can be chosen, including compact rows.
@@ -30,9 +32,21 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 - **Windows media panel and media keys:** the panel shows one Dalga entry with title, artist and cover. Before, mpv added its own entry (raw stream name, no next/previous) in front of it. A loading track is shown as playing, and the position slider moves and can be dragged.
 - **Windows, hidden to the tray:** media keys, tray commands and the step to the next track work without opening the window, and playback there no longer uses a full CPU core.
 - An unreadable cover no longer keeps the old title in the media panel.
+- **Back and Forward** also restore searches, their filter and open local albums or artists.
+- **Search without an account** shows local files and radio instead of the sign-in card, and sends nothing to YouTube.
+- **Keyboard:** Space in a playlist only changes the selection, and Escape closes one layer at a time. `Ctrl+Enter` opens the review first and does nothing while typing.
+- **Linux:** links in the Mini Player bring back the hidden main window.
 - **Menus:** the player bar's "•••" menu and the track context menu no longer open submenus on top of their own entries; groups unfold inside the menu, which scrolls when it is taller than the window. Long playlist lists scroll too, and a reopened menu starts at the top. These menus' remaining English texts follow the interface language.
 - **Mini Player layout:** the window is as tall as its contents, whatever size was saved (the old default was too small too), so the controls are no longer cut off. Long search results are shortened, and the progress slider uses the free width.
 - **Windows, Mini Player with the main window hidden to the tray:** it redraws and reacts to the mouse; before, it stayed frozen and used a full CPU core.
+
+### Performance
+
+- Long playlists and local libraries: no list copies or scans the whole library for every frame any more.
+
+### Known issues
+
+- Windows shows mpv's icon next to "Dalga" in the volume mixer.
 
 ## [v0.8.0] — 2026-12-26
 
