@@ -5,6 +5,8 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ## [Unreleased]
 
+## [v0.10.0] — 2026-12-27
+
 ### Added
 
 - **Lyrics for local files:** a `.lrc` or `.ttml` file next to the song, then the lyrics stored in the song file, then LRCLIB.
@@ -14,12 +16,13 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ### Changed
 
-- **Lyrics look:** large calm lines, the current one bright. Source, timing, text size, copy and reload moved into one `…` menu.
+- **Lyrics look:** large, calm, centred lines, the current one bright. Source, timing, text size, copy and reload moved into one `…` menu.
 - **Queue and Lyrics** are two tabs in narrow windows.
 
 ### Fixed
 
 - **Windows volume mixer:** Dalga's own icon instead of mpv's.
+- **Lyrics and Queue drawer:** the list was cut off above an empty strip at the bottom; it now uses the full height.
 - **Queue header:** the title no longer runs into the buttons in narrow windows.
 - **Changing tracks** drops lyrics requests still running for the previous one.
 

@@ -2,6 +2,7 @@
 //!
 //! Only visible rows are laid out and painted. Galleys use `Color32::PLACEHOLDER` so the same
 //! cached `Arc<Galley>` renders in past, upcoming, active, or hovered colors with zero re-layout.
+//! They are centre-aligned: paint them at the column's centre x.
 
 use std::sync::Arc;
 
@@ -131,6 +132,7 @@ impl TimedLayoutCache {
                 },
             );
             job.wrap.max_width = wrap_w;
+            job.halign = egui::Align::Center;
             f.layout_job(job)
         });
         let measured_h = galley.size().y.max(font_pt * 1.15);
@@ -177,6 +179,7 @@ impl TimedLayoutCache {
         let font = FontId::proportional(font_pt);
         let mut job = egui::text::LayoutJob::default();
         job.wrap.max_width = width_px as f32;
+        job.halign = egui::Align::Center;
         for (part, color) in [
             (&text[..split], pal.playing_accent),
             (&text[split..], pal.text_primary),
@@ -300,6 +303,7 @@ impl PlainLayoutCache {
                 },
             );
             job.wrap.max_width = wrap_w;
+            job.halign = egui::Align::Center;
             f.layout_job(job)
         });
         let measured_h = galley.size().y.max(font_pt * 1.2);

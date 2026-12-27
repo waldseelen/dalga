@@ -1,8 +1,8 @@
 //! Persistent right Queue / Lyrics drawer.
 //!
 //! At wide content widths it docks as a `SidePanel`. At narrow widths it floats as an overlay
-//! `egui::Area` so it never squeezes the page, closes with `Escape`, and keeps its bottom content
-//! clear of the floating player bar (`tokens::PLAYER_CLEARANCE`).
+//! `egui::Area` so it never squeezes the page, closes with `Escape`, and ends above the
+//! floating player bar (`tokens::PLAYER_CLEARANCE`).
 
 use eframe::egui::{self, Margin, Rect, Stroke, Vec2};
 
@@ -112,13 +112,14 @@ pub fn show_right_drawer(ctx: &egui::Context, app: &mut YtmGuiApp, lang: Resolve
                 });
             });
     } else {
+        // The player floats beside a docked drawer, never over it: use the full height.
         let frame = egui::Frame::side_top_panel(&ctx.style())
             .fill(pal.bg_panel)
             .inner_margin(Margin {
                 left: 12,
                 right: 12,
                 top: 10,
-                bottom: tokens::PLAYER_CLEARANCE.clamp(0.0, f32::from(i8::MAX)) as i8,
+                bottom: 0,
             });
         egui::SidePanel::right("playback_right_drawer")
             .frame(frame)

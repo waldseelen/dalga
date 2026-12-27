@@ -275,3 +275,22 @@ fn paused_lyrics_schedule_no_repaint() {
         "paused lyrics must sleep, got delay={delay:?}"
     );
 }
+
+#[test]
+fn lyric_lines_are_centred_in_the_panel() {
+    let ctx = setup_ctx(1.0);
+    let mut app = app_with_track("vid1");
+    seed_lines(&mut app, "vid1", 40);
+    for width in [280.0, 480.0, 1100.0] {
+        let size = Vec2::new(width, 600.0);
+        let (texts, _) = render_lyrics(&ctx, &mut app, size, egui::RawInput::default());
+        let lines: Vec<_> = texts.iter().filter(|(t, _)| t.contains("lyric")).collect();
+        assert!(!lines.is_empty());
+        for (text, rect) in lines {
+            assert!(
+                (rect.center().x - width / 2.0).abs() < 2.0,
+                "{text}: {rect:?}"
+            );
+        }
+    }
+}

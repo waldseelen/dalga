@@ -49,8 +49,7 @@ pub(super) fn plain_list(ui: &mut egui::Ui, env: &RenderEnv, payload_rev: u64, t
     let cache_id = ui.id().with("lyrics_plain_layout_cache");
     let avail_w = ui.available_width();
     let col_w = avail_w.clamp(120.0, MAX_TEXT_COLUMN_W);
-    let pad_left = ((avail_w - col_w) * 0.5).max(tokens::SPACE_XS);
-    let text_w = (col_w - pad_left.min(tokens::SPACE_MD) - tokens::SPACE_MD).max(100.0);
+    let text_w = (col_w - tokens::SPACE_MD * 2.0).max(100.0);
     let view_h = ui.available_height().max(80.0);
     let top_pad = tokens::SPACE_LG;
     let bottom_pad = tokens::PLAYER_CLEARANCE + tokens::SPACE_XL;
@@ -78,10 +77,7 @@ pub(super) fn plain_list(ui: &mut egui::Ui, env: &RenderEnv, payload_rev: u64, t
                     break;
                 }
                 if let Some(galley) = cache.ensure_galley(ui, idx, text_w, font_pt) {
-                    let pos = Pos2::new(
-                        area_rect.left() + pad_left,
-                        area_rect.top() + top_pad + y_top,
-                    );
+                    let pos = Pos2::new(area_rect.center().x, area_rect.top() + top_pad + y_top);
                     ui.painter().galley(pos, galley, pal.text_primary);
                 }
             }
@@ -196,7 +192,6 @@ pub(super) fn timed_list(
         let y_min = (clip_top - area_rect.top() - top_pad) - OVERSCAN_PT;
         let y_max = (clip_top - area_rect.top() - top_pad) + view_h + OVERSCAN_PT;
         let start = cache.first_visible(y_min);
-        let hover_pad = Vec2::new(ROW_PAD_X, ROW_PAD_Y);
 
         for idx in start..view.len() {
             let y_top = cache.lines[idx].y_top;
@@ -213,13 +208,13 @@ pub(super) fn timed_list(
                 if let Some(t) = tick {
                     out.repaint_in_ms = out.repaint_in_ms.into_iter().chain([t]).min();
                 }
-                let g = ui.fonts(|f| {
-                    f.layout_no_wrap(
-                        label,
-                        egui::FontId::proportional(font_pt * 0.9),
-                        Color32::PLACEHOLDER,
-                    )
-                });
+                let mut job = egui::text::LayoutJob::simple_singleline(
+                    label,
+                    egui::FontId::proportional(font_pt * 0.9),
+                    Color32::PLACEHOLDER,
+                );
+                job.halign = egui::Align::Center;
+                let g = ui.fonts(|f| f.layout_job(job));
                 (g, false)
             } else if is_active && !row.words.is_empty() {
                 out.repaint_in_ms = out
@@ -236,12 +231,9 @@ pub(super) fn timed_list(
                 continue;
             };
 
-            let row_pos = Pos2::new(
-                area_rect.left() + pad_left + ROW_PAD_X,
-                area_rect.top() + top_pad + y_top,
-            );
+            let row_pos = Pos2::new(area_rect.center().x, area_rect.top() + top_pad + y_top);
             let row_rect = Rect::from_min_size(
-                row_pos - hover_pad,
+                Pos2::new(area_rect.left() + pad_left, row_pos.y - ROW_PAD_Y),
                 Vec2::new(col_w.min(avail_w), galley.size().y + ROW_PAD_Y * 2.0),
             );
             let resp = ui
