@@ -301,5 +301,8 @@ fn local_mode_disables_debounce_wakeup_and_stale_catalog_stays_hidden() {
     assert!(!ctrl.is_current_catalog("second", SearchFilter::Top));
 }
 
+#[path = "search_v2_tests.rs"]
+mod v2_tests;
+
 #[path = "search_dropdown_tests.rs"]
 mod dropdown_tests;

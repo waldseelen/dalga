@@ -10,7 +10,7 @@ use crate::artwork::ArtworkCache;
 use crate::i18n::{ResolvedLang, txt};
 use crate::media_source::PlayableItem;
 use crate::navigation::ToastState;
-use crate::play_origin::ListOrigin;
+use crate::play_origin::{ListOrigin, PlayOrigin};
 use crate::playback_ops::PlayAction;
 use crate::reveal::MetadataLinkTarget;
 use crate::sync_queue::SyncQueue;
@@ -43,6 +43,12 @@ impl SearchSelection {
     }
 }
 
+pub(crate) struct PlayWithOrigins {
+    pub tracks: Vec<Track>,
+    pub origins: Vec<PlayOrigin>,
+    pub start_idx: usize,
+}
+
 pub(crate) struct TrackRowEnv<'a> {
     pub lang: ResolvedLang,
     pub pal: &'a Palette,
@@ -55,22 +61,31 @@ pub(crate) struct TrackRowEnv<'a> {
     pub artwork: &'a mut ArtworkCache,
     pub toast: &'a mut Option<ToastState>,
     pub actions: &'a mut Vec<PlayAction>,
+    pub play_with_origins: &'a mut Option<PlayWithOrigins>,
 }
 
 pub(crate) enum OriginRef<'a> {
     Search(&'a str),
-    Playlist(&'a str),
+    PlaylistEntries(&'a [(String, Track)]),
 }
 
-impl OriginRef<'_> {
-    fn to_origin(&self) -> ListOrigin {
-        match *self {
-            Self::Search(query) => ListOrigin::Search {
-                query: query.to_string(),
-            },
-            Self::Playlist(playlist_id) => ListOrigin::YouTubePlaylist {
-                playlist_id: playlist_id.to_string(),
-            },
+fn queue_track_list(list: &[Track], idx: usize, origin: &OriginRef<'_>, env: &mut TrackRowEnv<'_>) {
+    match *origin {
+        OriginRef::Search(query) => {
+            env.actions.push(PlayAction::PlayFromOrigin {
+                tracks: list.to_vec(),
+                origin: ListOrigin::Search {
+                    query: query.to_string(),
+                },
+                start_idx: idx,
+            });
+        }
+        OriginRef::PlaylistEntries(entries) => {
+            *env.play_with_origins = Some(PlayWithOrigins {
+                tracks: list.to_vec(),
+                origins: crate::play_origin::origins_for_playlist_tracks(entries),
+                start_idx: idx,
+            });
         }
     }
 }
@@ -149,20 +164,12 @@ pub(crate) fn render_track_row(
             if play_state != RowPlayState::Idle {
                 env.actions.push(PlayAction::TogglePause);
             } else {
-                env.actions.push(PlayAction::PlayFromOrigin {
-                    tracks: list.to_vec(),
-                    origin: meta.origin.to_origin(),
-                    start_idx: idx,
-                });
+                queue_track_list(list, idx, &meta.origin, env);
             }
         }
         TrackRowAction::RowDoubleClicked => {
             SearchSelection::set(ui.ctx(), meta.row_id);
-            env.actions.push(PlayAction::PlayFromOrigin {
-                tracks: list.to_vec(),
-                origin: meta.origin.to_origin(),
-                start_idx: idx,
-            });
+            queue_track_list(list, idx, &meta.origin, env);
         }
         TrackRowAction::ArtistClicked(artist_idx) => {
             env.actions.push(PlayAction::OpenTrackLink {

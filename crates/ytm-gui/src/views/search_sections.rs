@@ -83,9 +83,9 @@ pub(super) fn render_library_section(
         let lib_tracks = &local.library_track_list;
         for (idx, (pl_id, track)) in local.library_tracks.iter().enumerate() {
             let meta = TrackRowMeta {
-                row_id: ui.id().with(("search_lib_tr", idx, &track.video_id)),
+                row_id: ui.id().with(("search_lib_tr", idx, pl_id, &track.video_id)),
                 number: idx + 1,
-                origin: OriginRef::Playlist(pl_id.as_str()),
+                origin: OriginRef::PlaylistEntries(&local.library_tracks),
                 reveal_scroll: false,
                 reveal_highlight: false,
             };

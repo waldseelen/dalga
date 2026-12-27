@@ -146,7 +146,6 @@ impl GuiTab {
         matches!(
             self,
             Self::Browse
-                | Self::Search
                 | Self::Inspector
                 | Self::Dedupe
                 | Self::SmartRoute

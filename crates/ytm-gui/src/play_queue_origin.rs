@@ -37,6 +37,20 @@ impl PlayQueue {
         self.start_with_items_and_origins(into_items(tracks), origins, start_idx, seed)
     }
 
+    /// Replace queue with `tracks` paired with per-entry `origins`, starting at `start_idx`.
+    pub fn start_with_tracks_and_origins(
+        &mut self,
+        tracks: Vec<Track>,
+        origins: Vec<PlayOrigin>,
+        start_idx: usize,
+        seed: u64,
+    ) -> Option<&PlayableItem> {
+        let items = into_items(tracks);
+        debug_assert_eq!(items.len(), origins.len());
+        let aligned = crate::play_origin::align_origins(&origins, items.len());
+        self.start_with_items_and_origins(items, aligned, start_idx, seed)
+    }
+
     /// Replace queue with source-agnostic `items` played from `origin`, starting at `start_idx`.
     pub fn start_with_items_from(
         &mut self,

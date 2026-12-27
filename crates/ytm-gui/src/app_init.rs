@@ -72,7 +72,7 @@ impl YtmGuiApp {
             lightbox: LightboxState::Closed,
             sync_drawer_open: false,
             catalog_query: String::new(),
-            catalog_filter: ytm_core::SearchFilter::Songs,
+            catalog_filter: ytm_core::SearchFilter::Top,
             catalog_results: AsyncState::Idle,
             lyrics_payload: AsyncState::Idle,
             lyrics_video_id: None,

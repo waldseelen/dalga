@@ -342,3 +342,38 @@ fn select_station_in(app: &mut YtmGuiApp, uuid: &str, sub: RadioSubView) -> bool
         false
     }
 }
+
+/// Called from `WorkerEvent::CatalogSearchResults` to settle a pending Search reveal.
+pub fn on_catalog_loaded(app: &mut YtmGuiApp, query: &str, filter: ytm_core::SearchFilter) {
+    let trimmed = query.trim();
+    let Some(target) = app.reveal.target.as_ref() else {
+        return;
+    };
+    let matches_target = matches!(
+        &target.list,
+        ListOrigin::Search { query: q } if q.trim() == trimmed
+    );
+    if !matches_target || !target.awaiting_load {
+        return;
+    }
+    if !app.search_controller.is_current_catalog(trimmed, filter) {
+        return;
+    }
+    if app.active_tab != GuiTab::Search {
+        app.reveal.target = None;
+        return;
+    }
+    let found = match &app.catalog_results {
+        crate::state::AsyncState::Ready(page) => {
+            target.entry.find_in_track_slice(&page.tracks).is_some()
+        }
+        _ => false,
+    };
+    if found {
+        if let Some(t) = app.reveal.target.as_mut() {
+            t.awaiting_load = false;
+        }
+    } else if let Some(t) = app.reveal.target.take() {
+        open_artist_or_title_fallback(t.fallback_artist.as_ref(), &t.fallback_title, app);
+    }
+}

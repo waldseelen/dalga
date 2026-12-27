@@ -36,7 +36,7 @@ use crate::views::track_row::TrackRowFields;
 
 use matches::{MatchInputs, PAGE_CAPS, cached_matches};
 use plain_rows::{render_radio_row, render_section_heading};
-use rows::TrackRowEnv;
+use rows::{PlayWithOrigins, TrackRowEnv};
 use sections::{render_header, render_library_section, render_local_section};
 use youtube::{YoutubeSectionCtx, render_youtube_section};
 
@@ -55,6 +55,8 @@ const LOCAL_FILTERS: [(SearchFilter, &str, &str); 4] = [
     (SearchFilter::Albums, "Albümler", "Albums"),
     (SearchFilter::Artists, "Sanatçılar", "Artists"),
 ];
+
+const TOP_ONLY_FILTERS: [(SearchFilter, &str, &str); 1] = [(SearchFilter::Top, "Tümü", "All")];
 
 /// Format catalog / live search failures clearly for listeners without technical noise.
 #[must_use]
@@ -126,10 +128,18 @@ pub struct SearchPageCtx<'a> {
 
 /// Render the unified Search page (no second search field; results follow the top bar query).
 pub fn show(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> Vec<PlayAction> {
+    show_with_origins(ui, ctx).0
+}
+
+pub(crate) fn show_with_origins(
+    ui: &mut egui::Ui,
+    ctx: SearchPageCtx<'_>,
+) -> (Vec<PlayAction>, Option<PlayWithOrigins>) {
     let mut actions = Vec::new();
+    let mut play_with_origins = None;
     let active_query = ctx.search.query.trim().to_string();
 
-    if std::mem::take(&mut ctx.search.catalog_started) && ctx.uses_youtube {
+    if std::mem::take(&mut ctx.search.catalog_started) && ctx.uses_youtube && !ctx.no_account {
         *ctx.results = AsyncState::Loading(format!(
             "{} '{}'...",
             txt(ctx.lang, "Aranıyor", "Searching"),
@@ -139,15 +149,12 @@ pub fn show(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> Vec<PlayAction> {
 
     let filters: &[(SearchFilter, &str, &str)] = if ctx.uses_youtube {
         &ALL_FILTERS
-    } else {
+    } else if !ctx.local_tracks.is_empty() {
         &LOCAL_FILTERS
+    } else {
+        &TOP_ONLY_FILTERS
     };
-    if !ctx.uses_youtube
-        && !matches!(
-            *ctx.filter,
-            SearchFilter::Top | SearchFilter::Songs | SearchFilter::Albums | SearchFilter::Artists
-        )
-    {
+    if !filters.iter().any(|(f, _, _)| *f == *ctx.filter) {
         *ctx.filter = SearchFilter::Top;
     }
 
@@ -221,6 +228,7 @@ pub fn show(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> Vec<PlayAction> {
                         artwork: ctx.artwork,
                         toast: ctx.toast,
                         actions: &mut actions,
+                        play_with_origins: &mut play_with_origins,
                     };
 
                     if local_matches.has_library_for(filter, ctx.uses_youtube) {
@@ -281,7 +289,7 @@ pub fn show(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> Vec<PlayAction> {
             });
         });
 
-    if run_filter_search || retry_yt {
+    if (run_filter_search || retry_yt) && ctx.uses_youtube && !ctx.no_account {
         *ctx.catalog_query = active_query.clone();
         ctx.search.start_catalog(&active_query, *ctx.filter);
         ctx.search.catalog_started = false;
@@ -305,7 +313,7 @@ pub fn show(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> Vec<PlayAction> {
         LocalDetail::open(ui.ctx(), detail);
         *ctx.active_tab = GuiTab::LocalLibrary;
     }
-    actions
+    (actions, play_with_origins)
 }
 
 /// Render the unified Search tab directly from `YtmGuiApp` (keeps `tab_router.rs` concise).
@@ -326,7 +334,7 @@ pub fn show_tab(ui: &mut egui::Ui, app: &mut crate::app::YtmGuiApp) -> Vec<PlayA
         _ => None,
     });
     let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
-    show(
+    let (actions, mixed_play) = show_with_origins(
         ui,
         SearchPageCtx {
             lang,
@@ -355,7 +363,20 @@ pub fn show_tab(ui: &mut egui::Ui, app: &mut crate::app::YtmGuiApp) -> Vec<PlayA
             reveal: &mut app.reveal,
             cmd_tx: &app.cmd_tx,
         },
-    )
+    );
+    if let Some(req) = mixed_play {
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(7, |d| d.as_secs());
+        if let Some(item) = app
+            .play_queue
+            .start_with_tracks_and_origins(req.tracks, req.origins, req.start_idx, seed)
+            .cloned()
+        {
+            crate::playback_ops::start_playing_item(&item, app);
+        }
+    }
+    actions
 }
 
 #[cfg(test)]

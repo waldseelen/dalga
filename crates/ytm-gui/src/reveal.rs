@@ -242,20 +242,25 @@ pub fn reveal_entry(item: &PlayableItem, origin: &PlayOrigin, app: &mut YtmGuiAp
             }
         }
         ListOrigin::Search { query } => {
+            let trimmed = query.trim();
+            if trimmed.is_empty() {
+                open_track_link(item, MetadataLinkTarget::Artist(0), app);
+                return;
+            }
             let is_ready = app
                 .search_controller
-                .is_current_catalog(query, app.catalog_filter)
+                .is_current_catalog(trimmed, app.catalog_filter)
                 && matches!(app.catalog_results, AsyncState::Ready(_));
             if is_ready && let Some(page) = app.catalog_results.data() {
                 if origin.entry.find_in_track_slice(&page.tracks).is_some() {
-                    app.catalog_query = query.clone();
+                    app.catalog_query = trimmed.to_string();
                     app.active_tab = GuiTab::Search;
                     app.reveal.target = Some(mk_target(item, origin, now, false));
                 } else {
                     open_track_link(item, MetadataLinkTarget::Artist(0), app);
                 }
             } else {
-                search_catalog_for(query, app);
+                search_catalog_for(trimmed, app);
                 app.reveal.target = Some(mk_target(item, origin, now, true));
             }
         }
@@ -378,6 +383,7 @@ pub fn on_browse_loaded(app: &mut YtmGuiApp, browse_id: &str, result: Result<&Br
 
 #[path = "reveal_helpers.rs"]
 mod helpers;
+pub use helpers::on_catalog_loaded;
 use helpers::{
     browse_contains_entry, mk_target, open_artist_or_title_fallback, open_local_link,
     open_remote_link, reveal_local, reveal_radio, reveal_without_origin, search_catalog_for,
