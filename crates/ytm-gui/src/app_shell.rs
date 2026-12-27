@@ -307,7 +307,7 @@ fn show_drawer_overlay(
     focus_filter: bool,
     running_downloads: usize,
 ) -> SidebarOutcome {
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         app.sidebar_ui.drawer_open = false;
         return SidebarOutcome::default();
     }

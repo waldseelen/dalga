@@ -336,6 +336,18 @@ struct VisibleMemo {
     rows: Arc<[usize]>,
 }
 
+/// Cached row count for `pid` when the visible-row memo matches; `None` if uncached.
+#[must_use]
+pub(crate) fn cached_visible_row_count(ctx: &egui::Context, pl_id: &str) -> Option<usize> {
+    let memo_id = egui::Id::new("inspect_visible_rows");
+    ctx.data(|d| {
+        d.get_temp::<VisibleMemo>(memo_id)
+            .and_then(|memo| memo.playlist.upgrade().map(|p| (p, memo.rows.len())))
+            .filter(|(p, _)| p.id == pl_id)
+            .map(|(_, len)| len)
+    })
+}
+
 /// Indexes into `pl.tracks` after the filter and sort, recomputed only when one of them changes.
 pub(crate) fn visible_rows(
     ctx: &egui::Context,

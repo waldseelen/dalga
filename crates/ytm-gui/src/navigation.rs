@@ -92,6 +92,7 @@ pub struct GlobalInputOutcome {
     pub nav_entry: Option<NavEntry>,
     pub toggle_palette: bool,
     pub toggle_sync_drawer: bool,
+    pub trigger_sync: bool,
     pub toggle_play_pause: bool,
     pub toggle_mute: bool,
     pub toggle_mini_player: bool,
@@ -99,7 +100,7 @@ pub struct GlobalInputOutcome {
     pub open_ytm_at_time: bool,
 }
 
-/// Applies global keyboard shortcuts, zoom, Sync shortcut, Undo/Redo, and Back/Forward navigation.
+/// Applies global keyboard shortcuts, zoom, Undo/Redo, and Back/Forward navigation.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_global_input(
     ctx: &egui::Context,
@@ -110,7 +111,7 @@ pub fn apply_global_input(
     focus_search_once: &mut bool,
     sync_queue: &mut SyncQueue,
     toast: &mut Option<ToastState>,
-    pending_modal: &mut Option<PendingMutation>,
+    _pending_modal: &mut Option<PendingMutation>,
     nav_history: &mut NavHistory,
 ) -> GlobalInputOutcome {
     let g = poll_global_input(ctx);
@@ -119,6 +120,7 @@ pub fn apply_global_input(
         nav_entry: None,
         toggle_palette: g.toggle_palette,
         toggle_sync_drawer: g.toggle_sync_drawer,
+        trigger_sync: g.trigger_sync,
         toggle_play_pause: g.toggle_play_pause,
         toggle_mute: g.toggle_mute,
         toggle_mini_player: g.toggle_mini_player,
@@ -151,21 +153,6 @@ pub fn apply_global_input(
     if let Some(tab) = g.switch_tab {
         *active_tab = tab;
     }
-    if g.trigger_sync && !sync_queue.is_empty() && pending_modal.is_none() {
-        let entries = sync_queue.selected_entries();
-        if !entries.is_empty() {
-            let affected = sync_queue.affected_playlist_ids();
-            *pending_modal = Some(PendingMutation {
-                title: "Confirm Sync to YouTube Music".to_string(),
-                summary: format!(
-                    "Save pre-sync SQLite snapshots for {} playlist(s) and execute {} queued action(s)?",
-                    affected.len(),
-                    entries.len()
-                ),
-                action: ConfirmedMutation::ExecuteSync { entries },
-            });
-        }
-    }
     if g.nav_delta < 0
         && let Some(entry) = nav_history.go_back()
     {
@@ -184,6 +171,41 @@ pub fn apply_global_input(
     out
 }
 
+/// Two-step `Ctrl+Enter` sync shortcut: ignored when a modal, menu, popup or dropdown is open
+/// or when nothing is staged. Opens the review drawer if neither the drawer nor the Changes
+/// (`GuiTab::Sync`) page is visible; otherwise opens the confirmation modal. Never executes directly.
+pub(crate) fn apply_sync_shortcut(
+    overlay_blocking: bool,
+    active_tab: GuiTab,
+    sync_drawer_open: &mut bool,
+    sync_queue: &SyncQueue,
+    pending_modal: &mut Option<PendingMutation>,
+) -> bool {
+    if overlay_blocking || sync_queue.is_empty() || pending_modal.is_some() {
+        return false;
+    }
+    let review_visible = *sync_drawer_open || active_tab == GuiTab::Sync;
+    if !review_visible {
+        *sync_drawer_open = true;
+        return true;
+    }
+    let entries = sync_queue.selected_entries();
+    if entries.is_empty() {
+        return false;
+    }
+    let affected = sync_queue.affected_playlist_ids();
+    *pending_modal = Some(PendingMutation {
+        title: "Confirm Sync to YouTube Music".to_string(),
+        summary: format!(
+            "Save pre-sync SQLite snapshots for {} playlist(s) and execute {} queued action(s)?",
+            affected.len(),
+            entries.len()
+        ),
+        action: ConfirmedMutation::ExecuteSync { entries },
+    });
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,5 +217,73 @@ mod tests {
         assert!(!toast.is_expired(t0 + Duration::from_secs(3)));
         assert!(toast.is_expired(t0 + Duration::from_secs(6)));
         assert_eq!(toast.undo_entry_id, Some(7));
+    }
+
+    #[test]
+    fn sync_shortcut_opens_review_first_then_confirmation_and_respects_overlays() {
+        let mut queue = SyncQueue::default();
+        queue.push(crate::sync_queue::StagedOp::DeletePlaylist {
+            playlist_id: "PL1".into(),
+            playlist_title: "Mix".into(),
+        });
+        let mut drawer = false;
+        let mut modal = None;
+
+        // Ignored while modal/menu/dropdown blocks input.
+        assert!(!apply_sync_shortcut(
+            true,
+            GuiTab::Browse,
+            &mut drawer,
+            &queue,
+            &mut modal
+        ));
+        assert!(!drawer);
+        assert!(modal.is_none());
+
+        // Review closed -> opens review drawer only.
+        assert!(apply_sync_shortcut(
+            false,
+            GuiTab::Browse,
+            &mut drawer,
+            &queue,
+            &mut modal
+        ));
+        assert!(drawer);
+        assert!(modal.is_none());
+
+        // Review visible via drawer -> opens confirmation modal.
+        assert!(apply_sync_shortcut(
+            false,
+            GuiTab::Browse,
+            &mut drawer,
+            &queue,
+            &mut modal
+        ));
+        assert!(modal.is_some());
+
+        // Review visible via Changes/Sync tab -> opens confirmation modal directly.
+        drawer = false;
+        modal = None;
+        assert!(apply_sync_shortcut(
+            false,
+            GuiTab::Sync,
+            &mut drawer,
+            &queue,
+            &mut modal
+        ));
+        assert!(!drawer);
+        assert!(modal.is_some());
+
+        // Empty queue -> ignored.
+        let empty = SyncQueue::default();
+        modal = None;
+        assert!(!apply_sync_shortcut(
+            false,
+            GuiTab::Sync,
+            &mut drawer,
+            &empty,
+            &mut modal
+        ));
+        assert!(modal.is_none());
     }
 }

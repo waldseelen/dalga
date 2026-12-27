@@ -17,7 +17,9 @@ use crate::state::{
 use crate::sync_queue::SyncQueue;
 use crate::theme::Palette;
 use crate::tokens;
-use crate::views::inspect_actions::{apply_row_outcome, handle_table_keyboard};
+use crate::views::inspect_actions::{
+    apply_row_outcome, consume_reveal_for_playlist, handle_table_keyboard,
+};
 use crate::views::inspect_columns::TableColumnId;
 use crate::views::inspect_header::{InspectHeaderEnv, show_playlist_header};
 use crate::views::inspect_helpers::{show_selection_bar, show_sort_stage_bar};
@@ -180,8 +182,7 @@ pub fn show(
 
         let needle = search.trim().to_ascii_lowercase();
         let rows = visible_rows(ui.ctx(), pl, &needle, *sort_state);
-        let visible: Vec<&Track> = rows.iter().map(|&i| &pl.tracks[i]).collect();
-        let reveal_eff = reveal.consume_for_playlist(&pl.id, &visible, std::time::Instant::now());
+        let reveal_eff = consume_reveal_for_playlist(reveal, pl, &rows, std::time::Instant::now());
         if scroll_target_row.is_none() {
             scroll_target_row = reveal_eff.scroll_to;
         }
@@ -191,7 +192,7 @@ pub fn show(
         if let Some(act) = handle_table_keyboard(
             ui.ctx(),
             pl,
-            &visible,
+            &rows,
             editable,
             selected_positions,
             last_clicked,
@@ -250,7 +251,7 @@ pub fn show(
                 lang,
                 pal,
                 pl,
-                visible: &visible,
+                visible: &rows,
                 fields,
                 show_number,
                 editable,

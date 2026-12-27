@@ -1,19 +1,125 @@
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use eframe::egui;
 use ytm_core::{Playlist, Track};
 
 use crate::navigation::ToastState;
+use crate::play_origin::EntryKey;
 use crate::playback_ops::PlayAction;
+use crate::reveal::{
+    REVEAL_HIGHLIGHT_DURATION, REVEAL_TARGET_TTL, RevealHighlight, RevealRowEffect, RevealState,
+};
 use crate::sync_queue::{StagedOp, SyncQueue};
 use crate::views::inspect_helpers::compute_drop_reorder;
 use crate::views::inspect_rows::RowRenderOutcome;
+use crate::views::inspect_sort::cached_visible_row_count;
+
+/// True when a keyboard-focused Inspector row will claim `Space` this frame,
+/// so global playback toggle must leave `Space` unconsumed.
+#[must_use]
+pub(crate) fn space_claims_inspect_row(ctx: &egui::Context, app: &crate::app::YtmGuiApp) -> bool {
+    if app.active_tab != crate::state::GuiTab::Inspector
+        || app.split_state.enabled
+        || app.focus_search_once
+        || ctx.wants_keyboard_input()
+    {
+        return false;
+    }
+    let Some(idx) = app.inspect_focused_row else {
+        return false;
+    };
+    let Some(pid) = app.selected_playlist_id.as_deref() else {
+        return false;
+    };
+    let Some(pl) = app.playlist_cache.get(pid) else {
+        return false;
+    };
+    let visible_len = cached_visible_row_count(ctx, pid).unwrap_or(pl.tracks.len());
+    idx < visible_len
+}
+
+/// Find `entry` inside `rows` (indexes into `pl.tracks`) without allocating `Vec<&Track>`.
+fn find_in_indexed_tracks(entry: &EntryKey, pl: &Playlist, rows: &[usize]) -> Option<usize> {
+    if let Some(svid) = entry.set_video_id.as_deref().filter(|s| !s.is_empty()) {
+        return rows.iter().position(|&ti| {
+            pl.tracks.get(ti).and_then(|t| t.set_video_id.as_deref()) == Some(svid)
+        });
+    }
+    if entry.item_id.is_empty() {
+        return None;
+    }
+    if rows
+        .get(entry.position)
+        .and_then(|&ti| pl.tracks.get(ti))
+        .is_some_and(|t| t.video_id == entry.item_id)
+    {
+        return Some(entry.position);
+    }
+    if let Some(idx) = rows.iter().position(|&ti| {
+        pl.tracks
+            .get(ti)
+            .is_some_and(|t| t.position == entry.position && t.video_id == entry.item_id)
+    }) {
+        return Some(idx);
+    }
+    rows.iter().position(|&ti| {
+        pl.tracks
+            .get(ti)
+            .is_some_and(|t| t.video_id == entry.item_id)
+    })
+}
+
+/// Index-based equivalent of `RevealState::consume_for_playlist` (avoids per-frame `Vec<&Track>`
+/// without modifying `reveal.rs`).
+pub(crate) fn consume_reveal_for_playlist(
+    reveal: &mut RevealState,
+    pl: &Playlist,
+    rows: &[usize],
+    now: Instant,
+) -> RevealRowEffect {
+    let mut effect = RevealRowEffect::default();
+    let playlist_id = pl.id.as_str();
+
+    if let Some(target) = reveal.target.as_ref() {
+        if now.saturating_duration_since(target.requested_at) >= REVEAL_TARGET_TTL {
+            reveal.target = None;
+        } else if target.list.is_playlist(playlist_id) && !target.awaiting_load {
+            if let Some(target) = reveal.target.take()
+                && let Some(idx) = find_in_indexed_tracks(&target.entry, pl, rows)
+            {
+                reveal.highlight = Some(RevealHighlight {
+                    list: target.list,
+                    entry: target.entry,
+                    expires_at: now + REVEAL_HIGHLIGHT_DURATION,
+                });
+                effect.scroll_to = Some(idx);
+                effect.highlight_row = Some(idx);
+                effect.repaint_after = Some(REVEAL_HIGHLIGHT_DURATION);
+                return effect;
+            }
+        } else if !target.list.is_playlist(playlist_id) {
+            reveal.target = None;
+        }
+    }
+
+    if let Some(hl) = reveal.highlight.as_ref() {
+        if now >= hl.expires_at || !hl.list.is_playlist(playlist_id) {
+            reveal.highlight = None;
+        } else {
+            effect.highlight_row = find_in_indexed_tracks(&hl.entry, pl, rows);
+            effect.repaint_after = Some(hl.expires_at.saturating_duration_since(now));
+        }
+    }
+
+    effect
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn handle_table_keyboard(
     ctx: &egui::Context,
     pl: &Playlist,
-    visible: &[&Track],
+    visible: &[usize],
     editable: bool,
     selected_positions: &mut HashSet<usize>,
     last_clicked: &mut Option<usize>,
@@ -26,22 +132,23 @@ pub fn handle_table_keyboard(
     if ctx.wants_keyboard_input() || visible.is_empty() {
         return None;
     }
-    let (ctrl_a, esc, del, up, down, home, end, space, enter) = ctx.input(|i| {
+    let (ctrl_a, esc, del, up, down, home, end, enter) = ctx.input_mut(|i| {
         (
             (i.modifiers.ctrl || i.modifiers.mac_cmd) && i.key_pressed(egui::Key::A),
-            i.key_pressed(egui::Key::Escape),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
             i.key_pressed(egui::Key::ArrowUp),
             i.key_pressed(egui::Key::ArrowDown),
             i.key_pressed(egui::Key::Home),
             i.key_pressed(egui::Key::End),
-            i.key_pressed(egui::Key::Space),
             i.key_pressed(egui::Key::Enter),
         )
     });
+    let space = focused_row.is_some_and(|idx| idx < visible.len())
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
     if ctrl_a {
-        for t in visible {
-            selected_positions.insert(t.position);
+        for &ti in visible {
+            selected_positions.insert(pl.tracks[ti].position);
         }
         *kb_selection = true;
     } else if esc {
@@ -84,7 +191,8 @@ pub fn handle_table_keyboard(
         *scroll_target_row = Some(last);
     } else if space
         && let Some(idx) = *focused_row
-        && let Some(t) = visible.get(idx)
+        && let Some(&ti) = visible.get(idx)
+        && let Some(t) = pl.tracks.get(ti)
     {
         if !selected_positions.remove(&t.position) {
             selected_positions.insert(t.position);
@@ -95,7 +203,7 @@ pub fn handle_table_keyboard(
         *last_clicked = Some(t.position);
     } else if enter && let Some(idx) = *focused_row {
         return Some(PlayAction::PlayFromOrigin {
-            tracks: visible.iter().copied().cloned().collect(),
+            tracks: visible.iter().map(|&ti| pl.tracks[ti].clone()).collect(),
             origin: crate::play_origin::ListOrigin::YouTubePlaylist {
                 playlist_id: pl.id.clone(),
             },

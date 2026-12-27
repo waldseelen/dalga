@@ -127,7 +127,7 @@ pub fn show_drop_prompt(
     let Some(prompt) = drop_prompt.clone() else {
         return;
     };
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         *drop_prompt = None;
         return;
     }
@@ -208,7 +208,7 @@ pub fn show_confirmation_modal(
         return;
     };
     let typed_id = egui::Id::new("delete_confirm_title");
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         ctx.memory_mut(|m| m.data.remove::<String>(typed_id));
         *pending_modal = None;
         return;
@@ -271,6 +271,112 @@ pub fn show_confirmation_modal(
     } else if required_title.is_some() {
         ctx.memory_mut(|m| m.data.insert_temp(typed_id, typed));
     }
+}
+
+/// True when any modal dialog or prompt is open (shared by `Ctrl+Enter` and `Escape` layers).
+#[must_use]
+pub(crate) fn has_blocking_modal(ctx: &egui::Context, app: &crate::app::YtmGuiApp) -> bool {
+    let inspect_confirm = app.selected_playlist_id.as_deref().is_some_and(|pid| {
+        crate::views::inspect_panels::InspectPanels::load(ctx, pid).confirm_delete
+    });
+    app.pending_modal.is_some()
+        || app.meta_modal.is_some()
+        || app.artist_harvest_modal.is_some()
+        || app.palette_open
+        || app.system_check_open
+        || app.mode_picker_open
+        || app.drop_prompt.is_some()
+        || inspect_confirm
+}
+
+/// Close at most one Escape layer in canonical order:
+/// modal -> open menu/popup -> search dropdown -> lightbox -> drawer overlay -> sidebar drawer -> selection.
+pub(crate) fn consume_top_escape_layer(
+    ctx: &egui::Context,
+    app: &mut crate::app::YtmGuiApp,
+) -> bool {
+    if !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        return false;
+    }
+    let handled = if app.pending_modal.take().is_some() {
+        ctx.memory_mut(|m| {
+            m.data
+                .remove::<String>(egui::Id::new("delete_confirm_title"))
+        });
+        true
+    } else if app.meta_modal.take().is_some() || app.artist_harvest_modal.take().is_some() {
+        true
+    } else if app.palette_open {
+        app.palette_open = false;
+        app.palette_query.clear();
+        true
+    } else if app.system_check_open {
+        app.system_check_open = false;
+        if !app.gui_config.system_check_done {
+            app.gui_config.system_check_done = true;
+            let _ = app
+                .cmd_tx
+                .send(WorkerCmd::UpdateGuiConfig(app.gui_config.clone()));
+        }
+        true
+    } else if app.mode_picker_open {
+        if app.gui_config.app_mode.is_some() {
+            app.mode_picker_open = false;
+        }
+        true
+    } else if app.drop_prompt.take().is_some() || close_inspect_delete_modal(ctx, app) {
+        true
+    } else if ctx.memory(|m| m.any_popup_open()) {
+        ctx.memory_mut(|m| m.close_popup());
+        true
+    } else if app.search_controller.dropdown_open && app.search_bar_rect.is_positive() {
+        app.search_controller.dropdown_open = false;
+        app.search_controller.highlighted_idx = None;
+        true
+    } else if app.lightbox.is_open() {
+        app.lightbox.close();
+        true
+    } else if !app.sync_drawer_open && app.right_drawer.is_open() {
+        app.right_drawer = crate::right_drawer::RightDrawerTab::Closed;
+        true
+    } else if crate::sidebar_mode::sidebar_mode_for(
+        ctx.screen_rect().width(),
+        app.gui_config.nav_collapsed,
+    ) == crate::sidebar_mode::SidebarMode::Drawer
+        && app.sidebar_ui.drawer_open
+    {
+        app.sidebar_ui.drawer_open = false;
+        true
+    } else if app.active_tab == crate::state::GuiTab::Inspector
+        && !ctx.wants_keyboard_input()
+        && (!app.inspect_selected.is_empty() || app.inspect_focused_row.is_some())
+    {
+        app.inspect_selected.clear();
+        app.inspect_focused_row = None;
+        if let Some(pid) = app.selected_playlist_id.as_deref() {
+            ctx.data_mut(|d| d.remove::<bool>(egui::Id::new(("inspect_kb_selection", pid))));
+        }
+        true
+    } else {
+        false
+    };
+    if handled {
+        ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    }
+    handled
+}
+
+fn close_inspect_delete_modal(ctx: &egui::Context, app: &crate::app::YtmGuiApp) -> bool {
+    let Some(pid) = app.selected_playlist_id.as_deref() else {
+        return false;
+    };
+    let mut panels = crate::views::inspect_panels::InspectPanels::load(ctx, pid);
+    if !panels.confirm_delete {
+        return false;
+    }
+    panels.confirm_delete = false;
+    panels.save(ctx, pid);
+    true
 }
 
 #[cfg(test)]

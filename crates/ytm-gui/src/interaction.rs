@@ -64,7 +64,7 @@ pub fn decode_global_input(i: &egui::InputState, typing: bool) -> GlobalInput {
                 out.open_ytm = true;
             }
         }
-        if i.key_pressed(egui::Key::Enter) {
+        if i.key_pressed(egui::Key::Enter) && !typing {
             out.trigger_sync = true;
         }
         if i.key_pressed(egui::Key::Z) && !typing {
@@ -317,5 +317,33 @@ mod tests {
         let state_m =
             egui::InputState::default().begin_pass(raw_ctrl_m, false, 1.0, &Default::default());
         assert!(decode_global_input(&state_m, false).toggle_mini_player);
+    }
+
+    #[test]
+    fn ctrl_enter_sync_shortcut_ignored_while_typing() {
+        let raw_ctrl_enter = egui::RawInput {
+            modifiers: egui::Modifiers::CTRL,
+            events: vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::CTRL,
+            }],
+            ..Default::default()
+        };
+        let state_idle = egui::InputState::default().begin_pass(
+            raw_ctrl_enter.clone(),
+            false,
+            1.0,
+            &Default::default(),
+        );
+        assert!(decode_global_input(&state_idle, false).trigger_sync);
+        let state_typing =
+            egui::InputState::default().begin_pass(raw_ctrl_enter, false, 1.0, &Default::default());
+        assert!(
+            !decode_global_input(&state_typing, true).trigger_sync,
+            "Ctrl+Enter must be ignored while typing in a text field"
+        );
     }
 }

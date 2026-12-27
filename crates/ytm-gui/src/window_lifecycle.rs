@@ -170,157 +170,26 @@ pub(crate) fn set_main_window_visible(ctx: &egui::Context, app: &mut YtmGuiApp, 
     tracing::info!(visible, "Main window visibility change requested");
     app.main_window_visible = visible;
     crate::win_hidden_pump::set_hidden(ctx, !visible);
-    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(visible));
+    // Explicitly target ROOT: when called from the mini player's immediate child viewport
+    // callback, `send_viewport_cmd` routes to the mini player instead of the main window.
+    ctx.send_viewport_cmd_to(
+        egui::ViewportId::ROOT,
+        egui::ViewportCommand::Visible(visible),
+    );
     if !visible {
         crate::win_reveal::hide_main_window();
     }
     if visible {
         crate::win_reveal::force_show_and_focus_main_window("set_main_window_visible");
-        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.send_viewport_cmd_to(
+            egui::ViewportId::ROOT,
+            egui::ViewportCommand::Minimized(false),
+        );
+        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
     }
-    ctx.request_repaint();
+    ctx.request_repaint_of(egui::ViewportId::ROOT);
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn close_request_reducer_respects_window_close_action() {
-        use WindowCloseAction::*;
-        // Quit always quits
-        assert_eq!(
-            resolve_close_request(true, true, Quit, false),
-            CloseAction::Quit
-        );
-        assert_eq!(
-            resolve_close_request(true, false, Quit, false),
-            CloseAction::Quit
-        );
-
-        // HideToTray with active tray hides to tray
-        assert_eq!(
-            resolve_close_request(true, true, HideToTray, false),
-            CloseAction::HideToTray
-        );
-        // HideToTray without a working tray falls back to minimize (never quits, never hides)
-        assert_eq!(
-            resolve_close_request(true, false, HideToTray, false),
-            CloseAction::None
-        );
-
-        // Minimize never closes
-        assert_eq!(
-            resolve_close_request(true, true, Minimize, false),
-            CloseAction::None
-        );
-        assert_eq!(
-            resolve_close_request(true, false, Minimize, false),
-            CloseAction::None
-        );
-
-        // HideWindow hides only while a tray can restore it; otherwise minimize
-        assert_eq!(
-            resolve_close_request(true, true, HideWindow, false),
-            CloseAction::HideToTray
-        );
-        assert_eq!(
-            resolve_close_request(true, false, HideWindow, false),
-            CloseAction::None
-        );
-
-        // Explicit quit always quits
-        assert_eq!(
-            resolve_close_request(true, true, HideToTray, true),
-            CloseAction::Quit
-        );
-        assert_eq!(
-            resolve_close_request(true, true, Minimize, true),
-            CloseAction::Quit
-        );
-
-        // No close requested
-        assert_eq!(
-            resolve_close_request(false, true, HideToTray, false),
-            CloseAction::None
-        );
-    }
-
-    #[test]
-    fn idle_frames_never_change_the_window_for_any_close_preference() {
-        use WindowCloseAction::*;
-        for pref in [Quit, HideToTray, Minimize, HideWindow] {
-            for tray_active in [true, false] {
-                let action = resolve_close_request(false, tray_active, pref, false);
-                assert_eq!(
-                    close_effect(false, action, pref),
-                    CloseEffect::None,
-                    "pref={pref:?} tray={tray_active} must not touch the window without a close request"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn close_requests_map_to_hide_minimize_or_quit() {
-        use WindowCloseAction::*;
-        let eff =
-            |pref, tray| close_effect(true, resolve_close_request(true, tray, pref, false), pref);
-        assert_eq!(eff(HideToTray, true), CloseEffect::HideWindow);
-        assert_eq!(eff(HideToTray, false), CloseEffect::Minimize);
-        assert_eq!(eff(HideWindow, false), CloseEffect::Minimize);
-        assert_eq!(eff(HideWindow, true), CloseEffect::HideWindow);
-        assert!(hide_fell_back_to_minimize(HideToTray, false));
-        assert!(hide_fell_back_to_minimize(HideWindow, false));
-        assert!(!hide_fell_back_to_minimize(HideWindow, true));
-        assert!(!hide_fell_back_to_minimize(Minimize, false));
-        assert!(!hide_fell_back_to_minimize(Quit, false));
-        assert_eq!(eff(Minimize, true), CloseEffect::Minimize);
-        assert_eq!(eff(Quit, true), CloseEffect::AllowClose);
-        assert_eq!(
-            close_effect(
-                true,
-                resolve_close_request(true, true, Minimize, true),
-                Minimize
-            ),
-            CloseEffect::AllowClose
-        );
-    }
-
-    /// Every (preference x tray x explicit quit x close request) combination: a close request
-    /// always has a visible outcome, never a silent drop, and an idle frame never touches the window.
-    #[test]
-    fn close_matrix_always_yields_a_visible_outcome() {
-        use WindowCloseAction::*;
-        for pref in [Quit, HideToTray, Minimize, HideWindow] {
-            for tray_active in [true, false] {
-                for explicit_quit in [true, false] {
-                    let idle = close_effect(
-                        false,
-                        resolve_close_request(false, tray_active, pref, explicit_quit),
-                        pref,
-                    );
-                    assert_eq!(idle, CloseEffect::None, "idle {pref:?}");
-
-                    let effect = close_effect(
-                        true,
-                        resolve_close_request(true, tray_active, pref, explicit_quit),
-                        pref,
-                    );
-                    let ctx = format!("pref={pref:?} tray={tray_active} quit={explicit_quit}");
-                    assert_ne!(effect, CloseEffect::None, "X was swallowed: {ctx}");
-                    let may_quit = pref == Quit || explicit_quit;
-                    assert_eq!(effect == CloseEffect::AllowClose, may_quit, "{ctx}");
-                    // Hiding needs a tray that can bring the window back.
-                    if effect == CloseEffect::HideWindow {
-                        assert!(tray_active, "ghost window without a tray: {ctx}");
-                    }
-                    if !may_quit && !tray_active {
-                        assert_eq!(effect, CloseEffect::Minimize, "{ctx}");
-                    }
-                }
-            }
-        }
-    }
-}
+#[path = "window_lifecycle_tests.rs"]
+mod tests;
