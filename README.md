@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/waldseelen/dalga/releases"><img alt="Version 0.10.0" src="https://img.shields.io/badge/version-0.10.0-4CAF80?style=flat-square"></a>
+  <a href="https://github.com/waldseelen/dalga/releases"><img alt="Version 0.11.0" src="https://img.shields.io/badge/version-0.11.0-4CAF80?style=flat-square"></a>
   <a href="LICENSE-MIT"><img alt="License MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square"></a>
   <img alt="Platforms Linux & Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-222834?style=flat-square">
   <img alt="Rust 1.85+" src="https://img.shields.io/badge/rust-1.85%2B-orange?style=flat-square">
@@ -84,8 +84,8 @@ Pre-built archives and checksums are published on [**GitHub Releases**](https://
 
 | Platform | Target | Archive | Binaries Included |
 | :--- | :--- | :--- | :--- |
-| **Linux (x86_64)** | `x86_64-unknown-linux-gnu` | `dalga-v0.6.0-linux-x86_64.tar.gz` | `dalga`, `dalga-cli` |
-| **Windows (x86_64)** | `x86_64-pc-windows-msvc` | `dalga-v0.6.0-windows-x86_64.zip` | `dalga.exe`, `dalga-cli.exe` |
+| **Linux (x86_64)** | `x86_64-unknown-linux-gnu` | `dalga-v0.11.0-linux-x86_64.tar.gz` | `dalga`, `dalga-cli` |
+| **Windows (x86_64)** | `x86_64-pc-windows-msvc` | `dalga-v0.11.0-windows-x86_64.zip` | `dalga.exe`, `dalga-cli.exe`, `bin/` (runtime tools), `extension/` |
 
 ### Verify Checksums (`SHA256SUMS.txt`)
 
@@ -93,28 +93,32 @@ Download `SHA256SUMS.txt` alongside the archive from the [**GitHub Release**](ht
 
 #### Linux
 ```bash
-tar -xzf dalga-v0.6.0-linux-x86_64.tar.gz
+tar -xzf dalga-v0.11.0-linux-x86_64.tar.gz
 sha256sum -c SHA256SUMS.txt --ignore-missing
-./dalga-v0.6.0-linux-x86_64/dalga
+./dalga-v0.11.0-linux-x86_64/dalga
 ```
 
 #### Windows (PowerShell)
 ```powershell
-Expand-Archive .\dalga-v0.6.0-windows-x86_64.zip -DestinationPath .\dalga
+Expand-Archive .\dalga-v0.11.0-windows-x86_64.zip -DestinationPath .\dalga
 Get-FileHash .\dalga\dalga.exe -Algorithm SHA256
 .\dalga\dalga.exe
 ```
 
-### Runtime Dependencies (Not Bundled)
+### Runtime Tools
 
-Dalga never bundles third-party binaries. On first launch (and anytime from **Settings -> System Check**), Dalga detects `mpv`, `yt-dlp`, and `ffmpeg` and offers a one-click **Auto Install** that downloads the official standalone Windows binaries into Dalga's managed `%LOCALAPPDATA%\dalga\data\bin\` folder (no `winget`, no system `PATH` changes, no console flashes). Manual install is also supported:
+**Windows:** the archive contains everything: `mpv`, `yt-dlp`, `ffmpeg`, `deno` and `aria2c` in `bin/`, and the browser extension in `extension/`. Unzip it and start `dalga.exe`. The `-lite` archive leaves the tools out.
+
+Dalga uses a tool from your system `PATH` first. If there is none, it uses its own copy: the one in `bin/`, or a newer one installed from **Settings -> System Check** into `%LOCALAPPDATA%\dalga\data\bin\`. YouTube changes often; when songs stop playing, press **Update** beside `yt-dlp` there. Versions and checksums are pinned in [`packaging/windows-tools.json`](packaging/windows-tools.json), licences are in `THIRD-PARTY.txt` and `licenses/`, and the source code of the GPL tools is attached to each release.
+
+**Linux** and the `-lite` archive need these tools:
 
 | Tool | Role | Official Download / Install |
 | :--- | :--- | :--- |
 | **`mpv`** *(required for playback)* | Headless audio engine & borderless video window (YouTube Music, Radio, Local Audio/Video) | Linux: `sudo pacman -S mpv` / `sudo apt install mpv` · Windows: `scoop install mpv` or the official [`mpv` installation guide](https://mpv.io/installation/) (standalone CLI `mpv.exe`, **not** `mpv.net`) |
 | **`yt-dlp`** *(required for YouTube)* | YouTube Music stream resolution & browser cookie import | Linux: `sudo pacman -S yt-dlp` · Windows: [`yt-dlp` releases](https://github.com/yt-dlp/yt-dlp/releases) or `winget install yt-dlp.yt-dlp` |
 | **`ffmpeg`** *(required for media & downloads)* | Extended media container & codec support | Linux: `sudo pacman -S ffmpeg` · Windows: [`ffmpeg` downloads](https://ffmpeg.org/download.html) or `winget install Gyan.FFmpeg` |
-| **`aria2c`** *(optional, torrents only)* | Downloads magnet links and `.torrent` files pasted into the Download view (no seeding; the tool is detected in System Check and never installed automatically) | Linux: `sudo pacman -S aria2` · Windows: `winget install aria2.aria2` or `scoop install aria2` |
+| **`aria2c`** *(optional, torrents only)* | Downloads magnet links and `.torrent` files pasted into the Download view (no seeding; included in the Windows archive, never downloaded by Dalga) | Linux: `sudo pacman -S aria2` · Windows: `winget install aria2.aria2` or `scoop install aria2` |
 
 > **Windows SHA-256 Verification Note:** Auto Install verifies each downloaded archive/binary before placing it in `data\bin`. When downloading manually, verify the published SHA-256 via PowerShell (`Get-FileHash <archive> -Algorithm SHA256`). Library inspection, offline browsing, local search, dedupe, sorting, set algebra, exports, and verified sync work standalone without external binaries.
 
@@ -186,7 +190,7 @@ Get-Content headers.txt -Raw | .\dalga-cli.exe auth import
 
 ### Connect with the browser extension (Chrome, Edge, Brave)
 
-Load the `extension/` folder once as an unpacked extension in your browser (the preferred external browser from Settings, otherwise the system default; steps in
+Load the `extension/` folder (it is in every release archive) once as an unpacked extension in your browser (the preferred external browser from Settings, otherwise the system default; steps in
 [`extension/README.md`](extension/README.md)). After that, **Connect**
 opens YouTube Music, the extension asks for confirmation and hands the session to Dalga over
 `127.0.0.1`. The local port is open only while Dalga waits and accepts one answer.

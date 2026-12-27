@@ -50,6 +50,7 @@ Design preset: `flat-dense` (`BRAIN/brain/design/presets/flat-dense.md`), with D
    - Never run `git push`, tag pushes, or remote GitHub Actions workflows (`gh workflow run` or pushing tags/branches that trigger CI) without the user's explicit per-action approval immediately beforehand; remote CI runners consume repository quota.
 9. **Complete Release Notes on Phase Closure:**
    - Whenever a phase or release closes, document every added feature, user-facing change, and bug fix inside the release notes (GitHub Release body / `.github/workflows/release.yml` changelog section) alongside checksums — never ship a generic boilerplate-only release description.
+   - Before every release, move the pins in `packaging/windows-tools.json` (version, date, URL, SHA-256, licence and source URLs) to the current stable upstream releases, run `scripts/package-windows.ps1` locally, and play a YouTube track with the packaged tools only.
 10. **Cargo `target/` Hygiene:**
    - Prevent `target/debug` from accumulating multi-gigabyte incremental/build artifacts. If `target/` exceeds 10 GB or after cross-target/major wave builds, run `cargo clean` (or prune `target/debug/build` and `target/debug/incremental`).
 

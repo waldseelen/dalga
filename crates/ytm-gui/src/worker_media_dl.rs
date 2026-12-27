@@ -13,7 +13,8 @@ use ytm_media::{
 };
 use ytm_store::{DownloadJobRow, SqliteStore};
 
-use crate::dep_check::{DepKind, resolve_tool_binary};
+use crate::dep_check::DepKind;
+use crate::dep_paths::resolve_tool_binary;
 use crate::media_source::{MediaSource, PlayableItem};
 use crate::state::{WorkerCmd, WorkerEvent};
 use crate::worker::BackendState;

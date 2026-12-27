@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.10.0)"
+        description: "Release tag (e.g. v0.11.0)"
         required: true
-        default: "v0.10.0"
+        default: "v0.11.0"
 
 permissions:
   contents: write
@@ -74,6 +74,7 @@ jobs:
           cp target/release/dalga "dist/${PKG}/dalga"
           cp target/release/dalga-cli "dist/${PKG}/dalga-cli"
           cp config/*.toml "dist/${PKG}/config/"
+          cp -r extension "dist/${PKG}/extension"
           cp README.md LICENSE-MIT LICENSE-APACHE "dist/${PKG}/"
           cp assets/fonts/Inter-LICENSE.txt "dist/${PKG}/Inter-LICENSE.txt"
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
@@ -83,16 +84,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
-          $pkg = "dalga-$tag-${{ matrix.target }}"
-          $root = "dist/$pkg"
-          New-Item -ItemType Directory -Force -Path "$root/config" | Out-Null
-          Copy-Item target/release/dalga.exe "$root/dalga.exe"
-          Copy-Item target/release/dalga-cli.exe "$root/dalga-cli.exe"
-          Copy-Item config/*.toml "$root/config/"
-          Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE $root/
-          Copy-Item assets/fonts/Inter-LICENSE.txt "$root/Inter-LICENSE.txt"
-          # Flat archive root: dalga.exe, dalga-cli.exe, README, licenses, config/
-          Compress-Archive -Path "$root/*" -DestinationPath "dist/$pkg.zip" -Force
+          ./scripts/package-windows.ps1 -Tag $tag -OutDir dist
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -154,7 +146,9 @@ jobs:
             fi
             echo "### Downloads"
             echo "- **Linux (x86_64):** \`dalga-${TAG}-linux-x86_64.tar.gz\` — run \`./dalga\` (CLI/TUI: \`./dalga-cli\`)"
-            echo "- **Windows (x86_64):** \`dalga-${TAG}-windows-x86_64.zip\` — double-click \`dalga.exe\` (CLI/TUI: \`dalga-cli.exe\`)"
+            echo "- **Windows (x86_64):** \`dalga-${TAG}-windows-x86_64.zip\` — everything included: unzip, double-click \`dalga.exe\`"
+            echo "- **Windows, small:** \`dalga-${TAG}-windows-x86_64-lite.zip\` — without mpv, yt-dlp, ffmpeg, deno and aria2"
+            echo "- \`dalga-${TAG}-third-party-sources.zip\` — source code of the bundled GPL tools; not needed to run Dalga"
             echo ""
             echo "### SHA-256 Checksums"
             echo '```text'
@@ -162,7 +156,7 @@ jobs:
             echo '```'
             echo ""
             echo "### Runtime Prerequisites for Audio Playback"
-            echo "- \`mpv\` + \`yt-dlp\` + \`ffmpeg\` + \`deno\` are detected by the in-app System Check and can be auto-installed into Dalga's managed \`data/bin\` folder (no system PATH changes). Library inspection, sync staging, dedupe, LIS sort, set algebra, and snapshots require zero external binaries."
+            echo "- The Windows archive contains \`mpv\`, \`yt-dlp\`, \`ffmpeg\`, \`deno\` and \`aria2\` in \`bin/\`. Copies on the system PATH are used first. On Linux, or with the small archive, the in-app System Check shows what is missing."
           } > release-notes.md
 
       - name: Create or update GitHub Release

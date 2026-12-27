@@ -20,6 +20,7 @@ pub mod contracts;
 mod cookie_errors;
 pub mod dep_check;
 pub mod dep_installer;
+pub mod dep_paths;
 mod dep_probe;
 pub mod draft_cache;
 mod ext_bridge;

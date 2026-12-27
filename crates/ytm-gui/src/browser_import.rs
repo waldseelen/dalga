@@ -193,7 +193,7 @@ pub async fn import_browser_auth_inner(
     paths.ensure_dirs()?;
     let runtime_dir = ensure_runtime_cookie_dir()?;
     let label = browser.label();
-    let ytdlp_bin = crate::dep_check::resolve_tool_binary(crate::dep_check::DepKind::YtDlp)
+    let ytdlp_bin = crate::dep_paths::resolve_tool_binary(crate::dep_check::DepKind::YtDlp)
         .unwrap_or_else(|| "yt-dlp".to_string());
 
     let stage_dir = runtime_dir.clone();

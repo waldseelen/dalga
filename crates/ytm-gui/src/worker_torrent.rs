@@ -16,7 +16,8 @@ use ytm_media::{
     run_torrent,
 };
 
-use crate::dep_check::{DepKind, resolve_tool_binary};
+use crate::dep_check::DepKind;
+use crate::dep_paths::resolve_tool_binary;
 use crate::state::WorkerEvent;
 
 /// Why a torrent request was refused before it reached the queue.
