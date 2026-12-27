@@ -1,13 +1,17 @@
-//! Sign-in import panel: browser import next to the manual paths (paste headers / cookies.txt).
+//! Sign-in import panel: calm collapsible alternatives (browser import, paste headers /
+//! cookies.txt, file, clipboard). Secrets are never displayed outside the edit field or logged.
 
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
 
 use crate::i18n::{Key, ResolvedLang, tr};
+use crate::icons::Icon;
 use crate::state::{BrowserKind, WorkerCmd};
 use crate::theme::Palette;
-use crate::views::layout_helpers::section_card;
+use crate::tokens;
+use crate::views::buttons;
+use crate::views::tool_frame::{calm_card, status_notice};
 
 /// UI-owned state edited by the import panel.
 pub struct ImportFields<'a> {
@@ -40,16 +44,18 @@ pub fn show(ui: &mut egui::Ui, panel: ImportPanel<'_>, cmd_tx: &Sender<WorkerCmd
                 import_error,
             },
     } = panel;
-    egui::CollapsingHeader::new(tr(lang, Key::AccountOtherWays))
-        .id_salt("account_other_ways")
-        .default_open(false)
-        .show(ui, |ui| {
-            browser_card(ui, lang, &pal, browser, import_error, cmd_tx);
-            ui.add_space(8.0);
-            manual_card(ui, lang, &pal, raw_input, import_error, cmd_tx);
-        });
+    egui::CollapsingHeader::new(
+        egui::RichText::new(tr(lang, Key::AccountOtherWays)).color(pal.text_muted),
+    )
+    .id_salt("account_other_ways")
+    .default_open(false)
+    .show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
+        browser_card(ui, lang, &pal, browser, import_error, cmd_tx);
+        manual_card(ui, lang, &pal, raw_input, import_error, cmd_tx);
+    });
     // Outside the fold, so a failure is never hidden.
-    show_import_error(ui, lang, import_error);
+    show_import_error(ui, lang, &pal, import_error);
 }
 
 fn browser_card(
@@ -60,9 +66,26 @@ fn browser_card(
     import_error: &mut Option<String>,
     cmd_tx: &Sender<WorkerCmd>,
 ) {
-    section_card(ui, Some(tr(lang, Key::AuthBrowserTitle)), pal, |ui| {
-        ui.label(tr(lang, Key::AuthBrowserNote));
+    calm_card(ui, pal, |ui| {
+        ui.spacing_mut().item_spacing.y = tokens::SPACE_SM;
+        ui.label(
+            egui::RichText::new(tr(lang, Key::AuthBrowserTitle))
+                .font(egui::FontId::new(
+                    tokens::FONT_BODY,
+                    crate::fonts::semibold_family(),
+                ))
+                .color(pal.text_primary),
+        );
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(tr(lang, Key::AuthBrowserNote))
+                    .small()
+                    .color(pal.text_muted),
+            )
+            .wrap(),
+        );
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
             egui::ComboBox::from_id_salt("auth_browser_combo")
                 .selected_text(browser.label())
                 .show_ui(ui, |ui| {
@@ -70,7 +93,7 @@ fn browser_card(
                         ui.selectable_value(browser, kind, kind.label());
                     }
                 });
-            if ui.button(tr(lang, Key::AuthImportBrowser)).clicked() {
+            if buttons::secondary(ui, pal, None, tr(lang, Key::AuthImportBrowser), true).clicked() {
                 *import_error = None;
                 let _ = cmd_tx.send(WorkerCmd::ImportBrowserAuth(*browser));
             }
@@ -86,84 +109,133 @@ fn manual_card(
     import_error: &mut Option<String>,
     cmd_tx: &Sender<WorkerCmd>,
 ) {
-    section_card(ui, Some(tr(lang, Key::AuthManualTitle)), pal, |ui| {
-        ui.label(tr(lang, Key::AuthHowStep1));
-        ui.label(tr(lang, Key::AuthHowStep2));
-        ui.label(tr(lang, Key::AuthHowStep3));
-        ui.label(tr(lang, Key::AuthHowFile));
-        ui.add_space(4.0);
+    calm_card(ui, pal, |ui| {
+        ui.spacing_mut().item_spacing.y = tokens::SPACE_SM;
+        ui.label(
+            egui::RichText::new(tr(lang, Key::AuthManualTitle))
+                .font(egui::FontId::new(
+                    tokens::FONT_BODY,
+                    crate::fonts::semibold_family(),
+                ))
+                .color(pal.text_primary),
+        );
+        for step in [
+            Key::AuthHowStep1,
+            Key::AuthHowStep2,
+            Key::AuthHowStep3,
+            Key::AuthHowFile,
+        ] {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(tr(lang, step))
+                        .small()
+                        .color(pal.text_muted),
+                )
+                .wrap(),
+            );
+        }
         egui::ScrollArea::vertical()
             .id_salt("auth_paste_scroll")
-            .max_height(180.0)
+            .max_height(160.0)
             .show(ui, |ui| {
                 ui.add(
                     egui::TextEdit::multiline(raw_input)
                         .id_salt("auth_paste_box")
+                        .password(true)
                         .hint_text(tr(lang, Key::AuthPasteHint))
                         .desired_width(f32::INFINITY)
-                        .desired_rows(6),
+                        .desired_rows(5),
                 );
             });
-        ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
             let can_verify = !raw_input.trim().is_empty();
-            if ui
-                .add_enabled(can_verify, egui::Button::new(tr(lang, Key::AuthVerifySave)))
+            if buttons::secondary(ui, pal, None, tr(lang, Key::AuthVerifySave), can_verify)
                 .clicked()
             {
                 *import_error = None;
-                let _ = cmd_tx.send(WorkerCmd::ImportAuth(raw_input.clone()));
+                let payload = std::mem::take(raw_input);
+                let _ = cmd_tx.send(WorkerCmd::ImportAuth(payload));
             }
-            if ui
-                .button(tr(lang, Key::AuthImportFile))
+            if buttons::secondary(ui, pal, None, tr(lang, Key::AuthImportFile), true)
                 .on_hover_text(tr(lang, Key::AuthFileHover))
                 .clicked()
             {
                 *import_error = None;
                 if looks_like_path(raw_input) {
-                    let _ = cmd_tx.send(WorkerCmd::ImportAuthFile(raw_input.trim().to_string()));
+                    let path = raw_input.trim().to_string();
+                    raw_input.clear();
+                    let _ = cmd_tx.send(WorkerCmd::ImportAuthFile(path));
                 } else {
                     let _ = cmd_tx.send(WorkerCmd::PickAuthFile);
                 }
             }
-            if ui
-                .button(tr(lang, Key::AuthImportClipboard))
+            if buttons::secondary(ui, pal, None, tr(lang, Key::AuthImportClipboard), true)
                 .on_hover_text(tr(lang, Key::AuthClipboardHover))
                 .clicked()
             {
                 *import_error = None;
                 let _ = cmd_tx.send(WorkerCmd::ImportClipboardAuth);
             }
-            if ui.button(tr(lang, Key::AuthClear)).clicked() {
+            if buttons::quiet(
+                ui,
+                pal,
+                None,
+                tr(lang, Key::AuthClear),
+                !raw_input.is_empty(),
+            )
+            .clicked()
+            {
                 raw_input.clear();
                 *import_error = None;
             }
         });
-        ui.small(tr(lang, Key::AuthTip));
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(tr(lang, Key::AuthTip))
+                    .small()
+                    .color(pal.text_subtle),
+            )
+            .wrap(),
+        );
     });
 }
 
 /// Selectable, copyable error text (read-only `TextEdit`) with copy/dismiss actions.
-fn show_import_error(ui: &mut egui::Ui, lang: ResolvedLang, import_error: &mut Option<String>) {
+fn show_import_error(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
+    import_error: &mut Option<String>,
+) {
     let Some(message) = import_error.clone() else {
         return;
     };
-    ui.add_space(8.0);
-    ui.colored_label(ui.visuals().error_fg_color, tr(lang, Key::AuthErrorHeading));
-    let mut view: &str = message.as_str();
-    ui.add(
-        egui::TextEdit::multiline(&mut view)
-            .id_salt("auth_import_error_text")
-            .desired_width(f32::INFINITY)
-            .desired_rows(3),
-    );
-    ui.horizontal(|ui| {
-        if ui.button(tr(lang, Key::AuthCopyError)).clicked() {
-            ui.ctx().copy_text(message);
-        }
-        if ui.button(tr(lang, Key::AuthDismissError)).clicked() {
-            *import_error = None;
-        }
+    ui.add_space(tokens::SPACE_SM);
+    calm_card(ui, pal, |ui| {
+        status_notice(
+            ui,
+            Icon::Warn,
+            pal.status_err,
+            tr(lang, Key::AuthErrorHeading),
+        );
+        ui.add_space(tokens::SPACE_XS);
+        let mut view: &str = message.as_str();
+        ui.add(
+            egui::TextEdit::multiline(&mut view)
+                .id_salt("auth_import_error_text")
+                .desired_width(f32::INFINITY)
+                .desired_rows(3),
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
+            if buttons::secondary(ui, pal, None, tr(lang, Key::AuthCopyError), true).clicked() {
+                ui.ctx().copy_text(message);
+            }
+            if buttons::quiet(ui, pal, None, tr(lang, Key::AuthDismissError), true).clicked() {
+                *import_error = None;
+            }
+        });
     });
 }
 

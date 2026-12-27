@@ -1,11 +1,17 @@
+//! Calm Artist Harvest modal using V2 buttons and clamped viewport sizing.
+
 use std::collections::HashMap;
 
-use eframe::egui;
+use eframe::egui::{self, CornerRadius, RichText, Stroke};
 use ytm_core::{ArtistHarvest, Playlist, PlaylistSummary, Track};
 use ytm_ops::{ArtistHarvestConfig, plan_artist_harvest};
 
+use crate::i18n::txt;
 use crate::navigation::ToastState;
 use crate::sync_queue::{StagedOp, SyncQueue};
+use crate::tokens;
+use crate::views::buttons;
+use crate::views::tool_frame::{current_lang, title_font};
 
 /// Destination chosen for an "All of Artist" harvest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,125 +129,191 @@ pub fn show_artist_harvest_modal(
     let Some(state) = modal.as_mut() else {
         return;
     };
-    // Esc dismisses the dialog unless it is only closing an open combo-box popup.
+    let lang = current_lang(ctx);
+    let pal = ctx
+        .data(|d| d.get_temp::<crate::theme::Palette>(egui::Id::new("dalga_ui_palette_ctx")))
+        .unwrap_or_else(|| {
+            crate::theme::Palette::ultra_dark(crate::contracts::AccentPalette::Emerald)
+        });
+
     let mut close =
         ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.memory(|m| m.any_popup_open());
     let mut stage = false;
+    let max_w = (ctx.screen_rect().width() - 32.0).clamp(260.0, 520.0);
 
-    egui::Window::new(format!("All of Artist: {}", state.harvest.artist_name))
-        .id(egui::Id::new("artist_harvest_modal"))
-        .collapsible(false)
-        .resizable(true)
-        .default_width(520.0)
-        .show(ctx, |ui| {
-            ui.label(format!(
-                "{} releases discovered across {} page(s), {} track candidates.",
-                state.harvest.releases.len(),
-                state.harvest.pages_fetched,
-                state.harvest.tracks.len()
-            ));
-            ui.separator();
-            ui.checkbox(&mut state.include_features, "Include featured appearances");
-            ui.checkbox(
-                &mut state.include_compilations,
+    egui::Window::new(format!(
+        "{}: {}",
+        txt(lang, "Sanatçının tüm şarkıları", "All of artist"),
+        state.harvest.artist_name
+    ))
+    .id(egui::Id::new("artist_harvest_modal"))
+    .collapsible(false)
+    .resizable(false)
+    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+    .frame(
+        egui::Frame::window(&ctx.style())
+            .fill(pal.bg_floating)
+            .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+            .corner_radius(CornerRadius::same(tokens::RADIUS_OVERLAY))
+            .inner_margin(egui::Margin::symmetric(
+                tokens::SPACE_XL as i8,
+                tokens::SPACE_XL as i8,
+            )),
+    )
+    .show(ctx, |ui| {
+        ui.set_width(max_w);
+        ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
+        ui.add(
+            egui::Label::new(
+                RichText::new(state.harvest.artist_name.as_str())
+                    .font(title_font(tokens::FONT_SECTION, ui))
+                    .color(pal.text_primary),
+            )
+            .wrap(),
+        );
+        ui.add(
+            egui::Label::new(
+                RichText::new(format!(
+                    "{} {} · {} {}",
+                    state.harvest.releases.len(),
+                    txt(lang, "yayın", "releases"),
+                    state.harvest.tracks.len(),
+                    txt(lang, "aday şarkı", "track candidates")
+                ))
+                .small()
+                .color(pal.text_muted),
+            )
+            .wrap(),
+        );
+
+        ui.checkbox(
+            &mut state.include_features,
+            txt(
+                lang,
+                "Düet ve konuk kayıtlar",
+                "Include featured appearances",
+            ),
+        );
+        ui.checkbox(
+            &mut state.include_compilations,
+            txt(
+                lang,
+                "Derlemeler ve film müzikleri",
                 "Include compilations / soundtracks",
-            );
-            ui.separator();
+            ),
+        );
+        ui.separator();
 
-            let new_selected = matches!(state.target, ArtistHarvestTarget::NewPlaylist { .. });
-            if ui
-                .radio(new_selected, "Create a new playlist")
-                .clicked()
-                && !new_selected
-            {
-                state.target = ArtistHarvestTarget::NewPlaylist {
-                    title: state.new_title.clone(),
+        let new_selected = matches!(state.target, ArtistHarvestTarget::NewPlaylist { .. });
+        if ui
+            .radio(
+                new_selected,
+                txt(lang, "Yeni liste oluştur", "Create a new playlist"),
+            )
+            .clicked()
+            && !new_selected
+        {
+            state.target = ArtistHarvestTarget::NewPlaylist {
+                title: state.new_title.clone(),
+            };
+        }
+        if new_selected {
+            ui.add(egui::TextEdit::singleline(&mut state.new_title).desired_width(f32::INFINITY));
+        }
+
+        let existing_selected = !new_selected;
+        if ui
+            .radio(
+                existing_selected,
+                txt(lang, "Var olan listeye ekle", "Add to an existing playlist"),
+            )
+            .clicked()
+            && !existing_selected
+        {
+            state.target = ArtistHarvestTarget::ExistingPlaylist {
+                playlist_id: String::new(),
+                playlist_title: String::new(),
+            };
+        }
+        if existing_selected {
+            let current = state.existing_id.clone().unwrap_or_default();
+            let selected_title = playlists
+                .iter()
+                .find(|p| p.id == current)
+                .map_or(txt(lang, "Liste seç…", "Select playlist…"), |p| {
+                    p.title.as_str()
+                });
+            egui::ComboBox::from_id_salt("artist_harvest_target_playlist")
+                .selected_text(selected_title)
+                .show_ui(ui, |ui| {
+                    for playlist in playlists {
+                        if ui
+                            .selectable_label(current == playlist.id, &playlist.title)
+                            .clicked()
+                        {
+                            state.existing_id = Some(playlist.id.clone());
+                            state.target = ArtistHarvestTarget::ExistingPlaylist {
+                                playlist_id: playlist.id.clone(),
+                                playlist_title: playlist.title.clone(),
+                            };
+                        }
+                    }
+                });
+        }
+
+        let existing: &[Track] = state
+            .existing_id
+            .as_deref()
+            .and_then(|id| playlist_cache.get(id))
+            .map_or(&[], |p| p.tracks.as_slice());
+        let plan = plan_artist_harvest(&state.harvest, existing, &state.config());
+        ui.separator();
+        ui.add(
+            egui::Label::new(
+                RichText::new(format!(
+                    "{}: {} ({} {}, {} {}, {} {})",
+                    txt(lang, "Eklenecek", "Preview"),
+                    plan.track_count(),
+                    plan.duplicates_removed,
+                    txt(lang, "tekrar", "duplicates"),
+                    plan.skipped_existing,
+                    txt(lang, "mevcut", "already present"),
+                    plan.filtered_features + plan.filtered_compilations,
+                    txt(lang, "filtrelendi", "filtered")
+                ))
+                .small()
+                .color(pal.text_muted),
+            )
+            .wrap(),
+        );
+        if let Some(err) = &state.error {
+            ui.colored_label(pal.status_err, err);
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
+            let can_stage = plan.track_count() > 0
+                && match &state.target {
+                    ArtistHarvestTarget::NewPlaylist { .. } => !state.new_title.trim().is_empty(),
+                    ArtistHarvestTarget::ExistingPlaylist { playlist_id, .. } => {
+                        !playlist_id.is_empty()
+                    }
                 };
-            }
-            if new_selected {
-                ui.text_edit_singleline(&mut state.new_title);
-            }
-
-            let existing_selected = !new_selected;
-            if ui
-                .radio(existing_selected, "Add to an existing playlist")
-                .clicked()
-                && !existing_selected
+            if buttons::primary(
+                ui,
+                &pal,
+                None,
+                txt(lang, "Değişikliklere ekle", "Add to changes"),
+                can_stage,
+            )
+            .clicked()
             {
-                state.target = ArtistHarvestTarget::ExistingPlaylist {
-                    playlist_id: String::new(),
-                    playlist_title: String::new(),
-                };
+                stage = true;
             }
-            if existing_selected {
-                let current = state.existing_id.clone().unwrap_or_default();
-                let selected_title = playlists
-                    .iter()
-                    .find(|p| p.id == current)
-                    .map_or("<select playlist>", |p| p.title.as_str());
-                egui::ComboBox::from_id_salt("artist_harvest_target_playlist")
-                    .selected_text(selected_title)
-                    .show_ui(ui, |ui| {
-                        for playlist in playlists {
-                            if ui
-                                .selectable_label(current == playlist.id, &playlist.title)
-                                .clicked()
-                            {
-                                state.existing_id = Some(playlist.id.clone());
-                                state.target = ArtistHarvestTarget::ExistingPlaylist {
-                                    playlist_id: playlist.id.clone(),
-                                    playlist_title: playlist.title.clone(),
-                                };
-                            }
-                        }
-                    });
+            if buttons::quiet(ui, &pal, None, txt(lang, "Vazgeç", "Cancel"), true).clicked() {
+                close = true;
             }
-
-            let existing: &[Track] = state
-                .existing_id
-                .as_deref()
-                .and_then(|id| playlist_cache.get(id))
-                .map_or(&[], |p| p.tracks.as_slice());
-            let plan = plan_artist_harvest(&state.harvest, existing, &state.config());
-            ui.separator();
-            ui.label(format!(
-                "Preview: {} track(s) will be staged ({} duplicates removed, {} already in playlist, {} filtered).",
-                plan.track_count(),
-                plan.duplicates_removed,
-                plan.skipped_existing,
-                plan.filtered_features + plan.filtered_compilations
-            ));
-            ui.weak(format!(
-                "Songs {} · Albums {} · Singles {} · Appears on {}",
-                plan.kept_from_songs,
-                plan.kept_from_albums,
-                plan.kept_from_singles,
-                plan.kept_from_appears_on
-            ));
-            if let Some(err) = &state.error {
-                ui.colored_label(ui.visuals().error_fg_color, err);
-            }
-            ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
-                    close = true;
-                }
-                let can_stage = plan.track_count() > 0
-                    && match &state.target {
-                        ArtistHarvestTarget::NewPlaylist { .. } => {
-                            !state.new_title.trim().is_empty()
-                        }
-                        ArtistHarvestTarget::ExistingPlaylist { playlist_id, .. } => {
-                            !playlist_id.is_empty()
-                        }
-                    };
-                if ui
-                    .add_enabled(can_stage, egui::Button::new("Stage into Sync Queue"))
-                    .clicked()
-                {
-                    stage = true;
-                }
-            });
         });
+    });
 
     if stage {
         let target = state.resolved_target();
@@ -254,7 +326,7 @@ pub fn show_artist_harvest_modal(
             Ok(count) => {
                 *toast = Some(ToastState::info(
                     true,
-                    format!("Staged {count} harvested track(s). Review in the Sync drawer."),
+                    format!("Added {count} harvested track(s) to Changes."),
                 ));
                 close = true;
             }

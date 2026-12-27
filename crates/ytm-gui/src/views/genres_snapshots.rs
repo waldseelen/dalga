@@ -1,16 +1,32 @@
+//! Calm Backups (Snapshots) view (V1 / V6 / V9 / V12).
+//!
+//! Lists date, playlist, reason, and track count in a virtualized list. Restoring always stages
+//! `StagedOp::RestoreSnapshot` into Changes so the user previews and confirms before any POST.
+
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 
-use eframe::egui;
-use egui_extras::{Column, TableBuilder};
+use eframe::egui::{self, RichText, ScrollArea, Stroke};
 use ytm_core::Playlist;
 use ytm_ops::plan_restore_diff;
 use ytm_store::{Snapshot, SnapshotMetadata};
 
+use crate::i18n::{ResolvedLang, txt};
+use crate::icons::Icon;
 use crate::navigation::ToastState;
 use crate::state::{AsyncState, WorkerCmd};
 use crate::sync_queue::{StagedOp, SyncQueue};
+use crate::theme::Palette;
+use crate::tokens;
+use crate::views::buttons;
 pub use crate::views::genre_split::show_genre_split;
+use crate::views::layout_helpers::centered_container;
+use crate::views::tool_frame::{
+    calm_card, current_lang, current_palette, empty_state, error_state, loading_state, page_title,
+    player_clearance, section_heading,
+};
+
+const ROW_H: f32 = 48.0;
 
 pub fn show_snapshots(
     ui: &mut egui::Ui,
@@ -21,142 +37,316 @@ pub fn show_snapshots(
     toast: &mut Option<ToastState>,
     cmd_tx: &Sender<WorkerCmd>,
 ) {
-    ui.horizontal(|ui| {
-        if ui.button("Refresh Snapshots").clicked() {
-            let _ = cmd_tx.send(WorkerCmd::RefreshSnapshots);
-        }
-        if let Some(snap) = detail_state.data()
-            && ui.button("Stage Restore to Sync").clicked()
-        {
-            let eid = sync_queue.push(StagedOp::RestoreSnapshot {
-                snapshot_id: snap.metadata.id.clone(),
-                playlist_id: snap.playlist.id.clone(),
-                playlist_title: snap.playlist.title.clone(),
-            });
-            *toast = Some(ToastState::staged(
-                format!(
-                    "Staged restore of '{}' onto '{}' in Sync.",
-                    snap.metadata.id, snap.playlist.title
-                ),
-                Some(eid),
-            ));
-        }
-    });
-    ui.separator();
+    let lang = current_lang(ui.ctx());
+    let pal = current_palette(ui);
 
+    centered_container(ui, tokens::CONTENT_MAX_PAGE, |ui| {
+        ScrollArea::vertical()
+            .id_salt("snapshots_page_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = tokens::SPACE_LG;
+
+                page_title(
+                    ui,
+                    &pal,
+                    txt(lang, "Yedekler", "Backups"),
+                    Some(txt(
+                        lang,
+                        "Dalga her liste değişikliğinden önce yerel bir yedek kaydeder. Geri yüklemeler onay için Değişiklikler'e eklenir.",
+                        "Dalga saves a local snapshot before every playlist edit. Restores are added to Changes for preview and confirmation.",
+                    )),
+                );
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
+                    if let Some(snap) = detail_state.data()
+                        && buttons::primary(
+                            ui,
+                            &pal,
+                            Some(Icon::ArrowLeft),
+                            txt(lang, "Geri yüklemeyi ekle…", "Add restore to changes…"),
+                            true,
+                        )
+                        .clicked()
+                    {
+                        let eid = sync_queue.push(StagedOp::RestoreSnapshot {
+                            snapshot_id: snap.metadata.id.clone(),
+                            playlist_id: snap.playlist.id.clone(),
+                            playlist_title: snap.playlist.title.clone(),
+                        });
+                        *toast = Some(ToastState::staged(
+                            format!(
+                                "Staged restore of '{}' onto '{}' in Changes.",
+                                snap.metadata.id, snap.playlist.title
+                            ),
+                            Some(eid),
+                        ));
+                    }
+                    if buttons::secondary(
+                        ui,
+                        &pal,
+                        Some(Icon::Sync),
+                        txt(lang, "Yenile", "Refresh"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        let _ = cmd_tx.send(WorkerCmd::RefreshSnapshots);
+                    }
+                });
+
+                render_snapshot_list(ui, lang, &pal, snapshots_state, detail_state, cmd_tx);
+
+                if let Some(snap) = detail_state.data() {
+                    render_snapshot_detail(ui, lang, &pal, snap, playlist_cache);
+                }
+
+                player_clearance(ui);
+            });
+    });
+}
+
+fn render_snapshot_list(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
+    snapshots_state: &AsyncState<Vec<SnapshotMetadata>>,
+    detail_state: &mut AsyncState<Snapshot>,
+    cmd_tx: &Sender<WorkerCmd>,
+) {
     let Some(snaps) = snapshots_state.data() else {
         match snapshots_state {
-            AsyncState::Failed(err) => ui.colored_label(ui.visuals().error_fg_color, err),
-            _ => ui.label("Loading local snapshots..."),
-        };
+            AsyncState::Failed(err) => error_state(
+                ui,
+                pal,
+                err,
+                txt(
+                    lang,
+                    "Yenile düğmesiyle yerel yedekleri yeniden okuyun.",
+                    "Click Refresh to reload local backups.",
+                ),
+            ),
+            _ => loading_state(
+                ui,
+                pal,
+                txt(lang, "Yerel yedekler yükleniyor…", "Loading local backups…"),
+            ),
+        }
         return;
     };
     if snaps.is_empty() {
-        ui.label("No backups yet. Dalga saves one before every change to a playlist.");
+        empty_state(
+            ui,
+            pal,
+            Icon::Layers,
+            txt(lang, "Henüz yedek yok", "No backups yet"),
+            txt(
+                lang,
+                "Bir liste değişikliğini uyguladığınızda Dalga otomatik olarak buraya yedek kaydeder.",
+                "When you apply a playlist change, Dalga automatically saves a backup here.",
+            ),
+        );
         return;
     }
 
-    let list_h = if detail_state.data().is_some() {
-        (ui.available_height() * 0.45).max(120.0)
-    } else {
-        ui.available_height().max(160.0)
-    };
-    ui.allocate_ui(egui::vec2(ui.available_width(), list_h), |ui| {
-        TableBuilder::new(ui)
-            .id_salt("snapshots_tbl")
-            .striped(true)
-            .column(Column::initial(180.0).clip(true))
-            .column(Column::initial(150.0).clip(true))
-            .column(Column::initial(110.0))
-            .column(Column::exact(50.0))
-            .column(Column::remainder())
-            .header(20.0, |mut h| {
-                for name in ["Snapshot ID", "Playlist", "Reason", "Items", "Inspect"] {
-                    h.col(|ui| {
-                        ui.strong(name);
-                    });
-                }
-            })
-            .body(|body| {
-                body.rows(22.0, snaps.len(), |mut row| {
-                    let s = &snaps[row.index()];
-                    let mut open_snap = false;
-                    row.col(|ui| {
-                        if ui
-                            .add(egui::Label::new(&s.id).sense(egui::Sense::click()))
-                            .on_hover_text("Double-click to inspect snapshot diff")
-                            .double_clicked()
-                        {
-                            open_snap = true;
-                        }
-                    });
-                    row.col(|ui| {
-                        ui.label(&s.playlist_title);
-                    });
-                    row.col(|ui| {
-                        ui.label(&s.reason);
-                    });
-                    row.col(|ui| {
-                        ui.label(s.item_count.to_string());
-                    });
-                    row.col(|ui| {
-                        if ui.button("Inspect").clicked() {
-                            open_snap = true;
-                        }
-                    });
-                    if open_snap {
-                        *detail_state = AsyncState::Loading("Loading snapshot...".to_string());
-                        let _ = cmd_tx.send(WorkerCmd::LoadSnapshot(s.id.clone()));
+    let list_h = (snaps.len() as f32 * ROW_H).clamp(ROW_H, 340.0);
+    calm_card(ui, pal, |ui| {
+        ScrollArea::vertical()
+            .id_salt("snapshots_list_scroll")
+            .max_height(list_h)
+            .auto_shrink([false, true])
+            .show_rows(ui, ROW_H, snaps.len(), |ui, range| {
+                for idx in range {
+                    let s = &snaps[idx];
+                    let selected = detail_state.data().is_some_and(|d| d.metadata.id == s.id);
+                    let (rect, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), ROW_H),
+                        egui::Sense::hover(),
+                    );
+                    if selected {
+                        ui.painter().rect_filled(
+                            rect,
+                            egui::CornerRadius::same(tokens::RADIUS_CONTROL),
+                            pal.selection_bg,
+                        );
                     }
-                });
+                    if idx + 1 < snaps.len() {
+                        ui.painter().hline(
+                            rect.x_range(),
+                            rect.bottom() - 0.5,
+                            Stroke::new(1.0_f32, pal.border_subtle),
+                        );
+                    }
+                    ui.allocate_new_ui(
+                        egui::UiBuilder::new()
+                            .max_rect(rect.shrink2(egui::vec2(tokens::SPACE_SM, tokens::SPACE_XS)))
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        |ui| {
+                            let info_w = (ui.available_width() - 96.0).max(80.0);
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(info_w, rect.height() - tokens::SPACE_MD),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    ui.set_width(info_w);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&s.playlist_title)
+                                                .color(pal.text_primary),
+                                        )
+                                        .truncate(),
+                                    );
+                                    let date = s.created_at.format("%Y-%m-%d %H:%M");
+                                    let unit = txt(lang, "şarkı", "tracks");
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(format!(
+                                                "{date} · {} {unit} · {}",
+                                                s.item_count, s.reason
+                                            ))
+                                            .small()
+                                            .color(pal.text_subtle),
+                                        )
+                                        .truncate(),
+                                    );
+                                },
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if buttons::quiet(
+                                        ui,
+                                        pal,
+                                        None,
+                                        txt(lang, "İncele", "Inspect"),
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        *detail_state = AsyncState::Loading(
+                                            txt(lang, "Yedek yükleniyor…", "Loading backup…")
+                                                .to_string(),
+                                        );
+                                        let _ = cmd_tx.send(WorkerCmd::LoadSnapshot(s.id.clone()));
+                                    }
+                                },
+                            );
+                        },
+                    );
+                }
             });
     });
+}
 
-    if let Some(snap) = detail_state.data() {
-        ui.separator();
-        ui.strong(format!(
-            "Snapshot Diff Preview: {} | {} ({} tracks)",
-            snap.metadata.id,
-            snap.playlist.title,
-            snap.playlist.tracks.len()
-        ));
+fn render_snapshot_detail(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
+    snap: &Snapshot,
+    playlist_cache: &HashMap<String, Playlist>,
+) {
+    section_heading(
+        ui,
+        pal,
+        &format!(
+            "{} · {}",
+            txt(lang, "Önizleme", "Preview"),
+            snap.playlist.title
+        ),
+    );
+    calm_card(ui, pal, |ui| {
+        let date = snap.metadata.created_at.format("%Y-%m-%d %H:%M");
+        ui.label(
+            RichText::new(format!(
+                "{date} · {} {} · ID: {}",
+                snap.playlist.tracks.len(),
+                txt(lang, "şarkı", "tracks"),
+                snap.metadata.id
+            ))
+            .small()
+            .color(pal.text_muted),
+        );
         if let Some(live) = playlist_cache.get(&snap.playlist.id) {
             let diff = plan_restore_diff(live, &snap.playlist);
-            ui.horizontal(|ui| {
-                ui.colored_label(
-                    crate::theme::ok_color(ui.visuals()),
-                    format!("+Add: {}", diff.added_tracks.len()),
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(format!("+{}", diff.added_tracks.len()))
+                        .small()
+                        .color(pal.status_ok),
                 );
-                ui.colored_label(
-                    ui.visuals().error_fg_color,
-                    format!("-Remove: {}", diff.removed_tracks.len()),
+                ui.label(
+                    RichText::new(format!("-{}", diff.removed_tracks.len()))
+                        .small()
+                        .color(pal.status_err),
                 );
-                ui.label(format!(
-                    "Target Order: {} tracks",
-                    diff.target_video_order.len()
-                ));
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {}",
+                        txt(lang, "Hedef sıra", "Target order"),
+                        diff.target_video_order.len()
+                    ))
+                    .small()
+                    .color(pal.text_subtle),
+                );
             });
-            egui::ScrollArea::vertical()
-                .id_salt("snap_diff_scroll")
-                .show(ui, |ui| {
-                    for t in &diff.added_tracks {
-                        ui.colored_label(
-                            crate::theme::ok_color(ui.visuals()),
-                            format!("+ {} — {}", t.title, t.primary_artist_name().unwrap_or("-")),
-                        );
-                    }
-                    for t in &diff.removed_tracks {
-                        ui.colored_label(
-                            ui.visuals().error_fg_color,
-                            format!("- {} — {}", t.title, t.primary_artist_name().unwrap_or("-")),
-                        );
-                    }
-                    if diff.added_tracks.is_empty() && diff.removed_tracks.is_empty() {
-                        ui.weak("Same track set as cached playlist (order-only restore if positions differ).");
-                    }
-                });
+            if diff.added_tracks.is_empty() && diff.removed_tracks.is_empty() {
+                ui.label(
+                    RichText::new(txt(
+                        lang,
+                        "Önbellekteki liste ile aynı şarkı kümesi (sıra farklı olabilir).",
+                        "Same track set as cached playlist (order may differ).",
+                    ))
+                    .small()
+                    .color(pal.text_subtle),
+                );
+            } else {
+                ScrollArea::vertical()
+                    .id_salt("snap_diff_scroll")
+                    .max_height(220.0)
+                    .show(ui, |ui| {
+                        for t in &diff.added_tracks {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!(
+                                        "+ {} — {}",
+                                        t.title,
+                                        t.primary_artist_name().unwrap_or("-")
+                                    ))
+                                    .small()
+                                    .color(pal.status_ok),
+                                )
+                                .wrap(),
+                            );
+                        }
+                        for t in &diff.removed_tracks {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!(
+                                        "- {} — {}",
+                                        t.title,
+                                        t.primary_artist_name().unwrap_or("-")
+                                    ))
+                                    .small()
+                                    .color(pal.status_err),
+                                )
+                                .wrap(),
+                            );
+                        }
+                    });
+            }
         } else {
-            ui.weak("Load this playlist in Inspector to preview live vs snapshot diff.");
+            ui.add(
+                egui::Label::new(
+                    RichText::new(txt(
+                        lang,
+                        "Canlı karşılaştırma için bu listeyi kütüphanede açın.",
+                        "Open this playlist in your library to preview the live diff.",
+                    ))
+                    .small()
+                    .color(pal.text_subtle),
+                )
+                .wrap(),
+            );
         }
-    }
+    });
 }

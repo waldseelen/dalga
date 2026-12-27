@@ -99,24 +99,36 @@ pub fn show_bulk_route_card(
             .collect()
     };
 
-    let buckets = collect_bulk_buckets(plan, &active_indices);
-    let total_tracks: usize = buckets.iter().map(|b| b.tracks.len()).sum();
-    let total_already: usize = buckets.iter().map(|b| b.already_in_target_count).sum();
+    let mut by_target: HashMap<&str, (&str, usize, usize)> = HashMap::new();
+    let mut total_tracks = 0usize;
+    let mut total_already = 0usize;
+    for &idx in &active_indices {
+        let Some(top) = plan.tracks.get(idx).and_then(|e| e.candidates.first()) else {
+            continue;
+        };
+        let slot = by_target.entry(top.target_playlist_id.as_str()).or_insert((
+            top.target_playlist_title.as_str(),
+            0,
+            0,
+        ));
+        slot.1 += 1;
+        total_tracks += 1;
+        if top.already_in_target {
+            slot.2 += 1;
+            total_already += 1;
+        }
+    }
+    let mut summary: Vec<(&str, usize, usize)> = by_target.into_values().collect();
+    summary.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
 
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.horizontal(|ui| {
-            let title = if using_checked {
-                format!(
-                    "{}: {total_tracks}",
-                    txt(lang, "Toplu İşlem (Seçili)", "Bulk Route (Selected)")
-                )
+            let lbl = if using_checked {
+                txt(lang, "Toplu İşlem (Seçili)", "Bulk Route (Selected)")
             } else {
-                format!(
-                    "{}: {total_tracks}",
-                    txt(lang, "Toplu İşlem (Eşleşen)", "Bulk Route (Matched)")
-                )
+                txt(lang, "Toplu İşlem (Eşleşen)", "Bulk Route (Matched)")
             };
-            ui.strong(title);
+            ui.strong(format!("{lbl}: {total_tracks}"));
             if using_checked && ui.small_button(txt(lang, "Temizle", "Clear")).clicked() {
                 state.checked_source_indices.clear();
             }
@@ -133,27 +145,25 @@ pub fn show_bulk_route_card(
 
         ui.small(format!(
             "{} {} • {} {}",
-            buckets.len(),
+            summary.len(),
             txt(lang, "hedef liste", "target playlists"),
             total_already,
             txt(lang, "zaten hedefte", "already in target")
         ));
-        for b in buckets.iter().take(5) {
+        for &(title, count, already) in summary.iter().take(5) {
             ui.small(format!(
-                "• {} ({}{})",
-                b.target_title,
-                b.tracks.len(),
-                if b.already_in_target_count > 0 {
-                    format!(", {}*", b.already_in_target_count)
+                "• {title} ({count}{})",
+                if already > 0 {
+                    format!(", {already}*")
                 } else {
                     String::new()
                 }
             ));
         }
-        if buckets.len() > 5 {
+        if summary.len() > 5 {
             ui.weak(format!(
                 "+{} {}",
-                buckets.len() - 5,
+                summary.len() - 5,
                 txt(lang, "diğer liste", "more playlists")
             ));
         }
@@ -179,19 +189,15 @@ pub fn show_bulk_route_card(
                     txt(lang, "Tümünü Kopyala", "Copy All")
                 )
             };
-            let accent = ui.visuals().selection.stroke.color;
-            let ink = crate::theme_accent::best_contrast_bw(accent);
-            if ui
-                .add_enabled(
-                    source_editable,
-                    egui::Button::new(egui::RichText::new(move_lbl).color(ink).strong())
-                        .fill(accent),
-                )
+            let pal = crate::views::tool_frame::current_palette(ui);
+            if crate::views::buttons::secondary(ui, &pal, None, &move_lbl, source_editable)
                 .clicked()
             {
-                *pending_bulk = Some((buckets.clone(), RouteActionKind::Move));
+                let buckets = collect_bulk_buckets(plan, &active_indices);
+                *pending_bulk = Some((buckets, RouteActionKind::Move));
             }
-            if ui.button(copy_lbl).clicked() {
+            if crate::views::buttons::quiet(ui, &pal, None, &copy_lbl, true).clicked() {
+                let buckets = collect_bulk_buckets(plan, &active_indices);
                 *pending_bulk = Some((buckets, RouteActionKind::Copy));
             }
         });

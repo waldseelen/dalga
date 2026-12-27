@@ -1,4 +1,6 @@
-//! Phase 5.6 Download workspace: URL probe, format presets, playlist batch selector, and job queue.
+//! Calm Downloads page (V1 / V6 / V12): centered `CONTENT_MAX_PAGE`, header, paste field with
+//! one filled primary button, options panel (folder + probed formats/entries), virtualized job
+//! queue, designed empty/loading/error states, and `tokens::PLAYER_CLEARANCE`.
 
 use std::path::PathBuf;
 
@@ -6,15 +8,21 @@ use eframe::egui::{self, RichText, ScrollArea};
 use ytm_media::{AudioFormat, Container, DownloadSpec, Preset, available_heights, height_label};
 
 use crate::app::YtmGuiApp;
-use crate::i18n::{Key, tr};
+use crate::i18n::{Key, tr, txt};
 use crate::icons::Icon;
 use crate::media_dl_state::ticked_entries;
 use crate::state::{AsyncState, WorkerCmd};
+use crate::tokens;
+use crate::views::buttons;
 use crate::views::download_queue::{QueueRowAction, show_job_rows};
-use crate::views::layout_helpers::{centered_container, page_header, section_card};
+use crate::views::layout_helpers::centered_container;
+use crate::views::tool_frame::{
+    calm_card, error_state, loading_state, page_title, player_clearance, section_heading,
+    status_notice,
+};
 use crate::worker_torrent::TorrentRejection;
 
-/// Render the Download workspace (Task 5.6.3) as a responsive centered 2-column `flat-dense` layout.
+/// Render the calm Downloads page.
 pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let lang = app.lang();
     let pal = app.theme_state.palette;
@@ -23,116 +31,97 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         let _ = app.cmd_tx.send(WorkerCmd::MediaLoadJobs);
     }
 
-    centered_container(ui, crate::tokens::CONTENT_MAX_WIDE, |ui| {
-        page_header(
-            ui,
-            &pal,
-            Some(Icon::Download),
-            tr(lang, Key::DlTitle),
-            |ui| {
-                if ui.button(tr(lang, Key::DlSystemCheckBtn)).clicked() {
-                    let _ = app.cmd_tx.send(crate::state::WorkerCmd::DetectDeps);
-                    app.system_check_open = true;
-                }
-            },
-        );
+    centered_container(ui, tokens::CONTENT_MAX_PAGE, |ui| {
+        ScrollArea::vertical()
+            .id_salt("download_page_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = tokens::SPACE_LG;
 
-        let avail_w = ui.available_width();
-        let wide = avail_w >= 900.0;
-        if wide {
-            let left_w = 430.0;
-            let gap = 12.0;
-            let right_w = (avail_w - left_w - gap).max(300.0);
-            let col_h = ui.available_height();
-            ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(left_w, col_h),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        render_input_and_probe_cards(ui, app);
-                    },
-                );
-                ui.add_space(gap);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(right_w, col_h),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        render_queue_card(ui, app);
-                    },
-                );
+                ui.horizontal_wrapped(|ui| {
+                    page_title(
+                        ui,
+                        &pal,
+                        tr(lang, Key::DlTitle),
+                        Some(txt(
+                            lang,
+                            "Video, ses veya liste bağlantısını yapıştırın ve indirme kuyruğunu izleyin.",
+                            "Paste a video, audio, or playlist link and follow the download queue.",
+                        )),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if buttons::quiet(
+                            ui,
+                            &pal,
+                            Some(Icon::Settings),
+                            tr(lang, Key::DlSystemCheckBtn),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            let _ = app.cmd_tx.send(WorkerCmd::DetectDeps);
+                            app.system_check_open = true;
+                        }
+                    });
+                });
+
+                render_paste_card(ui, app);
+                render_options_panel(ui, app);
+                render_queue_section(ui, app);
+                player_clearance(ui);
             });
-        } else {
-            render_input_and_probe_cards(ui, app);
-            ui.add_space(10.0);
-            render_queue_card(ui, app);
-        }
     });
 }
 
-fn render_input_and_probe_cards(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
+fn render_paste_card(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let lang = app.lang();
     let pal = app.theme_state.palette;
-
-    section_card(ui, Some(tr(lang, Key::DlTitle)), &pal, |ui| {
+    calm_card(ui, &pal, |ui| {
+        ui.spacing_mut().item_spacing.y = tokens::SPACE_SM;
+        let url_trimmed = app.media_dl.url_input.trim().to_string();
+        let can_fetch = !url_trimmed.is_empty();
+        let mut submit = false;
         ui.horizontal(|ui| {
-            let url_w = (ui.available_width() - 84.0).max(160.0);
+            let btn_reserve = 112.0;
+            let url_w = (ui.available_width() - btn_reserve).max(120.0);
             let url_resp = ui.add(
                 egui::TextEdit::singleline(&mut app.media_dl.url_input)
+                    .id_salt("dl_url_input")
                     .hint_text(tr(lang, Key::DlUrlHint))
                     .desired_width(url_w),
             );
-            let enter = url_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let url_trimmed = app.media_dl.url_input.trim().to_string();
-            if (ui
-                .add(
-                    egui::Button::new(
-                        RichText::new(tr(lang, Key::DlFetchBtn))
-                            .color(pal.accent_text)
-                            .strong(),
-                    )
-                    .fill(pal.accent_primary),
-                )
-                .clicked()
-                || enter)
-                && !url_trimmed.is_empty()
+            if url_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                submit = true;
+            }
+            if buttons::primary(
+                ui,
+                &pal,
+                Some(Icon::Download),
+                tr(lang, Key::DlFetchBtn),
+                can_fetch,
+            )
+            .clicked()
             {
-                app.media_dl.torrent_notice = None;
-                if ytm_media::looks_like_torrent(&url_trimmed) {
-                    let _ = app.cmd_tx.send(WorkerCmd::MediaEnqueueTorrent {
-                        input: url_trimmed,
-                        out_dir: PathBuf::from(app.media_dl.out_dir.trim()),
-                    });
-                } else {
-                    app.media_dl.probe_state = AsyncState::Loading(tr(lang, Key::DlProbing).into());
-                    app.media_dl.probed_url.clone_from(&url_trimmed);
-                    let _ = app.cmd_tx.send(WorkerCmd::MediaProbe { url: url_trimmed });
-                }
+                submit = true;
             }
         });
+        if submit && can_fetch {
+            app.media_dl.torrent_notice = None;
+            if ytm_media::looks_like_torrent(&url_trimmed) {
+                let _ = app.cmd_tx.send(WorkerCmd::MediaEnqueueTorrent {
+                    input: url_trimmed,
+                    out_dir: PathBuf::from(app.media_dl.out_dir.trim()),
+                });
+            } else {
+                app.media_dl.probe_state = AsyncState::Loading(tr(lang, Key::DlProbing).into());
+                app.media_dl.probed_url.clone_from(&url_trimmed);
+                let _ = app.cmd_tx.send(WorkerCmd::MediaProbe { url: url_trimmed });
+            }
+        }
         render_torrent_line(ui, app);
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(tr(lang, Key::DlOutDirLabel)).color(pal.text_muted));
-            let dir_w = (ui.available_width() - 80.0).max(120.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut app.media_dl.out_dir)
-                    .hint_text("/path/to/Downloads")
-                    .desired_width(dir_w),
-            );
-            if ui.button(tr(lang, Key::DlBrowseBtn)).clicked() {
-                let _ = app.cmd_tx.send(WorkerCmd::MediaPickFolder);
-            }
-        });
-    });
-
-    ui.add_space(crate::tokens::SPACE_LG);
-    section_card(ui, None, &pal, |ui| {
-        render_probe_section(ui, app);
     });
 }
 
-/// One status line under the URL field: why a magnet / `.torrent` request was refused, or a hint
-/// that such input uses the optional `aria2c` tool.
 fn render_torrent_line(ui: &mut egui::Ui, app: &YtmGuiApp) {
     let lang = app.lang();
     let pal = app.theme_state.palette;
@@ -142,20 +131,63 @@ fn render_torrent_line(ui: &mut egui::Ui, app: &YtmGuiApp) {
             TorrentRejection::Invalid => Key::DlTorrentInvalid,
             TorrentRejection::FolderMissing => Key::DlTorrentBadFolder,
         };
-        ui.label(RichText::new(tr(lang, key)).small().color(pal.status_warn));
+        status_notice(ui, Icon::Warn, pal.status_warn, tr(lang, key));
     } else if ytm_media::looks_like_torrent(&app.media_dl.url_input) {
-        ui.label(
-            RichText::new(tr(lang, Key::DlTorrentHint))
-                .small()
-                .color(pal.text_muted),
+        ui.add(
+            egui::Label::new(
+                RichText::new(tr(lang, Key::DlTorrentHint))
+                    .small()
+                    .color(pal.text_muted),
+            )
+            .wrap(),
         );
     }
 }
 
-fn render_queue_card(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
+fn render_options_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let lang = app.lang();
     let pal = app.theme_state.palette;
-    let action = section_card(ui, Some(tr(lang, Key::DlQueueHeader)), &pal, |ui| {
+    let has_probe = !matches!(app.media_dl.probe_state, AsyncState::Idle);
+    calm_card(ui, &pal, |ui| {
+        ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(tr(lang, Key::DlOutDirLabel))
+                    .small()
+                    .color(pal.text_muted),
+            );
+            let dir_w = (ui.available_width() - 110.0).clamp(120.0, 420.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut app.media_dl.out_dir)
+                    .id_salt("dl_out_dir_input")
+                    .hint_text("/path/to/Downloads")
+                    .desired_width(dir_w),
+            );
+            if buttons::secondary(ui, &pal, None, tr(lang, Key::DlBrowseBtn), true).clicked() {
+                let _ = app.cmd_tx.send(WorkerCmd::MediaPickFolder);
+            }
+        });
+        if has_probe {
+            ui.separator();
+            render_probe_section(ui, app);
+        } else {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tr(lang, Key::DlIdleHint))
+                        .small()
+                        .color(pal.text_subtle),
+                )
+                .wrap(),
+            );
+        }
+    });
+}
+
+fn render_queue_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
+    let lang = app.lang();
+    let pal = app.theme_state.palette;
+    section_heading(ui, &pal, tr(lang, Key::DlQueueHeader));
+    let action = calm_card(ui, &pal, |ui| {
         show_job_rows(ui, lang, &pal, &app.media_dl.jobs)
     });
     if let Some(act) = action {
@@ -178,31 +210,33 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let pal = app.theme_state.palette;
     let mut enqueue_batch: Vec<(String, DownloadSpec)> = Vec::new();
     match &app.media_dl.probe_state {
-        AsyncState::Idle => {
-            ui.label(RichText::new(tr(lang, Key::DlIdleHint)).color(pal.text_muted));
-        }
+        AsyncState::Idle => {}
         AsyncState::Failed(err) => {
-            ui.label(RichText::new(err).color(pal.status_err));
-            ui.label(RichText::new(tr(lang, Key::DlIdleHint)).color(pal.text_muted));
+            error_state(
+                ui,
+                &pal,
+                err,
+                txt(
+                    lang,
+                    "Bağlantıyı kontrol edin veya Sistem Kontrolü ile yt-dlp kurulumunu doğrulayın.",
+                    "Check the link or run System Check to verify yt-dlp.",
+                ),
+            );
         }
         AsyncState::Loading(msg) => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(msg);
-            });
+            loading_state(ui, &pal, msg);
         }
         AsyncState::Ready(info) => {
             let info = info.clone();
             let heights = available_heights(&info);
-            ui.label(RichText::new(&info.title).strong().color(pal.text_primary));
+            ui.add(egui::Label::new(RichText::new(&info.title).color(pal.text_primary)).wrap());
             if let Some(up) = &info.uploader {
-                ui.label(RichText::new(up).small().color(pal.text_muted));
+                ui.add(egui::Label::new(RichText::new(up).small().color(pal.text_muted)).wrap());
             }
-            ui.add_space(6.0);
 
-            // Clean Video / Audio mode switch + independent Resolution / Container / Audio Format selectors.
             let is_audio = matches!(app.media_dl.selected_preset, Preset::Audio { .. });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
                 if ui
                     .selectable_label(!is_audio, tr(lang, Key::DlKindVideo))
                     .clicked()
@@ -222,9 +256,6 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                         format: AudioFormat::Flac,
                     };
                 }
-            });
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
                 match &mut app.media_dl.selected_preset {
                     Preset::Video {
                         max_height,
@@ -264,17 +295,14 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 let nothing_ticked = info.is_playlist
                     && !info.entries.is_empty()
                     && app.media_dl.selected_entries.is_empty();
-                if ui
-                    .add_enabled(
-                        !nothing_ticked,
-                        egui::Button::new(
-                            RichText::new(tr(lang, Key::DlEnqueueBtn))
-                                .color(pal.accent_text)
-                                .strong(),
-                        )
-                        .fill(pal.accent_primary),
-                    )
-                    .clicked()
+                if buttons::secondary(
+                    ui,
+                    &pal,
+                    Some(Icon::Plus),
+                    tr(lang, Key::DlEnqueueBtn),
+                    !nothing_ticked,
+                )
+                .clicked()
                 {
                     let out_dir = PathBuf::from(app.media_dl.out_dir.trim());
                     let preset = app.media_dl.selected_preset;
@@ -309,25 +337,28 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             });
 
             if info.is_playlist && !info.entries.is_empty() {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.small_button(tr(lang, Key::DlSelectAll)).clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    if buttons::quiet(ui, &pal, None, tr(lang, Key::DlSelectAll), true).clicked() {
                         app.media_dl.selected_entries =
                             info.entries.iter().map(|e| e.url.clone()).collect();
                     }
-                    if ui.small_button(tr(lang, Key::DlSelectNone)).clicked() {
+                    if buttons::quiet(ui, &pal, None, tr(lang, Key::DlSelectNone), true).clicked() {
                         app.media_dl.selected_entries.clear();
                     }
-                    ui.small(format!(
-                        "{}/{}",
-                        app.media_dl.selected_entries.len(),
-                        info.entries.len()
-                    ));
+                    ui.label(
+                        RichText::new(format!(
+                            "{}/{}",
+                            app.media_dl.selected_entries.len(),
+                            info.entries.len()
+                        ))
+                        .small()
+                        .color(pal.text_subtle),
+                    );
                 });
                 ScrollArea::vertical()
                     .id_salt("dl_playlist_entries")
                     .max_height(180.0)
-                    .show_rows(ui, 22.0, info.entries.len(), |ui, range| {
+                    .show_rows(ui, 24.0, info.entries.len(), |ui, range| {
                         for idx in range {
                             let entry = &info.entries[idx];
                             let mut checked = app.media_dl.selected_entries.contains(&entry.url);

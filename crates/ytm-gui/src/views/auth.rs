@@ -1,3 +1,6 @@
+//! Account settings & sign-in page (V1 / V6 / V12): calm centered layout, plain words,
+//! one filled primary button, and audio quality controls.
+
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
@@ -6,12 +9,17 @@ use ytm_core::SessionStatus;
 use crate::account_state::SessionError;
 use crate::account_view::{AccountAction, AccountView};
 use crate::auth_store::AudioQuality;
-use crate::i18n::{Key, ResolvedLang, tr};
+use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::Icon;
 use crate::state::{AsyncState, WorkerCmd};
 use crate::theme::Palette;
+use crate::tokens;
 pub use crate::views::auth_import::ImportFields;
-use crate::views::layout_helpers::{centered_container, page_header};
+use crate::views::buttons;
+use crate::views::layout_helpers::centered_container;
+use crate::views::tool_frame::{
+    calm_card, page_title, player_clearance, setting_row, status_notice,
+};
 
 pub struct AuthAudioConfig<'a> {
     pub quality: &'a mut AudioQuality,
@@ -28,12 +36,14 @@ pub(crate) fn show(
     audio: AuthAudioConfig<'_>,
     cmd_tx: &Sender<WorkerCmd>,
 ) -> (bool, Option<AccountAction>) {
-    centered_container(ui, crate::tokens::CONTENT_MAX_NARROW, |ui| {
+    centered_container(ui, tokens::CONTENT_MAX_PAGE, |ui| {
         egui::ScrollArea::vertical()
             .id_salt("auth_panel_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                show_inner(ui, lang, account, fields, audio, cmd_tx)
+                let out = show_inner(ui, lang, account, fields, audio, cmd_tx);
+                player_clearance(ui);
+                out
             })
             .inner
     })
@@ -47,67 +57,73 @@ fn show_inner(
     audio: AuthAudioConfig<'_>,
     cmd_tx: &Sender<WorkerCmd>,
 ) -> (bool, Option<AccountAction>) {
-    page_header(
-        ui,
-        &audio.pal,
-        Some(Icon::User),
-        tr(lang, Key::AuthTitle),
-        |_| {},
-    );
-    let action = account_status(ui, lang, &audio.pal, session, view);
+    let pal = audio.pal;
+    ui.spacing_mut().item_spacing.y = tokens::SPACE_LG;
 
-    ui.add_space(8.0);
+    page_title(
+        ui,
+        &pal,
+        tr(lang, Key::AuthTitle),
+        Some(txt(
+            lang,
+            "YouTube Music hesabınızı bağlayın ve akış kalitesini seçin.",
+            "Connect your YouTube Music account and choose stream quality.",
+        )),
+    );
+
+    let action = calm_card(ui, &pal, |ui| account_status(ui, lang, &pal, session, view));
+
     crate::views::auth_import::show(
         ui,
-        crate::views::auth_import::ImportPanel {
-            lang,
-            pal: audio.pal,
-            fields,
-        },
+        crate::views::auth_import::ImportPanel { lang, pal, fields },
         cmd_tx,
     );
 
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        ui.label(crate::fonts::semibold(tr(lang, Key::AuthAudioQuality)).strong());
-        let prev_quality = *audio.quality;
-        egui::ComboBox::from_id_salt("audio_quality_combo")
-            .selected_text(audio.quality.label())
-            .show_ui(ui, |ui| {
-                for preset in AudioQuality::ALL {
-                    ui.selectable_value(audio.quality, preset, preset.label());
+    let mut apply_now = false;
+    calm_card(ui, &pal, |ui| {
+        let bridge_note = if audio.cookie_bridge_active {
+            tr(lang, Key::AuthBridgeActive)
+        } else {
+            tr(lang, Key::AuthBridgeAnon)
+        };
+        setting_row(
+            ui,
+            &pal,
+            tr(lang, Key::AuthAudioQuality),
+            Some(bridge_note),
+            |ui| {
+                let prev_quality = *audio.quality;
+                egui::ComboBox::from_id_salt("audio_quality_combo")
+                    .selected_text(audio.quality.label())
+                    .show_ui(ui, |ui| {
+                        for preset in AudioQuality::ALL {
+                            ui.selectable_value(audio.quality, preset, preset.label());
+                        }
+                    });
+                if *audio.quality != prev_quality {
+                    let _ = cmd_tx.send(WorkerCmd::SetAudioQuality(*audio.quality));
+                }
+            },
+        );
+        if let Some(pq) = audio.pending_quality {
+            ui.horizontal_wrapped(|ui| {
+                status_notice(
+                    ui,
+                    Icon::Warn,
+                    pal.status_warn,
+                    &tr(lang, Key::AuthPendingFmt).replace("{}", pq.label()),
+                );
+                if buttons::secondary(ui, &pal, None, tr(lang, Key::AuthApplyNow), true).clicked() {
+                    apply_now = true;
                 }
             });
-        if *audio.quality != prev_quality {
-            let _ = cmd_tx.send(WorkerCmd::SetAudioQuality(*audio.quality));
-        }
-        if audio.cookie_bridge_active {
-            ui.colored_label(
-                ui.visuals().selection.stroke.color,
-                tr(lang, Key::AuthBridgeActive),
-            );
-        } else {
-            ui.weak(tr(lang, Key::AuthBridgeAnon));
         }
     });
-    let mut apply_now = false;
-    if let Some(pq) = audio.pending_quality {
-        ui.horizontal(|ui| {
-            ui.colored_label(
-                ui.visuals().warn_fg_color,
-                tr(lang, Key::AuthPendingFmt).replace("{}", pq.label()),
-            );
-            if ui.button(tr(lang, Key::AuthApplyNow)).clicked() {
-                apply_now = true;
-            }
-        });
-    }
 
     (apply_now, action)
 }
 
-/// Who is signed in, or what is wrong, with the same action the strip offers. A working
-/// account can still connect again, to switch accounts.
+/// Calm account status summary with plain words and the single primary Connect button.
 fn account_status(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
@@ -115,6 +131,7 @@ fn account_status(
     session: &AsyncState<SessionStatus, SessionError>,
     view: AccountView,
 ) -> Option<AccountAction> {
+    let mut action = None;
     match (view, session) {
         (AccountView::Connected, AsyncState::Ready(s)) => {
             let name = s
@@ -125,23 +142,68 @@ fn account_status(
                 Some(handle) => format!("{}: {name} ({handle})", tr(lang, view.label())),
                 None => format!("{}: {name}", tr(lang, view.label())),
             };
-            ui.colored_label(pal.accent_primary, crate::fonts::semibold(text));
-            connect_button(ui, lang)
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = tokens::SPACE_MD;
+                status_notice(ui, Icon::Check, pal.status_ok, &text);
+                if buttons::primary(ui, pal, None, tr(lang, Key::AccountConnect), true)
+                    .on_hover_text(tr(lang, Key::AuthExtHint))
+                    .clicked()
+                {
+                    action = Some(AccountAction::Connect);
+                }
+            });
         }
-        (AccountView::Unknown, _) => connect_button(ui, lang),
+        (AccountView::Unknown, _) => {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = tokens::SPACE_MD;
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(txt(
+                            lang,
+                            "Henüz bağlı hesap yok. Radyo ve yerel dosyalar hesap olmadan çalışır.",
+                            "No account connected yet. Radio and local files work without signing in.",
+                        ))
+                        .small()
+                        .color(pal.text_muted),
+                    )
+                    .wrap(),
+                );
+                if buttons::primary(ui, pal, None, tr(lang, Key::AccountConnect), true)
+                    .on_hover_text(tr(lang, Key::AuthExtHint))
+                    .clicked()
+                {
+                    action = Some(AccountAction::Connect);
+                }
+            });
+        }
         _ => {
-            let action = crate::views::account_strip::status_row(ui, lang, pal, view);
-            if let AsyncState::Failed(err) = session {
-                ui.weak(err.detail());
-            }
-            action
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = tokens::SPACE_SM;
+                let msg = tr(lang, view.message());
+                if matches!(view, AccountView::Connecting(_) | AccountView::Checking) {
+                    crate::views::tool_frame::loading_state(ui, pal, msg);
+                } else {
+                    status_notice(ui, Icon::Warn, pal.status_warn, msg);
+                }
+                if let AsyncState::Failed(err) = session {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(err.detail())
+                                .small()
+                                .color(pal.text_subtle),
+                        )
+                        .wrap(),
+                    );
+                }
+                if let Some(act) = view.action()
+                    && buttons::primary(ui, pal, None, tr(lang, act.key()), true)
+                        .on_hover_text(tr(lang, Key::AuthExtHint))
+                        .clicked()
+                {
+                    action = Some(act);
+                }
+            });
         }
     }
-}
-
-fn connect_button(ui: &mut egui::Ui, lang: ResolvedLang) -> Option<AccountAction> {
-    ui.button(tr(lang, Key::AccountConnect))
-        .on_hover_text(tr(lang, Key::AuthExtHint))
-        .clicked()
-        .then_some(AccountAction::Connect)
+    action
 }
