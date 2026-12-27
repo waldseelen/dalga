@@ -354,3 +354,22 @@ fn a_station_that_played_for_a_while_gets_a_fresh_retry_budget() {
         }
     );
 }
+
+#[test]
+fn only_an_open_audio_output_asks_for_the_mixer_icon() {
+    let event =
+        |name: &str, data: Value| json!({"event": "property-change", "name": name, "data": data});
+    let params = json!({"samplerate": 48000, "format": "float"});
+    assert!(opened_audio_output(&event(
+        "audio-out-params",
+        params.clone()
+    )));
+    assert!(!opened_audio_output(&event(
+        "audio-out-params",
+        Value::Null
+    )));
+    assert!(!opened_audio_output(&event("audio-params", params)));
+    assert!(!opened_audio_output(
+        &json!({"event": "property-change", "name": "audio-out-params"})
+    ));
+}

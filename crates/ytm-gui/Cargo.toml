@@ -56,6 +56,13 @@ winresource = "0.1"
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 tray-icon.workspace = true
+# Same version as `souvlaki` uses. COM audio sessions: the volume mixer icon.
+windows = { version = "0.62", features = [
+  "Win32_Media_Audio",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+] }
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Security",

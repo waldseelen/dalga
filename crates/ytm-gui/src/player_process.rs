@@ -258,6 +258,7 @@ fn spawn_mpv(
         "audio-codec-name",
         "audio-bitrate",
         "media-title",
+        "audio-out-params",
     ];
     for (idx, prop) in props.iter().enumerate() {
         let _ = write_json_line(
@@ -275,6 +276,7 @@ fn spawn_mpv(
         Arc::clone(snapshot),
         ctx.clone(),
         cfg.log_path.to_path_buf(),
+        child.id(),
     );
     Ok(MpvProcess {
         child,
