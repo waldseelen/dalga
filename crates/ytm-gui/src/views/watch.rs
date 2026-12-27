@@ -63,6 +63,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         let enabled = !url.is_empty() && !app.watch_ui.resolving;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(tokens::GAP_BUTTONS, tokens::SPACE_SM);
+            // Row height of the tallest control, so shorter ones are centred beside it.
+            ui.spacing_mut().interact_size.y = tokens::PRIMARY_BTN_H;
             egui::ComboBox::from_id_salt("watch_quality_combo")
                 .selected_text(app.watch_ui.quality.label())
                 .show_ui(ui, |ui| {
