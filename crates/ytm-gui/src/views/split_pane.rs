@@ -84,10 +84,11 @@ pub fn render_split_pane(
             if let Some(payload) = pane_resp.dnd_hover_payload::<DragTrackPayload>()
                 && payload.source_playlist_id != p.pl.id
             {
+                let pal = crate::views::tool_frame::current_palette(ui);
                 ui.painter().rect_stroke(
                     pane_resp.rect,
                     3.0,
-                    egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(90, 175, 240)),
+                    egui::Stroke::new(2.0_f32, pal.selection_border),
                     egui::StrokeKind::Inside,
                 );
             }
@@ -180,25 +181,28 @@ fn diff_table(
                 let (t, in_other) = rows[idx];
                 let mut chk = selected.contains(&t.position);
                 row.col(|ui| {
-                    let drag_tracks = if chk && selected.len() > 1 {
-                        pl.tracks
-                            .iter()
-                            .filter(|item| selected.contains(&item.position))
-                            .cloned()
-                            .collect()
-                    } else {
-                        vec![t.clone()]
-                    };
-                    let drag = ui
-                        .dnd_drag_source(
-                            egui::Id::new((salt, &pl.id, idx, &t.video_id)),
+                    let drag = ui.add(
+                        egui::Label::new(egui::RichText::new("⋮⋮").small())
+                            .sense(egui::Sense::drag()),
+                    );
+                    if drag.drag_started() {
+                        let drag_tracks = if chk && selected.len() > 1 {
+                            pl.tracks
+                                .iter()
+                                .filter(|item| selected.contains(&item.position))
+                                .cloned()
+                                .collect()
+                        } else {
+                            vec![t.clone()]
+                        };
+                        egui::DragAndDrop::set_payload(
+                            ui.ctx(),
                             DragTrackPayload {
                                 source_playlist_id: pl.id.clone(),
                                 tracks: drag_tracks,
                             },
-                            |ui| ui.small("⋮⋮"),
-                        )
-                        .response;
+                        );
+                    }
                     if drag.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                     }
@@ -213,12 +217,13 @@ fn diff_table(
                     }
                 });
                 row.col(|ui| {
+                    let pal = crate::views::tool_frame::current_palette(ui);
                     let (tag, color) = if in_other {
-                        ("=B", egui::Color32::GRAY)
+                        ("=B", pal.text_subtle)
                     } else if is_b {
-                        ("+B", egui::Color32::from_rgb(235, 165, 70))
+                        ("+B", pal.status_warn)
                     } else {
-                        ("+A", egui::Color32::from_rgb(90, 200, 120))
+                        ("+A", pal.status_ok)
                     };
                     ui.colored_label(color, tag);
                 });

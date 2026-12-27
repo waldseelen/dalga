@@ -340,6 +340,7 @@ fn successful_session_clears_no_account_and_only_youtube_tabs_require_one() {
 
     assert!(GuiTab::Browse.requires_account());
     assert!(GuiTab::Snapshots.requires_account());
+    assert!(!GuiTab::Search.requires_account());
     assert!(!GuiTab::Radio.requires_account());
     assert!(!GuiTab::LocalLibrary.requires_account());
     assert!(!GuiTab::QueueLyrics.requires_account());

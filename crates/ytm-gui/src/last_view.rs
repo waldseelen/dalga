@@ -136,7 +136,7 @@ pub(crate) fn open(app: &mut YtmGuiApp, mode: AppMode, saved: Option<&str>) {
         apply(app, saved);
     }
     app.nav_history =
-        crate::navigation::NavHistory::new(app.active_tab, app.selected_playlist_id.clone());
+        crate::navigation::NavHistory::new_entry(crate::navigation::snapshot_nav_entry(app));
 }
 
 fn apply(app: &mut YtmGuiApp, saved: &str) {
@@ -200,7 +200,7 @@ pub(crate) fn library_loaded(app: &mut YtmGuiApp) {
 pub(crate) fn remember(app: &mut YtmGuiApp, ctx: &egui::Context) {
     let closing = app.explicit_quit || ctx.input(|i| i.viewport().close_requested());
     if let Some(after) = tick(app, Instant::now(), closing) {
-        ctx.request_repaint_after(after);
+        crate::win_hidden_pump::repaint_after(ctx, after);
     }
 }
 

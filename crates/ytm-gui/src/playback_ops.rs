@@ -5,10 +5,18 @@ use ytm_core::Track;
 use crate::app::YtmGuiApp;
 use crate::media_source::{MediaSource, PlayableItem};
 use crate::navigation::ToastState;
-use crate::playback_favorites::{dispatch_local_favorite, handle_toggle_like, step_radio};
+use crate::play_origin::ListOrigin;
+use crate::playback_favorites::{dispatch_local_favorite, handle_toggle_like};
+use crate::reveal::{MetadataLinkTarget, open_track_link, reveal_playing_entry};
 use crate::state::{AsyncState, GuiTab, WorkerCmd};
 use crate::sync_queue::StagedOp;
 use crate::views::player_bar::PlayerBarOutcome;
+
+#[path = "playback_origin.rs"]
+mod origin_ops;
+pub(crate) use origin_ops::step_queue;
+pub use origin_ops::toggle_mute_state;
+use origin_ops::{play_list_with_origin, play_shuffled_with_origin};
 
 /// High-level playback or navigation intent emitted by table rows, cards, or player bar.
 #[derive(Debug, Clone)]
@@ -17,9 +25,29 @@ pub enum PlayAction {
         tracks: Vec<Track>,
         start_idx: usize,
     },
+    PlayFromOrigin {
+        tracks: Vec<Track>,
+        origin: ListOrigin,
+        start_idx: usize,
+    },
     PlayPlaylistShuffled {
         tracks: Vec<Track>,
     },
+    PlayPlaylistShuffledFrom {
+        tracks: Vec<Track>,
+        origin: ListOrigin,
+    },
+    /// Reveal the currently playing entry in its origin list (V5).
+    RevealCurrent,
+    /// Open an artist (by index) or album link from a track with V5 fallbacks.
+    OpenTrackLink {
+        item: PlayableItem,
+        target: MetadataLinkTarget,
+    },
+    /// Toggle play/pause on the currently active track without restarting it.
+    TogglePause,
+    /// Navigate directly to another workspace tab (used by per-playlist tools in `…`).
+    OpenTab(GuiTab),
     PlayNext(Track),
     AppendQueue(Track),
     ToggleLike(Track),
@@ -35,6 +63,7 @@ pub enum PlayAction {
     },
     SearchMyLibrary(String),
     PlayLocalTrack(ytm_store::LocalTrack),
+    PlayRadioStation(ytm_core::RadioStation),
     OpenDownloadUrl(String),
 }
 
@@ -43,24 +72,25 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
     for action in actions {
         match action {
             PlayAction::PlayFromList { tracks, start_idx } => {
-                let seed = current_unix_secs();
-                if let Some(item) = app.play_queue.start_with(tracks, start_idx, seed).cloned() {
-                    start_playing_item(&item, app);
-                }
+                play_list_with_origin(tracks, ListOrigin::None, start_idx, app);
+            }
+            PlayAction::PlayFromOrigin {
+                tracks,
+                origin,
+                start_idx,
+            } => {
+                play_list_with_origin(tracks, origin, start_idx, app);
             }
             PlayAction::PlayPlaylistShuffled { tracks } => {
-                if !tracks.is_empty() {
-                    let seed = current_unix_secs();
-                    if !app.play_queue.is_shuffle() {
-                        app.play_queue.toggle_shuffle(seed);
-                    }
-                    let start_idx = (seed as usize) % tracks.len();
-                    if let Some(item) = app.play_queue.start_with(tracks, start_idx, seed).cloned()
-                    {
-                        start_playing_item(&item, app);
-                    }
-                }
+                play_shuffled_with_origin(tracks, ListOrigin::None, app);
             }
+            PlayAction::PlayPlaylistShuffledFrom { tracks, origin } => {
+                play_shuffled_with_origin(tracks, origin, app);
+            }
+            PlayAction::RevealCurrent => reveal_playing_entry(app),
+            PlayAction::OpenTrackLink { item, target } => open_track_link(&item, target, app),
+            PlayAction::TogglePause => crate::transport::play_pause(app),
+            PlayAction::OpenTab(tab) => app.active_tab = tab,
             PlayAction::PlayNext(track) => {
                 let title = track.title.clone();
                 let item = PlayableItem::from(&track);
@@ -125,14 +155,17 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
                 open_browse_target(browse_id, params, app);
             }
             PlayAction::SearchMyLibrary(query) => {
-                app.sidebar_search_mode = crate::state::SidebarSearchMode::AllTracks;
-                app.sidebar_filter = query;
-                app.active_tab = GuiTab::Inspector;
+                app.search_controller.query = query.clone();
+                app.catalog_query = query;
+                app.active_tab = GuiTab::Search;
             }
             PlayAction::PlayLocalTrack(lt) => {
                 let item = PlayableItem::from_local_track(&lt);
                 app.play_queue.start_with_items(vec![item.clone()], 0, 1);
                 start_playing_item(&item, app);
+            }
+            PlayAction::PlayRadioStation(station) => {
+                crate::views::radio::play_radio_station(station, app);
             }
             PlayAction::OpenDownloadUrl(url) => {
                 app.media_dl.url_input = url;
@@ -142,7 +175,7 @@ pub fn dispatch_play_actions(actions: Vec<PlayAction>, app: &mut YtmGuiApp) {
     }
 }
 
-fn open_browse_target(browse_id: String, params: Option<String>, app: &mut YtmGuiApp) {
+pub(crate) fn open_browse_target(browse_id: String, params: Option<String>, app: &mut YtmGuiApp) {
     app.browse_target = browse_id.clone();
     app.browse_state = AsyncState::Loading(
         crate::i18n::tr(app.lang(), crate::i18n::Key::BrowseLoading).to_string(),
@@ -349,33 +382,6 @@ pub fn apply_player_bar_outcome(out: PlayerBarOutcome, app: &mut YtmGuiApp) {
         dispatch_local_favorite(source, app);
     }
     dispatch_play_actions(out.actions, app);
-}
-
-/// Move to the next or previous queue item, or station while a radio list is active.
-pub(crate) fn step_queue(app: &mut YtmGuiApp, forward: bool) {
-    if step_radio(app, forward) {
-        return;
-    }
-    let item = if forward {
-        app.play_queue.advance()
-    } else {
-        app.play_queue.previous()
-    };
-    if let Some(item) = item.cloned() {
-        start_playing_item(&item, app);
-    }
-}
-
-/// Toggle mute/unmute preserving the previous non-zero volume.
-pub fn toggle_mute_state(app: &mut YtmGuiApp) {
-    if app.muted {
-        app.player.set_volume(app.prev_volume.max(10.0));
-        app.muted = false;
-    } else {
-        app.prev_volume = app.player.snapshot().volume;
-        app.player.set_volume(0.0);
-        app.muted = true;
-    }
 }
 
 fn current_unix_secs() -> u64 {

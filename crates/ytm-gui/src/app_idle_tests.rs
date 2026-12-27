@@ -190,3 +190,26 @@ fn the_mini_player_keeps_the_clock_moving_while_the_main_window_is_in_the_backgr
     win.app.player.pause_for_test();
     assert!(is_asleep(win.settled_delay()), "paused");
 }
+
+#[test]
+fn typing_in_search_without_an_account_asks_youtube_nothing_and_the_window_sleeps() {
+    let (mut win, commands) = Headless::with_commands();
+    win.app.gui_config.app_mode = Some(AppMode::YouTubeMusic);
+    win.app.no_account = true;
+    win.app.active_tab = GuiTab::Search;
+    win.settled_delay();
+    commands.try_iter().for_each(drop);
+    win.app.search_controller.on_query_change("daft punk", 0);
+    let delay = win.settled_delay();
+    assert!(is_asleep(delay), "kept waking: {delay:?}");
+    let asked = commands.try_iter().any(|c| {
+        matches!(
+            c,
+            WorkerCmd::SearchCatalog { .. }
+                | WorkerCmd::FetchSearchSuggestions { .. }
+                | WorkerCmd::SearchInstantLive { .. }
+                | WorkerCmd::OpenYouTube
+        )
+    });
+    assert!(!asked);
+}

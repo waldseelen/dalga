@@ -64,7 +64,7 @@ pub fn decode_global_input(i: &egui::InputState, typing: bool) -> GlobalInput {
                 out.open_ytm = true;
             }
         }
-        if i.key_pressed(egui::Key::Enter) {
+        if has_non_repeat_key(i, egui::Key::Enter) && !typing {
             out.trigger_sync = true;
         }
         if i.key_pressed(egui::Key::Z) && !typing {
@@ -112,6 +112,52 @@ pub fn poll_global_input(ctx: &egui::Context) -> GlobalInput {
     ctx.input(|i| decode_global_input(i, typing))
 }
 
+const CTX_MENU_FRAME_ID: &str = "dalga_ctx_menu_frame";
+const ESC_RESERVED_MENU_ID: &str = "dalga_esc_reserved_menu_frame";
+
+/// True when `key` has a fresh (non-auto-repeat) press event this pass.
+#[must_use]
+pub(crate) fn has_non_repeat_key(i: &egui::InputState, key: egui::Key) -> bool {
+    i.events.iter().any(|e| {
+        matches!(
+            e,
+            egui::Event::Key {
+                key: k,
+                pressed: true,
+                repeat: false,
+                ..
+            } if *k == key
+        )
+    })
+}
+
+/// Record that an egui context menu was open on this frame so `Ctrl+Enter` and `Escape` see it.
+pub(crate) fn mark_context_menu_open(ctx: &egui::Context) {
+    let f = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(CTX_MENU_FRAME_ID), f));
+}
+
+/// True when a tracked context menu was open on the current or immediately preceding frame.
+#[must_use]
+pub(crate) fn context_menu_open_recently(ctx: &egui::Context) -> bool {
+    let cur = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(egui::Id::new(CTX_MENU_FRAME_ID)))
+        .is_some_and(|n| n == cur || n.saturating_add(1) == cur)
+}
+
+/// Mark that `Escape` this frame is reserved for egui's own context-menu close handler.
+pub(crate) fn reserve_escape_for_menu(ctx: &egui::Context) {
+    let f = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(ESC_RESERVED_MENU_ID), f));
+}
+
+/// True when `Escape` this frame must be left for the open context menu.
+#[must_use]
+pub(crate) fn escape_reserved_for_menu(ctx: &egui::Context) -> bool {
+    let cur = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(egui::Id::new(ESC_RESERVED_MENU_ID))) == Some(cur)
+}
+
 /// Formats status labels with color-blind friendly text prefixes.
 #[must_use]
 pub fn status_badge(ok: bool, text: &str) -> String {
@@ -136,13 +182,29 @@ pub fn search_box_with_clear(
     focus_now: bool,
 ) -> SearchBoxOutput {
     let mut out = SearchBoxOutput::default();
+    // Room for the leading magnifier, and enough height to read as a field instead of a slit.
+    let margin = egui::Margin {
+        left: 30,
+        right: 8,
+        top: 4,
+        bottom: 4,
+    };
     ui.horizontal(|ui| {
         let resp = ui.add(
             egui::TextEdit::singleline(text)
                 .id(egui::Id::new(id_salt))
                 .hint_text(hint)
-                .desired_width(width),
+                .margin(margin)
+                .desired_width((width - margin.sum().x).max(24.0)),
         );
+        // `resp.rect` is the text area, so the magnifier sits in the margin to its left.
+        let icon_rect = egui::Rect::from_center_size(
+            egui::pos2(resp.rect.left() - 13.0, resp.rect.center().y),
+            egui::Vec2::splat(14.0),
+        );
+        Icon::Search
+            .image(14.0, ui.visuals().weak_text_color())
+            .paint_at(ui, icon_rect);
         if focus_now {
             resp.request_focus();
         }
@@ -218,88 +280,5 @@ pub fn apply_range_select(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn range_select_marks_forward_and_backward_spans() {
-        let visible = vec![10, 20, 30, 40, 50];
-        let mut sel = HashSet::new();
-        apply_range_select(&visible, 40, 20, &mut sel);
-        assert_eq!(sel, HashSet::from([20, 30, 40]));
-    }
-
-    #[test]
-    fn global_input_decodes_ctrl_o_and_ctrl_shift_o_shortcuts() {
-        let raw_o = egui::RawInput {
-            modifiers: egui::Modifiers::CTRL,
-            events: vec![egui::Event::Key {
-                key: egui::Key::O,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::CTRL,
-            }],
-            ..Default::default()
-        };
-        let mut state_o = egui::InputState::default();
-        state_o = state_o.begin_pass(raw_o, false, 1.0, &Default::default());
-        let decoded_o = decode_global_input(&state_o, false);
-        assert!(decoded_o.open_ytm);
-        assert!(!decoded_o.open_ytm_at_time);
-
-        let raw_shift_o = egui::RawInput {
-            modifiers: egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
-            events: vec![egui::Event::Key {
-                key: egui::Key::O,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
-            }],
-            ..Default::default()
-        };
-        let mut state_so = egui::InputState::default();
-        state_so = state_so.begin_pass(raw_shift_o, false, 1.0, &Default::default());
-        let decoded_so = decode_global_input(&state_so, false);
-        assert!(decoded_so.open_ytm_at_time);
-        assert!(!decoded_so.open_ytm);
-    }
-
-    #[test]
-    fn global_input_decodes_slash_search_and_ctrl_m_mini_player() {
-        let raw_slash = egui::RawInput {
-            events: vec![egui::Event::Key {
-                key: egui::Key::Slash,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-            ..Default::default()
-        };
-        let state_slash = egui::InputState::default().begin_pass(
-            raw_slash.clone(),
-            false,
-            1.0,
-            &Default::default(),
-        );
-        assert!(decode_global_input(&state_slash, false).focus_search);
-        assert!(!decode_global_input(&state_slash, true).focus_search);
-
-        let raw_ctrl_m = egui::RawInput {
-            modifiers: egui::Modifiers::CTRL,
-            events: vec![egui::Event::Key {
-                key: egui::Key::M,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::CTRL,
-            }],
-            ..Default::default()
-        };
-        let state_m =
-            egui::InputState::default().begin_pass(raw_ctrl_m, false, 1.0, &Default::default());
-        assert!(decode_global_input(&state_m, false).toggle_mini_player);
-    }
-}
+#[path = "interaction_tests.rs"]
+mod tests;

@@ -27,6 +27,60 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 
 ---
 
+## V2 — "Follow the Wave": From Cockpit to Music Player
+
+Goal (owner): fluid, calm, Apple-like, very fast; not a cockpit. Listening and library maintenance stop sharing a screen. Every step ships on its own with all gates green.
+
+### Decisions
+
+| ID | Decision |
+| :--- | :--- |
+| V1 | **Colour is evidence of playback.** The album accent marks only elapsed progress, the current track, active shuffle/repeat and live radio. Navigation, primary buttons, selection and tools are neutral. |
+| V2 | **Metrics (points):** spacing 4/8/12/16/20/24; related buttons 8 apart, groups 16; controls 32 high, primary 36, icon target 32×32, play 40; icons 14/16/20; radius 6 control, 8 art and card, 12 overlay; track row 44 (compact 32); player 80, narrow 88. |
+| V3 | **Type (Inter):** page title 24 semibold, section 18 semibold, active nav 14 semibold, track title and body 14 regular, secondary 12, caption 11. Three text colours. |
+| V4 | **Track row:** number slot, art 36, title over artist, album, duration, one `…` slot. Hover or keyboard focus turns the number into Play without moving anything; rows without a number use the cover. The playing row shows a static mark. No grid lines, zebra, permanent handles, checkboxes, Type or Status by default. Unavailable tracks are marked individually. Saved column choices are kept. |
+| V5 | **Clicks:** row background selects, double click plays. Artist opens the artist, album opens the album, each artist is its own link. Title in the player bar, mini player and queue goes to the exact place in the list it plays from, otherwise to the artist. In a list row the title belongs to the row. Links have a pointer cursor, hover underline, keyboard focus. A missing id searches for the name; never a dead link. Radio keeps single-click tuning. |
+| V6 | **Buttons:** one filled primary per view; secondary raised; quiet transparent until hover; icon buttons without a frame. No Play or Open button on every row or card. Destructive actions live in menus, never beside Play. |
+| V7 | **Navigation:** one left sidebar (Home, Radio, Local files; Library with liked songs, albums, playlists; then Watch, Downloads, and Studio, a separate workspace for the maintenance tools, changes and backups) replaces the seven top tabs. The top bar holds back/forward, one search, pending changes (only when there are any), status, account, and an always visible Settings gear. Per-playlist tools open from the playlist. The sidebar follows the source mode. |
+| V8 | **One search:** instant results from the library, local files and radio, YouTube below them so rows never jump. YouTube trouble is shown inside its section with Retry. The two-pane library view becomes the explicit "Organizer" tool. |
+| V10 | **Instant response:** targets are the next frame for a press, 50 ms for local search, 100 ms for a cached page. A page opens at the click with what is already known; the rest fills in without moving what is shown. Transitions 150–200 ms, no motion while idle, reduced motion respected. |
+| V11 | **Simple to listen, powerful to own:** familiar patterns first; Dalga's character comes from the wave mark, the album accent, speed and equal treatment of all sources. Settings → Appearance → Track list chooses the row's fields (cover, artist, album, duration; off by default: media type, availability, track id) and compact rows, with the same row component. Codec and bitrate are shown only where they are known, which is the playing track. No plugin system. |
+| V12 | **Composition (owner-approved second draft):** the player floats: centred in the content area beside the sidebar, 16 from the bottom, at most 760 wide, radius 16, one tone above the background, soft shadow. Narrow windows drop like, then the volume rail. Lists end with enough space to scroll the last row clear of it. Page content is centred and at most 880 wide; running text 55–70 characters. Regular weight everywhere except titles, the brand name and the primary button. The sidebar has no fill and no border. Do not turn every button into a capsule. |
+| V9 | **Staged edits stay staged.** The engine, snapshots and explicit review do not change. The permanent bottom bar goes; a pill with a count opens the review, where Undo and Apply are. Nothing is sent without the review and its confirmation. |
+
+### Parallel work
+
+At most three agents at once (memory and disk of the development machine), each in its own worktree. A file belongs to one lane per wave. Player contract: the shell draws all side panels and the central panel first, then calls `render_player_bar_panel`, which paints a floating area centred in `ctx.available_rect()`; every scrolling page ends with `tokens::PLAYER_CLEARANCE` of empty space. Nobody but the coordinator edits `TASKS.md`, `PROGRESS.md`, `CHANGELOG.md`; new texts use `i18n::txt`, so the key files stay untouched. The coordinator merges, runs the gates and reviews between waves.
+
+| Wave | Lane | Owns |
+| :--- | :--- | :--- |
+| 1 | **1A Foundation** (V2.2) | `tokens.rs`, `theme*.rs`, `icons.rs`, `views/components.rs`, new shared widgets: buttons, track row, metadata links |
+| 1 | **1B Reliability** (V2.1 without the gear) | `ytm-core` HTTP, `ytm-store/src/paths.rs`, `tray*.rs`, `search_controller.rs`, `player_process.rs`, `views/staged_bar.rs`, `views/sync.rs` |
+| 1 | **1C Origin** (V2.4 model) | `play_queue.rs`, `playback_ops.rs`, `navigation.rs`, `local_state.rs`: play origin, reveal target, full back/forward history |
+| 2 | **2A Lists** (V2.3) | `views/inspect*.rs`, `views/browse_rows.rs`, `views/local_library_tables.rs`, `views/queue_lyrics.rs` |
+| 2 | **2B Player** (V2.5) | `views/player_bar*.rs`, `views/mini_player*.rs`, `mini_player.rs`, `views/lyrics_strip.rs` |
+| 2 | **2C Shell** (V2.6 and the gear) | `app.rs`, `app_frame.rs`, `top_bar.rs`, `tab_bar.rs`, `studio_menu.rs`, `sidebar*.rs`, `last_view.rs`, `views/staged_bar.rs`, `views/sync.rs`; not `render_player_bar_panel` (lane 2B) |
+| 3 | **3A Search** (V2.7) | `search_controller.rs`, `views/search*.rs`, `views/repertoire*.rs`, `tab_router.rs` |
+| 3 | **3B Listening pages** (V2.8) | `views/browse.rs`, `views/home*.rs`, `views/radio*.rs`, `views/local_library.rs`, `views/watch.rs` |
+| 3 | **3C Studio and settings** (V2.8) | `views/download.rs`, `views/settings.rs`, the maintenance views, `views/sync.rs`, snapshots |
+| 4 | **Review and finish** (V2.9) | an independent review, fixes, full gates, budgets |
+
+### Steps
+
+- [ ] **V2.1 Reliability and entry points:** short, honest waiting in YouTube requests; Dalga's name in the Windows volume mixer; Settings gear; no unconfirmed "Apply Now".
+  - verify: a stalled server ends a search within 15 s with a message and Retry; the mixer session is named "Dalga"; Settings is one click away at 560×480
+- [x] **V2.2 Tokens and buttons:** V1–V3 and V6 in `tokens.rs`, theme and shared widgets
+- [x] **V2.3 Track row and playlist page:** V4 for playlist, artist, search and local lists; short playlist header (Play, Shuffle, `…`, filter)
+  - verify: 700 rows under 4 ms per frame; four full rows visible at 900×600 and 125 %
+- [x] **V2.4 Links and origin:** V5 with a play origin carried by the queue, duplicates included; Back steps between artist, album and home
+- [x] **V2.5 Player bar and mini player:** V1, V5 and V6
+- [x] **V2.6 Navigation:** V7; old `last_view` values keep working
+- [x] **V2.7 One search:** V8
+- [x] **V2.8 Pages:** Home, Radio, Local, Watch, Download, tools, Changes and Backups, Settings
+- [ ] **V2.9 Finish:** Turkish and English at 125 %, keyboard, screen reader names, contrast, both themes
+
+---
+
 ## v0.6.0 — Pending Manual & Release Verification
 
 > Code, unit/integration tests (`284/284`), `frame_budget`, Linux `clippy -D warnings`, and `x86_64-pc-windows-gnu` `clippy -D warnings` are all green. `v0.6.0` is tagged, pushed, and published (CI run `46645367662`). Only the host-runtime checks below remain.

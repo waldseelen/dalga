@@ -1,22 +1,33 @@
-use std::path::PathBuf;
+//! Radio workspace (V2): calm header, quiet tabs, one search field, collapsible filters,
+//! V4-rhythm station rows with single-click tuning, M3U8/XSPF inside `…`, and reveal scroll.
 
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui;
 use egui_extras::{Size, StripBuilder};
 use ytm_core::RadioStation;
 
 use crate::app::YtmGuiApp;
-use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, paint_icon};
+use crate::i18n::ResolvedLang;
+use crate::play_origin::ListOrigin;
 use crate::playback_ops::start_playing_item;
-use crate::radio_state::{RadioSubView, filter_stations_local, station_to_playable};
+use crate::radio_state::{RadioSubView, station_to_playable};
 use crate::state::{AsyncState, WorkerCmd};
+use crate::theme::Palette;
+use crate::tokens;
+use crate::views::layout_helpers::centered_container;
 use crate::views::radio_explore::{show_detail_strip, show_explore_view};
-use crate::views::radio_list::{RadioListAction, show_station_rows};
+use crate::views::radio_list::RadioListAction;
 
+#[path = "radio_chrome.rs"]
+mod radio_chrome;
 #[path = "radio_filters.rs"]
 mod radio_filters;
+#[path = "radio_panes.rs"]
+mod radio_panes;
 #[path = "radio_rail.rs"]
 mod radio_rail;
+
+use radio_chrome::visible_stations;
+use radio_panes::{show_country_pane, show_local_list_pane, show_search_pane};
 
 fn loading_stations(lang: ResolvedLang, country: &str) -> String {
     match lang {
@@ -25,14 +36,25 @@ fn loading_stations(lang: ResolvedLang, country: &str) -> String {
     }
 }
 
-/// Render the Radio workspace (Tasks 27.3–27.6).
-///
-/// Issues zero network requests at startup; only triggers initial cache/fetch on first open (R7).
+fn filters_open_id() -> egui::Id {
+    egui::Id::new("radio_narrow_filters_open")
+}
+
+/// Render the Radio workspace inside a centred `CONTENT_MAX_PAGE` column.
+/// Issues zero network requests at startup; only triggers cache/fetch on first open (R7).
 pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let lang = app.lang();
+    let pal = app.theme_state.palette;
     if !app.radio.opened_once {
         app.radio.opened_once = true;
-        app.radio.selected_country = app.gui_config.radio_country.clone();
+        let reveal_cc = app.reveal.target.as_ref().and_then(|t| match &t.list {
+            ListOrigin::RadioStations { country_code } if !country_code.trim().is_empty() => {
+                Some(country_code.trim().to_ascii_uppercase())
+            }
+            _ => None,
+        });
+        app.radio.selected_country =
+            reveal_cc.unwrap_or_else(|| app.gui_config.radio_country.clone());
         app.radio.country_stations =
             AsyncState::Loading(loading_stations(lang, &app.radio.selected_country));
         let req_id = app.radio.allocate_req_id();
@@ -41,164 +63,104 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             req_id,
             country_code: app.radio.selected_country.clone(),
         });
-        // Reopened on Explore: its tags are otherwise loaded by the tab click.
         if app.radio.sub_view == RadioSubView::Explore {
             app.radio.top_tags = AsyncState::Loading("Loading top tags...".to_string());
             let _ = app.cmd_tx.send(WorkerCmd::RadioLoadTopTags);
         }
     }
 
-    show_header(ui, lang, app);
-    ui.separator();
+    centered_container(ui, tokens::CONTENT_MAX_PAGE, |ui| {
+        let narrow = ui.available_width() < 680.0;
+        let mut filters_open = ui
+            .ctx()
+            .data(|d| d.get_temp::<bool>(filters_open_id()))
+            .unwrap_or(false);
 
-    let player_snap = app.player.snapshot();
-    let narrow = ui.available_width() < 700.0;
-    let mut picked_country: Option<String> = None;
-    let mut picked_tag: Option<String> = None;
-    if narrow {
-        radio_rail::show_top_flag_strip(ui, app, &mut picked_country);
-        show_main(ui, lang, app, &player_snap);
-    } else {
-        StripBuilder::new(ui)
-            .size(Size::exact(176.0))
-            .size(Size::remainder())
-            .horizontal(|mut strip| {
-                strip.cell(|ui| {
-                    radio_rail::show_rail(ui, lang, app, &mut picked_country, &mut picked_tag);
+        radio_chrome::show_header(ui, &pal, lang, narrow, &mut filters_open, app);
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(filters_open_id(), filters_open));
+        radio_chrome::show_tabs(ui, &pal, lang, app);
+
+        let player_snap = app.player.snapshot();
+        let mut picked_country: Option<String> = None;
+        let mut picked_tag: Option<String> = None;
+
+        if narrow {
+            if filters_open {
+                radio_rail::show_collapsible_panel(
+                    ui,
+                    &pal,
+                    lang,
+                    app,
+                    &mut picked_country,
+                    &mut picked_tag,
+                );
+            }
+            show_main(ui, &pal, lang, app, &player_snap);
+        } else {
+            StripBuilder::new(ui)
+                .size(Size::exact(168.0))
+                .size(Size::exact(tokens::SPACE_XL))
+                .size(Size::remainder())
+                .horizontal(|mut strip| {
+                    strip.cell(|ui| {
+                        radio_rail::show_rail(
+                            ui,
+                            &pal,
+                            lang,
+                            app,
+                            &mut picked_country,
+                            &mut picked_tag,
+                        );
+                    });
+                    strip.cell(|_| {});
+                    strip.cell(|ui| show_main(ui, &pal, lang, app, &player_snap));
                 });
-                strip.cell(|ui| show_main(ui, lang, app, &player_snap));
-            });
-    }
+        }
 
-    if let Some(code) = picked_country {
-        app.radio.sub_view = RadioSubView::Country;
-        select_country(app, &code, false);
-    }
-    if let Some(tag) = picked_tag {
-        app.radio.tag_filter = Some(tag);
-        app.radio.sub_view = RadioSubView::Country;
-    }
+        if let Some(code) = picked_country {
+            app.radio.sub_view = RadioSubView::Country;
+            select_country(app, &code, false);
+        }
+        if let Some(tag) = picked_tag {
+            app.radio.tag_filter = Some(tag);
+            app.radio.sub_view = RadioSubView::Country;
+        }
+    });
 }
 
-/// Right pane: per-sub-view filter/search bar, virtualized station list, and bottom detail strip.
 fn show_main(
     ui: &mut egui::Ui,
+    pal: &Palette,
     lang: ResolvedLang,
     app: &mut YtmGuiApp,
     player_snap: &crate::player::PlayerSnapshot,
 ) {
-    // Reserve the detail strip's height so the virtualized list never pushes it off-screen.
     let detail_h = if app.radio.selected_station.is_some() {
-        44.0
+        40.0
     } else {
         0.0
     };
     let content_h = (ui.available_height() - detail_h).max(120.0);
+    let sub_view = app.radio.sub_view;
+
     let list_action = ui
         .allocate_ui_with_layout(
             egui::vec2(ui.available_width(), content_h),
             egui::Layout::top_down(egui::Align::Min),
-            |ui| match app.radio.sub_view {
+            |ui| match sub_view {
                 RadioSubView::Explore => {
-                    show_explore_view(ui, app, select_country);
+                    show_explore_view(ui, pal, lang, app, select_country);
                     None
                 }
-                RadioSubView::Country => {
-                    radio_filters::show_country_filter_bar(ui, lang, app);
-                    match &app.radio.country_stations {
-                        AsyncState::Idle => None,
-                        AsyncState::Loading(msg) => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(msg);
-                            });
-                            None
-                        }
-                        AsyncState::Failed(err) => {
-                            ui.colored_label(Color32::from_rgb(239, 68, 68), err);
-                            None
-                        }
-                        AsyncState::Ready(stations) => {
-                            let stations = std::sync::Arc::clone(stations);
-                            let filtered = filter_stations_local(
-                                &stations,
-                                &app.radio.local_filter,
-                                app.radio.tag_filter.as_deref(),
-                            );
-                            show_station_rows(
-                                ui,
-                                lang,
-                                &filtered,
-                                &app.radio,
-                                player_snap,
-                                &mut app.artwork,
-                                &app.cmd_tx,
-                            )
-                        }
-                    }
-                }
+                RadioSubView::Country => show_country_pane(ui, pal, lang, app, player_snap),
                 RadioSubView::Favorites => {
-                    let filtered =
-                        filter_stations_local(&app.radio.favorites, &app.radio.local_filter, None);
-                    show_station_rows(
-                        ui,
-                        lang,
-                        &filtered,
-                        &app.radio,
-                        player_snap,
-                        &mut app.artwork,
-                        &app.cmd_tx,
-                    )
+                    show_local_list_pane(ui, pal, lang, app, player_snap, true)
                 }
                 RadioSubView::Recent => {
-                    let filtered =
-                        filter_stations_local(&app.radio.recent, &app.radio.local_filter, None);
-                    show_station_rows(
-                        ui,
-                        lang,
-                        &filtered,
-                        &app.radio,
-                        player_snap,
-                        &mut app.artwork,
-                        &app.cmd_tx,
-                    )
+                    show_local_list_pane(ui, pal, lang, app, player_snap, false)
                 }
-                RadioSubView::Search => {
-                    radio_filters::show_global_search_bar(ui, lang, app);
-                    match &app.radio.global_results {
-                        AsyncState::Idle => {
-                            ui.label(
-                                RichText::new(tr(lang, Key::RadioGlobalSearchHint))
-                                    .color(ui.visuals().weak_text_color()),
-                            );
-                            None
-                        }
-                        AsyncState::Loading(msg) => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(msg);
-                            });
-                            None
-                        }
-                        AsyncState::Failed(err) => {
-                            ui.colored_label(Color32::from_rgb(239, 68, 68), err);
-                            None
-                        }
-                        AsyncState::Ready(stations) => {
-                            let stations = std::sync::Arc::clone(stations);
-                            let refs: Vec<&RadioStation> = stations.iter().collect();
-                            show_station_rows(
-                                ui,
-                                lang,
-                                &refs,
-                                &app.radio,
-                                player_snap,
-                                &mut app.artwork,
-                                &app.cmd_tx,
-                            )
-                        }
-                    }
-                }
+                RadioSubView::Search => show_search_pane(ui, pal, lang, app, player_snap),
             },
         )
         .inner;
@@ -223,108 +185,15 @@ fn show_main(
 
     if let Some(selected) = app.radio.selected_station.clone() {
         ui.separator();
-        show_detail_strip(ui, lang, &selected, player_snap, app, play_radio_station);
-    }
-}
-
-fn show_header(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
-    ui.horizontal_wrapped(|ui| {
-        paint_icon(ui, Icon::Radio, 16.0, ui.visuals().selection.stroke.color);
-        ui.heading(tr(lang, Key::RadioTitle));
-        ui.separator();
-
-        for (view, key) in [
-            (RadioSubView::Country, Key::RadioCountryTab),
-            (RadioSubView::Explore, Key::RadioExploreTab),
-            (RadioSubView::Favorites, Key::RadioFavoritesTab),
-            (RadioSubView::Recent, Key::RadioRecentTab),
-            (RadioSubView::Search, Key::RadioSearchTab),
-        ] {
-            if ui
-                .selectable_label(app.radio.sub_view == view, tr(lang, key))
-                .clicked()
-            {
-                app.radio.sub_view = view;
-                if view == RadioSubView::Explore && matches!(app.radio.top_tags, AsyncState::Idle) {
-                    app.radio.top_tags = AsyncState::Loading("Loading top tags...".to_string());
-                    let _ = app.cmd_tx.send(WorkerCmd::RadioLoadTopTags);
-                }
-            }
-        }
-
-        ui.separator();
-        if ui.small_button(tr(lang, Key::RadioRefresh)).clicked() {
-            select_country(app, &app.radio.selected_country.clone(), true);
-        }
-
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.menu_button("M3U8 / XSPF", |ui| {
-                radio_filters::path_field(
-                    ui,
-                    &mut app.radio.import_export_path,
-                    "/path/to/stations.m3u8 or .xspf",
-                    220.0,
-                );
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui.small_button(tr(lang, Key::RadioImportBtn)).clicked() {
-                        let p = app.radio.import_export_path.trim();
-                        if !p.is_empty() {
-                            let _ = app
-                                .cmd_tx
-                                .send(WorkerCmd::RadioImportFile(PathBuf::from(p)));
-                            ui.close_menu();
-                        }
-                    }
-                    if ui.small_button(tr(lang, Key::RadioExportBtn)).clicked() {
-                        let p = app.radio.import_export_path.trim();
-                        if !p.is_empty() {
-                            let stations = if !app.radio.favorites.is_empty() {
-                                app.radio.favorites.clone()
-                            } else {
-                                app.radio
-                                    .country_stations
-                                    .data()
-                                    .map(|s| s.to_vec())
-                                    .unwrap_or_default()
-                            };
-                            let _ = app.cmd_tx.send(WorkerCmd::RadioExportFile {
-                                path: PathBuf::from(p),
-                                stations,
-                            });
-                            ui.close_menu();
-                        }
-                    }
-                });
-            });
-        });
-    });
-}
-
-/// The currently visible (filtered) station list for the active sub-view (borrowed, no clone).
-fn visible_stations(app: &YtmGuiApp) -> Vec<&RadioStation> {
-    match app.radio.sub_view {
-        RadioSubView::Country => match &app.radio.country_stations {
-            AsyncState::Ready(stations) => filter_stations_local(
-                stations,
-                &app.radio.local_filter,
-                app.radio.tag_filter.as_deref(),
-            ),
-            _ => Vec::new(),
-        },
-        RadioSubView::Favorites => {
-            filter_stations_local(&app.radio.favorites, &app.radio.local_filter, None)
-        }
-        RadioSubView::Recent => {
-            filter_stations_local(&app.radio.recent, &app.radio.local_filter, None)
-        }
-        RadioSubView::Search => match &app.radio.global_results {
-            AsyncState::Ready(stations) => {
-                filter_stations_local(stations, &app.radio.local_filter, None)
-            }
-            _ => Vec::new(),
-        },
-        RadioSubView::Explore => Vec::new(),
+        show_detail_strip(
+            ui,
+            pal,
+            lang,
+            &selected,
+            player_snap,
+            app,
+            play_radio_station,
+        );
     }
 }
 
@@ -346,7 +215,17 @@ fn select_country(app: &mut YtmGuiApp, code: &str, force_refresh: bool) {
 pub(crate) fn play_radio_station(station: RadioStation, app: &mut YtmGuiApp) {
     app.radio.selected_station = Some(station.clone());
     let item = station_to_playable(&station);
-    app.play_queue.start_with_items(vec![item.clone()], 0, 1);
+    let origin = match app.radio.sub_view {
+        RadioSubView::Favorites => ListOrigin::RadioFavorites,
+        RadioSubView::Recent => ListOrigin::RadioRecent,
+        RadioSubView::Country | RadioSubView::Explore | RadioSubView::Search => {
+            ListOrigin::RadioStations {
+                country_code: app.radio.selected_country.clone(),
+            }
+        }
+    };
+    app.play_queue
+        .start_with_items_from(vec![item.clone()], origin, 0, 1);
     start_playing_item(&item, app);
     let _ = app.cmd_tx.send(WorkerCmd::RadioStationPlayed(station));
 }

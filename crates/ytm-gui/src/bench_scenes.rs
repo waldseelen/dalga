@@ -13,12 +13,15 @@ use crate::app::YtmGuiApp;
 use crate::artwork::ArtworkCache;
 use crate::local_state::LocalSubView;
 use crate::state::{AsyncState, GuiTab, InspectColumn, WorkerCmd, WorkerEvent};
+use crate::views::local_library_detail::LocalDetail;
 
 /// One measured screen; the number is the list length.
 #[derive(Debug, Clone, Copy)]
 pub enum Scene {
     BrowseList(usize),
     SearchResults(usize),
+    /// Unified Search page filtering over `n` local tracks.
+    SearchLocal(usize),
     Inspector(usize),
     /// Sorted by title with half of the rows selected.
     InspectorSorted(usize),
@@ -28,6 +31,8 @@ pub enum Scene {
     LocalSongsFiltered(usize),
     LocalFavorites(usize),
     LocalArtists(usize),
+    /// An open local playlist holding every tenth library track.
+    LocalPlaylist(usize),
 }
 
 pub struct BenchApp {
@@ -85,6 +90,16 @@ impl BenchApp {
         apply(&mut app, scene);
         let ctx = egui::Context::default();
         egui_extras::install_image_loaders(&ctx);
+        crate::fonts::install(&ctx);
+        if matches!(scene, Scene::LocalPlaylist(_)) {
+            LocalDetail::open(
+                &ctx,
+                LocalDetail::Playlist {
+                    id: "bench".to_string(),
+                    name: "Bench".to_string(),
+                },
+            );
+        }
         Self {
             app,
             ctx,
@@ -139,6 +154,16 @@ fn apply(app: &mut YtmGuiApp, scene: Scene) {
                 cards: Vec::new(),
                 continuation: None,
             });
+            // The results belong to the typed query, or the page would not show them.
+            app.search_controller.query = "bench".to_string();
+            app.search_controller.catalog_request = Some(("bench".to_string(), app.catalog_filter));
+        }
+        Scene::SearchLocal(n) => {
+            app.active_tab = GuiTab::Search;
+            app.gui_config.app_mode = Some(crate::state::AppMode::LocalMusic);
+            app.local_lib.tracks = local_tracks(n).into();
+            app.search_controller.query = "album 4".to_string();
+            app.catalog_query = "album 4".to_string();
         }
         Scene::Inspector(n) | Scene::InspectorSorted(n) => {
             app.active_tab = GuiTab::Inspector;
@@ -177,6 +202,17 @@ fn apply(app: &mut YtmGuiApp, scene: Scene) {
                 .collect();
         }
         Scene::LocalArtists(n) => local(app, n, LocalSubView::Artists),
+        Scene::LocalPlaylist(n) => {
+            local(app, n, LocalSubView::Playlists);
+            app.local_lib.playlists = vec![ytm_store::LocalPlaylist {
+                id: "bench".to_string(),
+                name: "Bench".to_string(),
+                track_paths: (0..n)
+                    .step_by(10)
+                    .map(|i| format!("/music/{i}.flac"))
+                    .collect(),
+            }];
+        }
     }
 }
 

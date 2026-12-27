@@ -1,15 +1,28 @@
-//! Windows File Explorer-style list column management (visibility, drag-resize, reorder & TOML persistence).
+//! V11 track-list column and display preferences with backward-compatible TOML migration.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use eframe::egui;
-use serde::{Deserialize, Serialize};
-use ytm_core::TrackAvailability;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::i18n::{ResolvedLang, txt};
-use crate::icons::{Icon, paint_icon};
 use crate::state::InspectColumn;
+use crate::views::track_row::TrackRowFields;
+
+#[path = "inspect_columns_ui.rs"]
+mod ui_helpers;
+pub use ui_helpers::{
+    render_column_context_menu, render_columns_menu_items, render_columns_picker_button,
+    render_status_cell,
+};
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_v2_visible() -> HashSet<TableColumnId> {
+    TableColumnId::V2_DEFAULT_VISIBLE.into_iter().collect()
+}
 
 /// Strongly-typed customizable columns for track list tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -34,6 +47,15 @@ impl TableColumnId {
         Self::Status,
     ];
 
+    /// Columns visible by default under V11 (Index/Title/Artist/Album/Duration; Type/Status off).
+    pub const V2_DEFAULT_VISIBLE: [Self; 5] = [
+        Self::Index,
+        Self::Title,
+        Self::Artist,
+        Self::Album,
+        Self::Duration,
+    ];
+
     #[must_use]
     pub const fn label(self, lang: ResolvedLang) -> &'static str {
         match self {
@@ -42,8 +64,8 @@ impl TableColumnId {
             Self::Artist => txt(lang, "Sanatçı", "Artist"),
             Self::Album => txt(lang, "Albüm", "Album"),
             Self::Duration => txt(lang, "Süre", "Duration"),
-            Self::Type => txt(lang, "Tür", "Type"),
-            Self::Status => txt(lang, "Durum", "Status"),
+            Self::Type => txt(lang, "Medya türü", "Media type"),
+            Self::Status => txt(lang, "Erişilebilirlik", "Availability"),
         }
     }
 
@@ -87,24 +109,81 @@ impl TableColumnId {
     }
 }
 
-/// Persisted Explorer-style column order, visibility, and user-resized widths.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+/// Persisted column order, visibility, widths, and V11 display options.
+///
+/// Old configs that saved all 7 legacy columns before `v2_schema` existed are treated
+/// as never changed and migrated to the calmer V11 default (`cover, artist, album, duration`).
+/// Any custom saved subset is preserved verbatim.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ColumnPreferences {
     pub order: Vec<TableColumnId>,
     pub visible: HashSet<TableColumnId>,
     pub widths: HashMap<TableColumnId, f32>,
+    pub cover: bool,
+    pub compact: bool,
+    pub track_id: bool,
+    pub v2_schema: bool,
+}
+
+#[derive(Deserialize)]
+struct RawColumnPreferences {
+    #[serde(default = "default_order")]
+    order: Vec<TableColumnId>,
+    #[serde(default = "default_v2_visible")]
+    visible: HashSet<TableColumnId>,
+    #[serde(default)]
+    widths: HashMap<TableColumnId, f32>,
+    #[serde(default = "default_true")]
+    cover: bool,
+    #[serde(default)]
+    compact: bool,
+    #[serde(default)]
+    track_id: bool,
+    #[serde(default)]
+    v2_schema: bool,
+}
+
+fn default_order() -> Vec<TableColumnId> {
+    TableColumnId::DEFAULT_ORDER.to_vec()
+}
+
+impl<'de> Deserialize<'de> for ColumnPreferences {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut raw = RawColumnPreferences::deserialize(deserializer)?;
+        if !raw.v2_schema && is_legacy_all_on(&raw.visible) {
+            raw.visible = default_v2_visible();
+        }
+        Ok(Self {
+            order: raw.order,
+            visible: raw.visible,
+            widths: raw.widths,
+            cover: raw.cover,
+            compact: raw.compact,
+            track_id: raw.track_id,
+            v2_schema: true,
+        })
+    }
+}
+
+fn is_legacy_all_on(visible: &HashSet<TableColumnId>) -> bool {
+    TableColumnId::DEFAULT_ORDER
+        .iter()
+        .all(|c| visible.contains(c))
 }
 
 impl Default for ColumnPreferences {
     fn default() -> Self {
         Self {
-            order: TableColumnId::DEFAULT_ORDER.to_vec(),
-            visible: TableColumnId::DEFAULT_ORDER.into_iter().collect(),
+            order: default_order(),
+            visible: default_v2_visible(),
             widths: TableColumnId::DEFAULT_ORDER
                 .into_iter()
                 .map(|c| (c, c.default_width()))
                 .collect(),
+            cover: true,
+            compact: false,
+            track_id: false,
+            v2_schema: true,
         }
     }
 }
@@ -124,7 +203,23 @@ impl ColumnPreferences {
         } else {
             self.visible.insert(col);
         }
+        self.v2_schema = true;
         true
+    }
+
+    /// Convert saved preferences into [`TrackRowFields`] for the shared V4 track row.
+    #[must_use]
+    pub fn to_track_row_fields(&self) -> TrackRowFields {
+        TrackRowFields {
+            cover: self.cover,
+            artist: self.is_visible(TableColumnId::Artist),
+            album: self.is_visible(TableColumnId::Album),
+            duration: self.is_visible(TableColumnId::Duration),
+            compact: self.compact,
+            media_type: self.is_visible(TableColumnId::Type),
+            availability: self.is_visible(TableColumnId::Status),
+            track_id: self.track_id,
+        }
     }
 
     #[must_use]
@@ -194,11 +289,14 @@ impl ColumnPreferences {
         *self = Self::default();
     }
 
-    /// Stable hash of visible column sequence so `egui_extras::TableBuilder` rebuilds cleanly when columns change.
+    /// Stable hash of visible column sequence so table layouts rebuild cleanly when changed.
     #[must_use]
     pub fn layout_hash(&self) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.visible_columns().hash(&mut h);
+        self.cover.hash(&mut h);
+        self.compact.hash(&mut h);
+        self.track_id.hash(&mut h);
         h.finish()
     }
 
@@ -211,131 +309,6 @@ impl ColumnPreferences {
     }
 }
 
-/// Render Explorer-style header right-click menu (show/hide, move left/right, reset).
-pub fn render_column_context_menu(
-    ui: &mut egui::Ui,
-    lang: ResolvedLang,
-    active_col: TableColumnId,
-    prefs: &mut ColumnPreferences,
-) -> bool {
-    let mut changed = false;
-    ui.label(crate::fonts::semibold(txt(lang, "Sütunlar", "Columns")).strong());
-    ui.separator();
-    for col in TableColumnId::DEFAULT_ORDER {
-        if col == TableColumnId::Title {
-            continue;
-        }
-        let mut vis = prefs.is_visible(col);
-        if ui.checkbox(&mut vis, col.label(lang)).changed() {
-            changed |= prefs.toggle(col);
-        }
-    }
-    ui.separator();
-    if ui
-        .button(format!(
-            "{}: {}",
-            txt(lang, "Sola taşı", "Move left"),
-            active_col.label(lang)
-        ))
-        .clicked()
-    {
-        changed |= prefs.move_left(active_col);
-        ui.close_menu();
-    }
-    if ui
-        .button(format!(
-            "{}: {}",
-            txt(lang, "Sağa taşı", "Move right"),
-            active_col.label(lang)
-        ))
-        .clicked()
-    {
-        changed |= prefs.move_right(active_col);
-        ui.close_menu();
-    }
-    ui.separator();
-    if ui
-        .button(txt(lang, "Sütunları sıfırla", "Reset Columns to Default"))
-        .clicked()
-    {
-        prefs.reset_default();
-        changed = true;
-        ui.close_menu();
-    }
-    changed
-}
-
-/// Render a discoverable `"Columns"` toolbar menu button with show/hide & reset controls.
-pub fn render_columns_picker_button(
-    ui: &mut egui::Ui,
-    lang: ResolvedLang,
-    prefs: &mut ColumnPreferences,
-) -> bool {
-    let mut changed = false;
-    ui.menu_button(txt(lang, "Sütunlar", "Columns"), |ui| {
-        for col in TableColumnId::DEFAULT_ORDER {
-            if col == TableColumnId::Title {
-                continue;
-            }
-            let mut vis = prefs.is_visible(col);
-            if ui.checkbox(&mut vis, col.label(lang)).changed() {
-                changed |= prefs.toggle(col);
-            }
-        }
-        ui.separator();
-        if ui
-            .button(txt(lang, "Sütunları sıfırla", "Reset Columns to Default"))
-            .clicked()
-        {
-            prefs.reset_default();
-            changed = true;
-            ui.close_menu();
-        }
-    });
-    changed
-}
-
-/// Render the availability status cell for a track row.
-pub fn render_status_cell(ui: &mut egui::Ui, availability: &TrackAvailability) {
-    let (icon, color, text) = match availability {
-        TrackAvailability::Available => (Icon::Check, crate::theme::ok_color(ui.visuals()), "OK"),
-        TrackAvailability::Deleted => (Icon::Close, ui.visuals().error_fg_color, "Deleted"),
-        TrackAvailability::Private => (Icon::Warn, ui.visuals().error_fg_color, "Private"),
-        TrackAvailability::RegionBlocked => {
-            (Icon::Warn, ui.visuals().error_fg_color, "RegionBlocked")
-        }
-        TrackAvailability::Unplayable(r) => (Icon::Close, ui.visuals().error_fg_color, r.as_str()),
-    };
-    ui.horizontal(|ui| {
-        paint_icon(ui, icon, 12.0, color);
-        ui.colored_label(color, text);
-    });
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn toggle_hide_and_reorder_preserve_title_and_clamp_widths() {
-        let mut prefs = ColumnPreferences::default();
-        assert!(!prefs.toggle(TableColumnId::Title));
-        assert!(prefs.is_visible(TableColumnId::Title));
-
-        assert!(prefs.toggle(TableColumnId::Type));
-        assert!(prefs.toggle(TableColumnId::Status));
-        assert!(!prefs.is_visible(TableColumnId::Type));
-        assert!(!prefs.is_visible(TableColumnId::Status));
-
-        let before = prefs.layout_hash();
-        assert!(prefs.move_left(TableColumnId::Album));
-        assert_ne!(before, prefs.layout_hash());
-
-        assert!(prefs.set_width(TableColumnId::Title, 9999.0));
-        assert_eq!(prefs.width_for(TableColumnId::Title), 720.0);
-
-        prefs.reset_default();
-        assert!(prefs.is_visible(TableColumnId::Type));
-        assert!(prefs.is_visible(TableColumnId::Status));
-    }
-}
+#[path = "inspect_columns_tests.rs"]
+mod tests;

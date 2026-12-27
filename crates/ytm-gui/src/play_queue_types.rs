@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::media_source::PlayableItem;
+use crate::play_origin::PlayOrigin;
 
 /// Playback repeat mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -48,5 +49,7 @@ pub struct PlayQueueSnapshot {
     pub repeat: RepeatMode,
     #[serde(default)]
     pub recently_played: Vec<PlayableItem>,
+    #[serde(default)]
+    pub origins: Vec<PlayOrigin>,
     pub volume: f64,
 }

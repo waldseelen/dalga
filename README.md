@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/waldseelen/dalga/releases"><img alt="Version 0.8.0" src="https://img.shields.io/badge/version-0.8.0-4CAF80?style=flat-square"></a>
+  <a href="https://github.com/waldseelen/dalga/releases"><img alt="Version 0.9.0" src="https://img.shields.io/badge/version-0.9.0-4CAF80?style=flat-square"></a>
   <a href="LICENSE-MIT"><img alt="License MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square"></a>
   <img alt="Platforms Linux & Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-222834?style=flat-square">
   <img alt="Rust 1.85+" src="https://img.shields.io/badge/rust-1.85%2B-orange?style=flat-square">
@@ -52,8 +52,8 @@ Instead of wrapping YouTube Music in Electron or a heavy browser process, **Dalg
 | **Brand & Vector Iconography** | 53 crisp monochrome Lucide SVG icons rendered cleanly on all HiDPI scales; zero emoji/glyph drift across buttons and drawers. |
 | **Adaptive Theme Engine** | **Ultra-Dark** and **Apple-style Light** themes following OS preference (`System` / `Dark` / `Light`), paired with **Emerald**, **Gold**, and **YTM Pink** accents plus optional off-thread **Dynamic Album Art Accent** (`WCAG AA >= 4.5:1` verified). |
 | **Bilingual UI (EN & TR)** | Instant Turkish/English interface (`System` locale detection or explicit `EN`/`TR` switcher) across bars, drawers, playback, and settings. |
-| **Unified Chrome & Status Ribbon** | Top bar with Back/Forward history, centered search, interactive **Status Ribbon** ticker (error/staged/hint/greeting priority + 50-item history popup + click-to-undo/Sync), and collapsible **Studio Tools** sidebar. |
-| **Typeahead Instant Search** | Debounced InnerTube autocomplete + live categorized dropdown (`Top Match`, `Songs`, `Artist`, `Album`) with full keyboard navigation (`Up`/`Down`/`Enter`/`Esc`) and 12-item recent history. |
+| **Calm Shell** | One left sidebar (a drawer in narrow windows), a top bar with Back/Forward, one search field, pending changes, status with its history, account and Settings, and a floating player. Maintenance tools live in a separate **Studio**. |
+| **One Search** | Instant matches from your library, local files and radio, with YouTube Music below them; full keyboard navigation (`Up`/`Down`/`Enter`/`Esc`) and 12-item recent history. |
 | **Playback, Drawers & Lightbox** | Headless `mpv` IPC with 15s prefetch, MPRIS2/SMTC OS media controls, independent right-hand **Queue** & **Lyrics** drawers, and click-to-zoom **Album Artwork Lightbox**. |
 | **Playlist Studio (`dalga-cli` + GUI)** | Exact/fuzzy **Dedupe**, `O(N log N)` LIS minimal-move **Sort**, **Set Algebra** (`diff`, `intersect`, `merge`), **Health** (`UGC -> Official ATV` upgrade), **Genre Split**, and **Snapshots**. |
 
@@ -63,17 +63,17 @@ Instead of wrapping YouTube Music in Electron or a heavy browser process, **Dalg
   <img src="assets/screenshots/mini-player.png" alt="Dalga Borderless Mini Player with Expanded Search" width="100%">
 </p>
 
-### Instant Search & Album Lightbox
+### One Search & Playlist Page
 
-| Top-Bar Typeahead Dropdown | Album Artwork Lightbox |
+| Search Across All Sources | Playlist Page |
 | :---: | :---: |
-| <img src="assets/screenshots/search.png" alt="Instant Search Dropdown" width="100%"> | <img src="assets/screenshots/lightbox.png" alt="Album Artwork Lightbox" width="100%"> |
+| <img src="assets/screenshots/search.png" alt="Instant Search Dropdown" width="100%"> | <img src="assets/screenshots/playlist.png" alt="Playlist Page" width="100%"> |
 
 ### Ultra-Dark vs. Light Theme
 
-| Ultra-Dark (`ThemeMode::Dark`) | Light (`ThemeMode::Light` + Lyrics Drawer) |
+| Ultra-Dark (`ThemeMode::Dark`) | Light (`ThemeMode::Light`) |
 | :---: | :---: |
-| <img src="assets/screenshots/theme-dark.png" alt="Ultra-Dark Theme" width="100%"> | <img src="assets/screenshots/theme-light.png" alt="Light Theme with Lyrics Drawer" width="100%"> |
+| <img src="assets/screenshots/theme-dark.png" alt="Ultra-Dark Theme" width="100%"> | <img src="assets/screenshots/theme-light.png" alt="Light Theme" width="100%"> |
 
 ---
 
@@ -155,7 +155,8 @@ windowrulev2 = float, title:^(Dalga Mini)$
 | `Ctrl+K` | Open Command Palette |
 | `Ctrl+Shift+S` | Toggle Sync Staging Drawer |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo staged playlist mutation |
-| `Ctrl+Enter` | Execute staged mutations (verified POST + snapshot) |
+| `Ctrl+Enter` | Open the review of staged changes; pressed again there, open the confirmation |
+| `Ctrl+,` | Open Settings |
 | `Ctrl+O` / `Ctrl+Shift+O` | Open current track on YouTube Music (at start / current second) |
 | `Space` / `M` | Play/Pause / Mute |
 | `Alt+Left` / `Alt+Right` | Navigate Back / Forward history |

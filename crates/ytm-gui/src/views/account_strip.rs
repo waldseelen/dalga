@@ -5,8 +5,9 @@ use eframe::egui;
 use crate::account_state::ConnectStage;
 use crate::account_view::{AccountAction, AccountView};
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, icon_button, paint_icon};
+use crate::icons::{Icon, paint_icon};
 use crate::theme::Palette;
+use crate::views::buttons;
 
 /// What a click on the top-bar account control asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,7 +46,7 @@ pub(crate) fn status_row(
                 ui.spinner();
             }
             AccountView::Connected => {
-                paint_icon(ui, Icon::User, 14.0, palette.accent_primary);
+                paint_icon(ui, Icon::User, 14.0, palette.text_muted);
             }
             _ => {
                 paint_icon(ui, Icon::Warn, 14.0, palette.status_warn);
@@ -57,33 +58,44 @@ pub(crate) fn status_row(
     .inner
 }
 
-/// Top-bar account control: an icon when all is well, otherwise the state and its action.
+/// Top-bar account control: a quiet frameless icon when healthy or when the user does not use
+/// YouTube; state and action appear only when YouTube is active and needs attention (and space allows).
 pub(crate) fn top_button(
     ui: &mut egui::Ui,
+    pal: &Palette,
     lang: ResolvedLang,
     view: AccountView,
     tooltip: &str,
+    show_warnings: bool,
+    compact: bool,
 ) -> Option<AccountClick> {
-    if matches!(
-        view,
-        AccountView::Unknown | AccountView::Checking | AccountView::Connected
-    ) {
-        return icon_button(ui, Icon::User, 15.0, true, tooltip)
+    let quiet = !show_warnings
+        || compact
+        || matches!(
+            view,
+            AccountView::Unknown | AccountView::Checking | AccountView::Connected
+        );
+    if quiet {
+        let tip = if !show_warnings {
+            tr(lang, Key::AuthTitle)
+        } else {
+            tooltip
+        };
+        return buttons::icon_button(ui, pal, Icon::User, tip, false, true)
             .clicked()
             .then_some(AccountClick::OpenAccount);
     }
     let mut click = None;
     // The top bar lays these out right to left: the action is added first, so it sits last.
     if let Some(action) = view.action()
-        && ui.small_button(tr(lang, action.key())).clicked()
+        && buttons::secondary(ui, pal, None, tr(lang, action.key()), true).clicked()
     {
         click = Some(AccountClick::Action(action));
     }
-    let state = egui::Button::image_and_text(
-        Icon::User.image(14.0, ui.visuals().text_color()),
-        crate::fonts::semibold(tr(lang, view.label())),
-    );
-    if ui.add(state).on_hover_text(tooltip).clicked() {
+    if buttons::quiet(ui, pal, Some(Icon::User), tr(lang, view.label()), true)
+        .on_hover_text(tooltip)
+        .clicked()
+    {
         click = Some(AccountClick::OpenAccount);
     }
     click

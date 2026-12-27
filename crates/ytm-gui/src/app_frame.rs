@@ -6,7 +6,7 @@ use crate::browser_launch::open_url_in_browser;
 use crate::i18n::ResolvedLang;
 use crate::navigation::apply_global_input;
 use crate::playback_ops::{dispatch_play_actions, toggle_mute_state};
-use crate::state::WorkerCmd;
+use crate::state::{AsyncState, InspectSortState, WorkerCmd};
 
 pub(crate) fn sync_theme_and_input(
     ctx: &egui::Context,
@@ -29,6 +29,7 @@ pub(crate) fn sync_theme_and_input(
     ) {
         ctx.request_repaint();
     }
+    crate::views::tool_frame::stash_context(ctx, app.lang(), &app.theme_state.palette);
     // egui's own hover/collapse/scroll easing follows the same Reduced Motion switch.
     let anim = if app.gui_config.reduced_motion {
         0.0
@@ -41,6 +42,15 @@ pub(crate) fn sync_theme_and_input(
     let base_ppp = *app
         .base_pixels_per_point
         .get_or_insert_with(|| ctx.pixels_per_point());
+    let modal_open = crate::overlays::has_blocking_modal(ctx, app);
+    let overlay_blocking = modal_open
+        || app.lightbox.is_open()
+        || ctx.memory(|m| m.any_popup_open())
+        || crate::interaction::context_menu_open_recently(ctx)
+        || (app.search_controller.dropdown_open && app.search_bar_rect.is_positive());
+    let space_reserved =
+        !overlay_blocking && crate::views::inspect_actions::space_claims_inspect_row(ctx, app);
+    crate::overlays::consume_top_escape_layer(ctx, app);
     let input_out = apply_global_input(
         ctx,
         base_ppp,
@@ -55,13 +65,28 @@ pub(crate) fn sync_theme_and_input(
     );
     persist_ui_scale(app);
     ytm_core::set_allow_lan_streams(app.gui_config.allow_lan_streams);
+    if ctx.input(|i| (i.modifiers.ctrl || i.modifiers.mac_cmd) && i.key_pressed(egui::Key::Comma)) {
+        app.active_tab = crate::state::GuiTab::Settings;
+    }
     if input_out.toggle_palette {
         app.palette_open = !app.palette_open;
     }
     if input_out.toggle_sync_drawer {
         app.sync_drawer_open = !app.sync_drawer_open;
     }
-    if input_out.toggle_play_pause {
+    if input_out.trigger_sync {
+        crate::navigation::apply_sync_shortcut(
+            overlay_blocking,
+            app.active_tab,
+            &mut app.sync_drawer_open,
+            &app.sync_queue,
+            &mut app.pending_modal,
+        );
+    }
+    if input_out.toggle_play_pause
+        && !space_reserved
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+    {
         crate::transport::play_pause(app);
     }
     if input_out.toggle_mute {
@@ -76,6 +101,9 @@ pub(crate) fn sync_theme_and_input(
     if input_out.open_ytm_at_time {
         app.open_current_track_in_youtube(true);
     }
+    if let Some(entry) = input_out.nav_entry {
+        crate::nav_history::apply_nav_entry_with_ctx(entry, app, Some(ctx));
+    }
     if let Some(url) = app.pending_copy_url.take() {
         ctx.copy_text(url);
     }
@@ -89,28 +117,7 @@ impl YtmGuiApp {
         lang: ResolvedLang,
         current_art: Option<&egui::TextureHandle>,
     ) -> Option<crate::views::player_bar::PlayerBarOutcome> {
-        let playlists_for_bar = self.library.data().map(Vec::as_slice).unwrap_or(&[]);
-        let mut bar_out = None;
-        egui::TopBottomPanel::bottom("player_bar").show(ctx, |ui| {
-            bar_out = Some(crate::views::player_bar::show(
-                ui,
-                crate::views::player_bar::PlayerBarCtx {
-                    lang,
-                    queue: &self.play_queue,
-                    player: &self.player,
-                    playlists: playlists_for_bar,
-                    favourite_playlist_id: self.gui_config.favourite_playlist_id.as_deref(),
-                    muted: self.muted,
-                    right_drawer: self.right_drawer,
-                    art_tex: current_art,
-                    current_effects: &mut self.audio_effects,
-                    sync_queue: &mut self.sync_queue,
-                    toast: &mut self.toast,
-                    favorite_ids: &self.favorite_ids,
-                },
-            ));
-        });
-        bar_out
+        crate::views::player_bar::render_panel(self, ctx, lang, current_art)
     }
 
     pub(crate) fn drain_toast_to_bus(&mut self) {
@@ -154,6 +161,9 @@ pub(crate) fn finish_frame(
 
     let prev_recent_len = app.gui_config.recent_searches.len();
     let prev_recent = app.gui_config.recent_searches.clone();
+    let uses_youtube =
+        crate::sidebar_mode::SourceScope::from_app_mode(app.gui_config.app_mode).uses_youtube();
+    let playlists_for_dd = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
     let dd_actions = crate::views::search_dropdown::show_search_dropdown(
         ctx,
         crate::views::search_dropdown::SearchDropdownCtx {
@@ -166,6 +176,17 @@ pub(crate) fn finish_frame(
             active_tab: &mut app.active_tab,
             recent_persisted: &mut app.gui_config.recent_searches,
             local_tracks: &app.local_lib.tracks,
+            playlists: playlists_for_dd,
+            playlist_cache: &app.playlist_cache,
+            sync_queue: &app.sync_queue,
+            radio: &app.radio,
+            uses_youtube,
+            no_account: app.no_account,
+            offline_mode: app.offline_mode,
+            selected_playlist_id: &mut app.selected_playlist_id,
+            loading_playlists: &mut app.loading_playlists,
+            now_ms,
+            cmd_tx: &app.cmd_tx,
         },
     );
     if app.gui_config.recent_searches.len() != prev_recent_len
@@ -200,8 +221,7 @@ pub(crate) fn finish_frame(
     );
     app.focus_search_once = false;
     if !navigated_via_history {
-        app.nav_history
-            .record(app.active_tab, app.selected_playlist_id.clone());
+        crate::nav_history::record_current_view_with_ctx(app, Some(ctx));
     }
 
     crate::overlays::show_drop_prompt(
@@ -311,7 +331,9 @@ pub(crate) fn finish_frame(
     let now = std::time::Instant::now();
     let until = |at: std::time::Instant| at.saturating_duration_since(now);
     let search_due = [
-        app.search_controller.due_in(now_ms),
+        (uses_youtube && !app.no_account)
+            .then(|| app.search_controller.due_in(now_ms))
+            .flatten(),
         app.radio.pending_search_at.map(until),
     ];
     let wake = crate::frame_schedule::WakeUps {
@@ -323,8 +345,25 @@ pub(crate) fn finish_frame(
         search_due: search_due.into_iter().flatten().min(),
     };
     if let Some(after) = wake.next() {
-        ctx.request_repaint_after(after);
+        crate::win_hidden_pump::repaint_after(ctx, after);
     }
+    crate::win_hidden_pump::end_frame(ctx);
+}
+
+/// Another playlist was opened: selection, sorting and tool results belong to the old one.
+pub(crate) fn reset_playlist_tools(app: &mut YtmGuiApp) {
+    app.reveal
+        .clear_unless_playlist(app.selected_playlist_id.as_deref());
+    app.inspect_selected.clear();
+    app.inspect_last_clicked = None;
+    app.inspect_focused_row = None;
+    app.inspect_sort = InspectSortState::default();
+    app.dedupe_plan = AsyncState::Idle;
+    app.dedupe_ui.reset_for_new_plan();
+    app.smart_route_state.plan_state = AsyncState::Idle;
+    app.sort_plan = AsyncState::Idle;
+    app.health_report = AsyncState::Idle;
+    app.genre_plan = AsyncState::Idle;
 }
 
 /// Write a changed interface scale (keyboard zoom or Settings) to `config.toml` through the worker.

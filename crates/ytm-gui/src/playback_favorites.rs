@@ -105,7 +105,10 @@ pub(crate) fn handle_sidebar_shuffle_play(pl_id: String, app: &mut YtmGuiApp) {
     if let Some(tracks) = app.playlist_cache.get(&pl_id).map(|p| p.tracks.clone()) {
         app.pending_shuffle_playlist_id = None;
         crate::playback_ops::dispatch_play_actions(
-            vec![crate::playback_ops::PlayAction::PlayPlaylistShuffled { tracks }],
+            vec![crate::playback_ops::PlayAction::PlayPlaylistShuffledFrom {
+                tracks,
+                origin: crate::play_origin::ListOrigin::YouTubePlaylist { playlist_id: pl_id },
+            }],
             app,
         );
     } else {

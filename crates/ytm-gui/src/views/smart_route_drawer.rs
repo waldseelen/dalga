@@ -31,14 +31,22 @@ pub fn show_right_drawer(
     lang: ResolvedLang,
     pending_transfer: &mut Option<PendingTransfer>,
 ) {
-    ui.heading(txt(
-        lang,
-        "Eşleşme Uyarıları & Gönderim",
-        "Match Alerts & Routing",
-    ));
+    let pal = crate::views::tool_frame::current_palette(ui);
+    ui.label(
+        egui::RichText::new(txt(
+            lang,
+            "Eşleşme Uyarıları & Gönderim",
+            "Match alerts & routing",
+        ))
+        .font(egui::FontId::new(
+            crate::tokens::FONT_BODY,
+            crate::fonts::semibold_family(),
+        ))
+        .color(pal.text_primary),
+    );
     if !source_editable {
         ui.colored_label(
-            egui::Color32::from_rgb(235, 100, 100),
+            pal.status_err,
             if manifest_locked {
                 txt(
                     lang,
@@ -79,7 +87,7 @@ pub fn show_right_drawer(
                 ));
                 if g.already_in_top_target_count > 0 {
                     ui.colored_label(
-                        egui::Color32::from_rgb(235, 180, 70),
+                        pal.status_warn,
                         format!(
                             "{} {}",
                             g.already_in_top_target_count,
@@ -195,8 +203,9 @@ fn show_candidate_card(
             ui.small(&cand.sample_evidence);
         }
         if cand.already_in_target {
+            let pal = crate::views::tool_frame::current_palette(ui);
             ui.colored_label(
-                egui::Color32::from_rgb(235, 180, 70),
+                pal.status_warn,
                 txt(
                     lang,
                     "Bu şarkı bu listede zaten var — Taşı dersen sadece kaynaktan silinir.",

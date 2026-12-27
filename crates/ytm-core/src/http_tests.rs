@@ -59,15 +59,15 @@ async fn api_key_recovers_after_transient_discovery_failure() {
             .expect("transport");
 
     // First call fails to fetch key: must NOT cache `None`.
-    let first = transport.resolve_params().await;
+    let first = transport.resolve_params(None).await;
     assert_eq!(first, YTM_PARAMS_BASE);
 
     // Second call must retry discovery and cache the recovered key.
-    let second = transport.resolve_params().await;
+    let second = transport.resolve_params(None).await;
     assert_eq!(second, format!("{YTM_PARAMS_BASE}&key=RECOVERED99"));
 
     // Third call hits cached key in RwLock (no extra HTTP hit).
-    let third = transport.resolve_params().await;
+    let third = transport.resolve_params(None).await;
     assert_eq!(third, format!("{YTM_PARAMS_BASE}&key=RECOVERED99"));
     assert_eq!(hits.load(Ordering::SeqCst), 2);
 }
@@ -106,10 +106,10 @@ async fn concurrent_first_requests_discover_the_api_key_once() {
 
     let all = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let (a, b, c, d) = tokio::join!(
-            transport.resolve_params(),
-            transport.resolve_params(),
-            transport.resolve_params(),
-            transport.resolve_params()
+            transport.resolve_params(None),
+            transport.resolve_params(None),
+            transport.resolve_params(None),
+            transport.resolve_params(None)
         );
         [a, b, c, d]
     })
@@ -136,11 +136,11 @@ async fn failed_discovery_is_not_redone_by_every_waiter() {
 
     let all = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let (a, b, c, d, e) = tokio::join!(
-            transport.resolve_params(),
-            transport.resolve_params(),
-            transport.resolve_params(),
-            transport.resolve_params(),
-            transport.resolve_params()
+            transport.resolve_params(None),
+            transport.resolve_params(None),
+            transport.resolve_params(None),
+            transport.resolve_params(None),
+            transport.resolve_params(None)
         );
         [a, b, c, d, e]
     })
@@ -166,16 +166,16 @@ async fn discovery_is_retried_once_the_negative_cache_expires() {
         ReqwestTransport::with_test_urls(YTM_BASE_API.to_string(), Some(discovery_url), 0)
             .expect("transport")
             .with_discovery_retry_after(std::time::Duration::from_millis(80));
-    assert_eq!(transport.resolve_params().await, YTM_PARAMS_BASE);
+    assert_eq!(transport.resolve_params(None).await, YTM_PARAMS_BASE);
     assert_eq!(
-        transport.resolve_params().await,
+        transport.resolve_params(None).await,
         YTM_PARAMS_BASE,
         "suppressed"
     );
     assert_eq!(hits.load(Ordering::SeqCst), 1);
     tokio::time::sleep(std::time::Duration::from_millis(120)).await;
     assert_eq!(
-        transport.resolve_params().await,
+        transport.resolve_params(None).await,
         format!("{YTM_PARAMS_BASE}&key=LATER00001")
     );
 }

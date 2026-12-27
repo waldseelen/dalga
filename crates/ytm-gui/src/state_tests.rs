@@ -74,3 +74,134 @@ fn app_mode_round_trips_and_maps_to_tabs() {
     assert!(!AppMode::LocalMusic.yt_enabled());
     assert!(AppMode::YouTubeMusic.yt_enabled());
 }
+
+#[test]
+fn search_tab_does_not_require_account_or_open_youtube_in_non_yt_modes() {
+    assert!(!GuiTab::Search.requires_account());
+
+    for mode in [AppMode::Radio, AppMode::LocalMusic, AppMode::WatchDownload] {
+        let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+        let (_evt_tx, evt_rx) = std::sync::mpsc::channel();
+        let mut app = crate::app::YtmGuiApp::init_with_channels(
+            cmd_tx,
+            evt_rx,
+            "./backups".to_string(),
+            None,
+        );
+        app.gui_config.app_mode = Some(mode);
+        app.session = AsyncState::Idle;
+        app.library = AsyncState::Idle;
+        app.no_account = false;
+        app.active_tab = GuiTab::Search;
+
+        app.open_youtube_if_shown();
+        assert!(
+            cmd_rx.try_recv().is_err(),
+            "mode {mode:?} must not send OpenYouTube when opening Search"
+        );
+    }
+}
+
+#[test]
+fn search_tab_renders_local_results_without_account_in_all_modes() {
+    use ytm_core::RadioStation;
+    use ytm_store::LocalTrack;
+
+    let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+    let (_evt_tx, evt_rx) = std::sync::mpsc::channel();
+    let mut app =
+        crate::app::YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".to_string(), None);
+    app.local_lib.tracks = vec![LocalTrack {
+        path: "/m/wave.flac".into(),
+        mtime: 1,
+        title: "Wave Local".into(),
+        artist: "Nora".into(),
+        album: "Tide".into(),
+        duration_sec: Some(180),
+        track_number: Some(1),
+        cover_path: None,
+    }]
+    .into();
+    app.radio.favorites.push(RadioStation {
+        stationuuid: "r-wave".into(),
+        name: "Wave FM".into(),
+        url: "https://example.com/stream.mp3".into(),
+        url_resolved: String::new(),
+        homepage: String::new(),
+        favicon: String::new(),
+        countrycode: "TR".into(),
+        country: "Turkey".into(),
+        tags: "ambient".into(),
+        codec: "MP3".into(),
+        bitrate: 128,
+        votes: 1,
+        clickcount: 1,
+        hls: false,
+    });
+    app.search_controller.query = "wave".into();
+    app.catalog_query = "wave".into();
+    app.active_tab = GuiTab::Search;
+    app.no_account = true;
+
+    let ctx = egui::Context::default();
+    egui_extras::install_image_loaders(&ctx);
+    crate::fonts::install(&ctx);
+    ctx.enable_accesskit();
+
+    let render = |app: &mut crate::app::YtmGuiApp| -> Vec<String> {
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 800.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    crate::tab_router::show_central_panel(ui, app);
+                });
+            },
+        );
+        out.platform_output
+            .accesskit_update
+            .as_ref()
+            .map(|u| {
+                u.nodes
+                    .iter()
+                    .filter_map(|(_, n)| n.label().or_else(|| n.value()).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    // Local-only without account: shows local & radio results, never the connect card.
+    app.gui_config.app_mode = Some(AppMode::LocalMusic);
+    let local_labels = render(&mut app);
+    assert!(local_labels.iter().any(|l| l == "Wave Local"));
+    assert!(local_labels.iter().any(|l| l == "Wave FM"));
+    assert!(!local_labels.iter().any(|l| l == "Connect Account"));
+
+    // Radio-only without account: shows radio station on initial filter without OpenYouTube.
+    app.gui_config.app_mode = Some(AppMode::Radio);
+    app.local_lib.tracks = Vec::new().into();
+    let radio_labels = render(&mut app);
+    assert!(radio_labels.iter().any(|l| l == "Wave FM"));
+    assert!(!radio_labels.iter().any(|l| l == "Connect Account"));
+    assert!(cmd_rx.try_recv().is_err());
+
+    // YouTube mode without account: still shows local/radio AND offers Connect in YT section.
+    app.gui_config.app_mode = Some(AppMode::YouTubeMusic);
+    let yt_labels = render(&mut app);
+    assert!(yt_labels.iter().any(|l| l == "Wave FM"));
+    assert!(yt_labels.iter().any(|l| l == "Connect Account"));
+}
+
+#[test]
+fn initial_catalog_filter_is_top() {
+    let (cmd_tx, _cmd_rx) = std::sync::mpsc::channel();
+    let (_evt_tx, evt_rx) = std::sync::mpsc::channel();
+    let app =
+        crate::app::YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".to_string(), None);
+    assert_eq!(app.catalog_filter, ytm_core::SearchFilter::Top);
+}

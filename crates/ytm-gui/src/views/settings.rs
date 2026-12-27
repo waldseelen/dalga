@@ -1,16 +1,31 @@
+//! Calm, single-page scrollable Settings workspace (V2 / V11 / V12).
+//!
+//! Centered and capped at `tokens::CONTENT_MAX_PAGE` (880 pt), with a slim in-page section list
+//! on wide windows (collapsing to wrapped links on narrow windows), label+help left / control right
+//! rows, a single filled primary Save button, and `tokens::PLAYER_CLEARANCE` bottom padding.
+
 use std::sync::mpsc::Sender;
 
-use eframe::egui;
+use eframe::egui::{self, CornerRadius, FontId, Vec2};
 
-use crate::contracts::{AccentPalette, ThemeMode, UiLang};
-use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::Icon;
-use crate::state::{AppMode, GuiAppConfig, MutationPolicy, WindowCloseAction, WorkerCmd};
+use crate::i18n::{ResolvedLang, txt};
+use crate::state::{GuiAppConfig, WorkerCmd};
 use crate::theme::Palette;
-use crate::views::layout_helpers::{centered_container, page_header, section_card};
-use crate::views::settings_diagnostics::{SettingsSubTab, render_changelog_tab, render_logs_tab};
+use crate::tokens;
+use crate::views::buttons;
+#[path = "settings_sections.rs"]
+mod settings_sections;
+#[path = "settings_track_list.rs"]
+mod settings_track_list;
+use crate::views::tool_frame::{page_title, player_clearance};
+use settings_sections::{SettingsSection, SettingsSectionsCtx, render_section, section_anchor_id};
 
-/// Dedicated Settings panel editing `config.toml` governance, appearance, changelog, and logs.
+const SECTION_NAV_W: f32 = 160.0;
+const WIDE_NAV_MIN_W: f32 = 680.0;
+const JUMP_SALT: &str = "dalga_settings_jump_section";
+const ACTIVE_SALT: &str = "dalga_settings_active_section";
+
+/// Dedicated Settings page editing `config.toml` preferences, track-list layout, logs, and about.
 pub fn show(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
@@ -21,346 +36,192 @@ pub fn show(
     ui_scale: &mut f32,
 ) -> bool {
     let mut open_system_check = false;
-    let tab_id = egui::Id::new("dalga_settings_sub_tab");
-    let mut active_sub = ui.ctx().data_mut(|d| {
-        d.get_temp::<SettingsSubTab>(tab_id)
-            .unwrap_or(SettingsSubTab::General)
-    });
+    let avail = ui.available_rect_before_wrap();
+    let target_w = avail.width().clamp(240.0, tokens::CONTENT_MAX_PAGE);
+    let left = avail.left() + ((avail.width() - target_w) * 0.5).max(0.0);
+    let inner_rect = egui::Rect::from_min_size(
+        egui::pos2(left, avail.top()),
+        Vec2::new(target_w, avail.height().max(120.0)),
+    );
 
-    centered_container(ui, crate::tokens::CONTENT_MAX_FORM, |ui| {
-        page_header(
-            ui,
-            pal,
-            Some(Icon::Settings),
-            tr(lang, Key::SettingsTitle),
-            |ui| {
-                if active_sub == SettingsSubTab::General
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new(tr(lang, Key::SettingsSave))
-                                    .color(pal.accent_text)
-                                    .strong(),
-                            )
-                            .fill(pal.accent_primary),
-                        )
-                        .clicked()
-                {
-                    let _ = cmd_tx.send(WorkerCmd::UpdateGuiConfig(cfg.clone()));
-                }
-                if ui
-                    .button(tr(lang, Key::DlSystemCheckBtn))
-                    .on_hover_text("Check mpv, yt-dlp, ffmpeg, deno")
-                    .clicked()
-                {
-                    open_system_check = true;
-                }
-            },
-        );
-        ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(
-                &mut active_sub,
-                SettingsSubTab::General,
-                tr(lang, Key::SettingsTabGeneral),
-            );
-            ui.selectable_value(
-                &mut active_sub,
-                SettingsSubTab::Changelog,
-                tr(lang, Key::SettingsTabChangelog),
-            );
-            ui.selectable_value(
-                &mut active_sub,
-                SettingsSubTab::Logs,
-                tr(lang, Key::SettingsTabLogs),
-            );
-        });
-        ui.ctx().data_mut(|d| d.insert_temp(tab_id, active_sub));
-        ui.add_space(4.0);
-        ui.separator();
-        ui.add_space(6.0);
+    let active_id = egui::Id::new(ACTIVE_SALT);
+    let jump_id = egui::Id::new(JUMP_SALT);
+    let mut active = ui
+        .ctx()
+        .data(|d| d.get_temp::<SettingsSection>(active_id))
+        .unwrap_or(SettingsSection::Account);
+    let mut jump_to = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<SettingsSection>(jump_id));
+    if jump_to.is_some() {
+        ui.ctx().data_mut(|d| d.remove::<SettingsSection>(jump_id));
+    }
 
-        match active_sub {
-            SettingsSubTab::Changelog => {
-                render_changelog_tab(ui, lang);
-            }
-            SettingsSubTab::Logs => {
-                render_logs_tab(ui, lang, cfg, cmd_tx);
-            }
-            SettingsSubTab::General => {
-                egui::ScrollArea::vertical()
-                    .id_salt("settings_panel_scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        render_general_cards(ui, lang, pal, cfg, open_mode_picker, ui_scale);
-                    });
-            }
-        }
-    });
-    open_system_check
-}
+    ui.allocate_new_ui(
+        egui::UiBuilder::new()
+            .max_rect(inner_rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+        |ui| {
+            ui.set_width(target_w);
+            ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
 
-fn render_general_cards(
-    ui: &mut egui::Ui,
-    lang: ResolvedLang,
-    pal: &Palette,
-    cfg: &mut GuiAppConfig,
-    open_mode_picker: &mut bool,
-    ui_scale: &mut f32,
-) {
-    section_card(ui, Some(tr(lang, Key::SettingsAppMode)), pal, |ui| {
-        ui.horizontal(|ui| {
-            let current = match cfg.app_mode {
-                Some(AppMode::Radio) => tr(lang, Key::ModeRadio),
-                Some(AppMode::LocalMusic) => tr(lang, Key::ModeLocal),
-                Some(AppMode::YouTubeMusic) => tr(lang, Key::ModeYt),
-                Some(AppMode::WatchDownload) => tr(lang, Key::ModeWatch),
-                None => tr(lang, Key::SettingsAppModeUnset),
-            };
-            ui.label(current);
-            if ui.button(tr(lang, Key::SettingsAppModeChange)).clicked() {
-                *open_mode_picker = true;
-            }
-        });
-    });
-    ui.add_space(10.0);
-
-    section_card(ui, Some(tr(lang, Key::SettingsRadioHeading)), pal, |ui| {
-        ui.checkbox(
-            &mut cfg.allow_lan_streams,
-            tr(lang, Key::SettingsAllowLanStreams),
-        );
-        ui.label(
-            egui::RichText::new(tr(lang, Key::SettingsAllowLanWarning)).color(pal.status_warn),
-        );
-    });
-    ui.add_space(10.0);
-
-    section_card(ui, Some(tr(lang, Key::SettingsRibbonHeading)), pal, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{}:", tr(lang, Key::SettingsLangLabel)));
-            ui.radio_value(&mut cfg.ui_lang, UiLang::System, tr(lang, Key::LangSystem));
-            ui.radio_value(&mut cfg.ui_lang, UiLang::En, tr(lang, Key::LangEnglish));
-            ui.radio_value(&mut cfg.ui_lang, UiLang::Tr, tr(lang, Key::LangTurkish));
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{}:", tr(lang, Key::ThemeModeLabel)));
-            ui.radio_value(
-                &mut cfg.theme_mode,
-                ThemeMode::System,
-                tr(lang, Key::ThemeSystem),
-            );
-            ui.radio_value(
-                &mut cfg.theme_mode,
-                ThemeMode::Dark,
-                tr(lang, Key::ThemeDark),
-            );
-            ui.radio_value(
-                &mut cfg.theme_mode,
-                ThemeMode::Light,
-                tr(lang, Key::ThemeLight),
-            );
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{}:", tr(lang, Key::AccentLabel)));
-            ui.radio_value(
-                &mut cfg.accent_palette,
-                AccentPalette::Emerald,
-                tr(lang, Key::AccentEmerald),
-            );
-            ui.radio_value(
-                &mut cfg.accent_palette,
-                AccentPalette::Gold,
-                tr(lang, Key::AccentGold),
-            );
-            ui.radio_value(
-                &mut cfg.accent_palette,
-                AccentPalette::YtmPink,
-                tr(lang, Key::AccentYtmPink),
-            );
-        });
-        ui.checkbox(&mut cfg.dynamic_accent, tr(lang, Key::DynamicAccentLabel));
-        ui.checkbox(
-            &mut cfg.greetings_enabled,
-            tr(lang, Key::SettingsGreetingsToggle),
-        );
-        ui.horizontal(|ui| {
-            ui.label(tr(lang, Key::SettingsTickerSpeed));
-            ui.add(egui::DragValue::new(&mut cfg.ticker_speed).range(16.0..=160.0));
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{}:", tr(lang, Key::SettingsUiScale)));
-            for choice in crate::gui_config::UI_SCALE_CHOICES {
-                let label = format!("{}%", (choice * 100.0).round());
-                let selected = (*ui_scale - choice).abs() < 0.01;
-                if ui.selectable_label(selected, label).clicked() {
-                    *ui_scale = choice;
-                }
-            }
-            ui.weak(tr(lang, Key::SettingsUiScaleHint));
-        });
-        ui.checkbox(
-            &mut cfg.reduced_motion,
-            tr(lang, Key::SettingsReducedMotion),
-        );
-        ui.horizontal(|ui| {
-            ui.label(tr(lang, Key::SettingsBrowserLabel));
-            let cur = cfg
-                .preferred_external_browser
-                .as_deref()
-                .unwrap_or(tr(lang, Key::SettingsBrowserDefault));
-            egui::ComboBox::from_id_salt("settings_ext_browser")
-                .selected_text(cur)
-                .show_ui(ui, |ui| {
-                    if ui
-                        .selectable_label(
-                            cfg.preferred_external_browser.is_none(),
-                            tr(lang, Key::SettingsBrowserDefault),
-                        )
-                        .clicked()
+            // Header with single filled monochrome Save button.
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    page_title(
+                        ui,
+                        pal,
+                        txt(lang, "Ayarlar", "Settings"),
+                        Some(txt(
+                            lang,
+                            "Hesap, görünüm, oynatma, entegrasyon ve sistem tercihleri.",
+                            "Account, appearance, playback, integration, and system preferences.",
+                        )),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if buttons::primary(ui, pal, None, txt(lang, "Kaydet", "Save"), true).clicked()
                     {
-                        cfg.preferred_external_browser = None;
+                        let _ = cmd_tx.send(WorkerCmd::UpdateGuiConfig(cfg.clone()));
                     }
-                    for b in ["brave", "firefox", "chromium", "google-chrome", "msedge"] {
-                        if ui
-                            .selectable_label(
-                                cfg.preferred_external_browser.as_deref() == Some(b),
-                                b,
-                            )
-                            .clicked()
-                        {
-                            cfg.preferred_external_browser = Some(b.to_string());
+                });
+            });
+
+            let mut sctx = SettingsSectionsCtx {
+                lang,
+                pal,
+                cfg,
+                cmd_tx,
+                open_mode_picker,
+                ui_scale,
+                open_system_check: &mut open_system_check,
+            };
+            let wide = target_w >= WIDE_NAV_MIN_W;
+            if wide {
+                let body_h = ui.available_height().max(120.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = tokens::SPACE_3XL;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(SECTION_NAV_W, body_h),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(SECTION_NAV_W);
+                            ui.spacing_mut().item_spacing.y = tokens::SPACE_XS;
+                            for sec in SettingsSection::ALL {
+                                if nav_link(ui, pal, sec.label(lang), active == sec) {
+                                    active = sec;
+                                    jump_to = Some(sec);
+                                }
+                            }
+                        },
+                    );
+                    let content_w = (target_w - SECTION_NAV_W - tokens::SPACE_3XL).max(240.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(content_w, body_h),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(content_w);
+                            render_scroll_body(ui, &mut sctx, jump_to, &mut active);
+                        },
+                    );
+                });
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = tokens::SPACE_XS;
+                    ui.spacing_mut().item_spacing.y = tokens::SPACE_XS;
+                    for sec in SettingsSection::ALL {
+                        if nav_link(ui, pal, sec.label(lang), active == sec) {
+                            active = sec;
+                            jump_to = Some(sec);
                         }
                     }
                 });
-        });
-    });
-    ui.add_space(10.0);
-
-    section_card(ui, Some(tr(lang, Key::SettingsTrayHeading)), pal, |ui| {
-        ui.checkbox(&mut cfg.tray_enabled, tr(lang, Key::SettingsTrayEnabled));
-        ui.add_enabled_ui(cfg.tray_enabled, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tr(lang, Key::SettingsCloseAction));
-                egui::ComboBox::from_id_salt("close_action_combo")
-                    .selected_text(match cfg.close_action {
-                        WindowCloseAction::Quit => tr(lang, Key::CloseActionQuit),
-                        WindowCloseAction::HideToTray => tr(lang, Key::CloseActionHideToTray),
-                        WindowCloseAction::Minimize => tr(lang, Key::CloseActionMinimize),
-                        WindowCloseAction::HideWindow => tr(lang, Key::CloseActionHideWindow),
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut cfg.close_action,
-                            WindowCloseAction::Quit,
-                            tr(lang, Key::CloseActionQuit),
-                        );
-                        ui.selectable_value(
-                            &mut cfg.close_action,
-                            WindowCloseAction::HideToTray,
-                            tr(lang, Key::CloseActionHideToTray),
-                        );
-                        ui.selectable_value(
-                            &mut cfg.close_action,
-                            WindowCloseAction::Minimize,
-                            tr(lang, Key::CloseActionMinimize),
-                        );
-                        ui.selectable_value(
-                            &mut cfg.close_action,
-                            WindowCloseAction::HideWindow,
-                            tr(lang, Key::CloseActionHideWindow),
-                        );
-                    });
-            });
-        });
-        ui.checkbox(
-            &mut cfg.mini_player_opacity_on_idle,
-            tr(lang, Key::MiniPlayerOpacityIdle),
-        );
-    });
-    ui.add_space(10.0);
-
-    section_card(ui, Some(tr(lang, Key::SettingsSafetyHeading)), pal, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.radio_value(
-                &mut cfg.mutation_policy,
-                MutationPolicy::StrictLock,
-                tr(lang, Key::SettingsStrictLock),
-            );
-            ui.radio_value(
-                &mut cfg.mutation_policy,
-                MutationPolicy::QuickLike,
-                tr(lang, Key::SettingsQuickLike),
-            );
-        });
-        ui.checkbox(
-            &mut cfg.auto_refresh_browser_cookies,
-            tr(lang, Key::SettingsAutoRefreshCookies),
-        );
-    });
-    ui.add_space(10.0);
-
-    section_card(
-        ui,
-        Some(tr(lang, Key::SettingsProtocolHeading)),
-        pal,
-        |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("hl:");
-                ui.add(egui::TextEdit::singleline(&mut cfg.innertube.hl).desired_width(60.0));
-                ui.label("gl:");
-                if ui
-                    .add(egui::TextEdit::singleline(&mut cfg.innertube.gl).desired_width(60.0))
-                    .changed()
-                {
-                    cfg.innertube.gl = cfg.innertube.gl.to_ascii_uppercase();
-                }
                 ui.separator();
-                ui.label("Chunk:");
-                ui.add(egui::DragValue::new(&mut cfg.innertube.mutation_chunk_size).range(1..=50));
-                ui.label("Delay (ms):");
-                ui.add(egui::DragValue::new(&mut cfg.innertube.mutation_delay_ms).range(0..=5000));
-                ui.label("Max pages:");
-                ui.add(
-                    egui::DragValue::new(&mut cfg.innertube.max_pagination_pages).range(5..=2000),
-                );
-            });
+                render_scroll_body(ui, &mut sctx, jump_to, &mut active);
+            }
         },
     );
-    ui.add_space(10.0);
 
-    section_card(ui, Some(tr(lang, Key::SettingsEnrichHeading)), pal, |ui| {
-        ui.checkbox(
-            &mut cfg.enrichment.artist_cache_first,
-            tr(lang, Key::SettingsFastMode),
-        );
-        ui.checkbox(
-            &mut cfg.enrichment.enable_deezer_fallback,
-            tr(lang, Key::SettingsDeezerFallback),
-        );
-        ui.checkbox(
-            &mut cfg.enrichment.enable_listenbrainz_fallback,
-            tr(lang, Key::SettingsListenBrainzFallback),
-        );
-        ui.horizontal(|ui| {
-            ui.label(tr(lang, Key::SettingsLastfmKey));
-            let mut lfm = cfg.enrichment.lastfm_api_key.clone().unwrap_or_default();
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut lfm)
-                        .password(true)
-                        .desired_width(240.0),
-                )
-                .changed()
-            {
-                cfg.enrichment.lastfm_api_key =
-                    (!lfm.trim().is_empty()).then(|| lfm.trim().to_string());
-            }
-        });
-    });
-    ui.add_space(10.0);
-
-    section_card(ui, None, pal, |ui| {
-        crate::shortcuts::show_shortcuts_table(ui, lang);
-    });
-    ui.add_space(16.0);
+    ui.ctx().data_mut(|d| d.insert_temp(active_id, active));
+    open_system_check
 }
+
+fn render_scroll_body(
+    ui: &mut egui::Ui,
+    sctx: &mut SettingsSectionsCtx<'_>,
+    jump_to: Option<SettingsSection>,
+    active: &mut SettingsSection,
+) {
+    let view_top = ui.clip_rect().top();
+    let mut best_scrolled: Option<SettingsSection> = None;
+    egui::ScrollArea::vertical()
+        .id_salt("settings_panel_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            // Keep controls clear of the scroll bar.
+            ui.set_max_width(ui.available_width() - tokens::SPACE_LG);
+            ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
+            for (idx, sec) in SettingsSection::ALL.iter().enumerate() {
+                if idx > 0 {
+                    ui.add_space(tokens::SPACE_XL);
+                }
+                let anchor = section_anchor_id(*sec);
+                let resp = ui.push_id(anchor, |ui| render_section(ui, *sec, sctx));
+                if jump_to == Some(*sec) {
+                    resp.response.scroll_to_me(Some(egui::Align::TOP));
+                }
+                if resp.response.rect.top() <= view_top + 48.0 {
+                    best_scrolled = Some(*sec);
+                }
+            }
+            player_clearance(ui);
+        });
+    if jump_to.is_none()
+        && let Some(sec) = best_scrolled
+    {
+        *active = sec;
+    }
+}
+
+fn nav_link(ui: &mut egui::Ui, pal: &Palette, label: &str, active: bool) -> bool {
+    let font = if active {
+        FontId::new(tokens::FONT_BODY, crate::fonts::semibold_family())
+    } else {
+        FontId::proportional(tokens::FONT_BODY)
+    };
+    let fg = if active {
+        pal.text_primary
+    } else {
+        pal.text_muted
+    };
+    let galley = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font, egui::Color32::PLACEHOLDER));
+    let w = (galley.size().x + tokens::SPACE_LG * 2.0).min(ui.available_width());
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(w, tokens::CONTROL_H), egui::Sense::click());
+    if active {
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(tokens::RADIUS_CONTROL),
+            pal.selection_bg,
+        );
+    } else if resp.hovered() {
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(tokens::RADIUS_CONTROL),
+            pal.bg_hover,
+        );
+    }
+    let text_pos = egui::pos2(
+        rect.left() + tokens::SPACE_LG,
+        rect.center().y - galley.size().y * 0.5,
+    );
+    ui.painter().galley(text_pos, galley, fg);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.clicked()
+}
+
+#[cfg(test)]
+#[path = "settings_tests.rs"]
+mod tests;

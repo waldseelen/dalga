@@ -1,10 +1,26 @@
 use std::sync::{Arc, Weak};
 
-use eframe::egui;
+use eframe::egui::{self, Align2, Pos2, Rect, Stroke, Vec2};
 use ytm_core::{Playlist, Track};
 
+use crate::i18n::{ResolvedLang, txt};
+use crate::icons::Icon;
 use crate::state::{InspectColumn, InspectSortState};
 use crate::text_match::{cmp_ignore_ascii_case, contains_ignore_ascii_case};
+use crate::theme::Palette;
+use crate::tokens;
+use crate::views::inspect_columns::{ColumnPreferences, render_columns_menu_items};
+use crate::views::track_row::{TrackRowFields, compute_row_geometry};
+
+const ALL_SORT_COLS: [InspectColumn; 7] = [
+    InspectColumn::Position,
+    InspectColumn::Title,
+    InspectColumn::Artist,
+    InspectColumn::Album,
+    InspectColumn::Duration,
+    InspectColumn::Type,
+    InspectColumn::Status,
+];
 
 pub(crate) fn sort_column_label(col: InspectColumn) -> &'static str {
     match col {
@@ -12,75 +28,267 @@ pub(crate) fn sort_column_label(col: InspectColumn) -> &'static str {
         InspectColumn::Title => "Title",
         InspectColumn::Artist => "Artist",
         InspectColumn::Album => "Album",
-        InspectColumn::Duration => "Dur(s)",
-        InspectColumn::Type => "Type",
-        InspectColumn::Status => "Status",
+        InspectColumn::Duration => "Duration",
+        InspectColumn::Type => "Media type",
+        InspectColumn::Status => "Availability",
     }
 }
 
-pub fn sort_header(
-    header: &mut egui_extras::TableRow<'_, '_>,
-    title: &str,
-    col: InspectColumn,
+pub(crate) fn sort_column_label_lang(col: InspectColumn, lang: ResolvedLang) -> &'static str {
+    match col {
+        InspectColumn::Position => "#",
+        InspectColumn::Title => txt(lang, "Başlık", "Title"),
+        InspectColumn::Artist => txt(lang, "Sanatçı", "Artist"),
+        InspectColumn::Album => txt(lang, "Albüm", "Album"),
+        InspectColumn::Duration => txt(lang, "Süre", "Time"),
+        InspectColumn::Type => txt(lang, "Medya türü", "Media type"),
+        InspectColumn::Status => txt(lang, "Erişilebilirlik", "Availability"),
+    }
+}
+
+/// Toggle sort direction if `col` is already active, otherwise sort `col` ascending.
+pub(crate) fn toggle_sort(sort_state: &mut InspectSortState, col: InspectColumn) {
+    if sort_state.column == col {
+        sort_state.asc = !sort_state.asc;
+    } else {
+        sort_state.column = col;
+        sort_state.asc = true;
+    }
+}
+
+/// Render the V4-aligned clickable column header strip.
+/// Clicking `#`, `Title`, `Artist`, `Album`, or `Time` sorts directly; the trailing icon menu
+/// exposes all 7 sort options (including hidden columns); right-clicking opens Columns.
+pub(crate) fn render_sort_header(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    lang: ResolvedLang,
+    fields: TrackRowFields,
+    has_number: bool,
     sort_state: &mut InspectSortState,
-) {
-    header.col(|ui| {
-        let active = sort_state.column == col;
-        let size = egui::vec2(
-            ui.available_width().max(20.0),
-            ui.available_height().max(20.0),
+    columns: &mut ColumnPreferences,
+) -> bool {
+    let mut cols_changed = false;
+    let height = 22.0;
+    let (rect, bg_resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let geom = compute_row_geometry(rect, fields, has_number);
+    let font = egui::FontId::proportional(tokens::FONT_CAPTION);
+
+    if let Some(num) = geom.number
+        && header_label(
+            ui,
+            num,
+            ui.id().with("hdr_pos"),
+            "#",
+            InspectColumn::Position,
+            sort_state,
+            &font,
+            pal,
+            Align2::CENTER_CENTER,
+        )
+    {
+        toggle_sort(sort_state, InspectColumn::Position);
+    }
+
+    // Main slot holds Title (and Artist when shown) as separate clickable sort targets.
+    let title_text = txt(lang, "Başlık", "Title");
+    let title_w = ui
+        .fonts(|f| f.layout_no_wrap(format!("{title_text} ↓"), font.clone(), pal.text_subtle))
+        .size()
+        .x
+        .min(geom.main.width());
+    let title_rect = Rect::from_min_max(
+        geom.main.min,
+        Pos2::new(geom.main.left() + title_w, geom.main.bottom()),
+    );
+    if header_label(
+        ui,
+        title_rect,
+        ui.id().with("hdr_title"),
+        title_text,
+        InspectColumn::Title,
+        sort_state,
+        &font,
+        pal,
+        Align2::LEFT_CENTER,
+    ) {
+        toggle_sort(sort_state, InspectColumn::Title);
+    }
+    if fields.artist && geom.main.right() - title_rect.right() > 48.0 {
+        let sep_rect = Rect::from_min_max(
+            Pos2::new(title_rect.right(), geom.main.top()),
+            Pos2::new(title_rect.right() + 12.0, geom.main.bottom()),
         );
-        let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-
-        let bg = if active {
-            egui::Color32::from_rgb(40, 62, 78)
-        } else if resp.hovered() {
-            egui::Color32::from_rgb(44, 48, 56)
-        } else {
-            egui::Color32::TRANSPARENT
-        };
-        if bg != egui::Color32::TRANSPARENT {
-            ui.painter().rect_filled(rect, 3.0, bg);
-        }
-
-        let arrow = if active {
-            if sort_state.asc { " ▲" } else { " ▼" }
-        } else {
-            ""
-        };
-        let color = if active {
-            egui::Color32::from_rgb(130, 210, 250)
-        } else {
-            ui.visuals().strong_text_color()
-        };
-        let label = format!("{title}{arrow}");
         ui.painter().text(
-            egui::pos2(rect.left() + 4.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            label,
-            egui::FontId::proportional(12.5),
-            color,
+            sep_rect.center(),
+            Align2::CENTER_CENTER,
+            "/",
+            font.clone(),
+            pal.text_subtle,
         );
-
-        let hint = if active && sort_state.asc {
-            "Sorted A-Z (click for Z-A)"
-        } else if active {
-            "Sorted Z-A (click for A-Z)"
-        } else {
-            "Click column cell to sort A-Z / Z-A"
-        };
-        if resp.on_hover_text(hint).clicked() {
-            if active {
-                sort_state.asc = !sort_state.asc;
-            } else {
-                sort_state.column = col;
-                sort_state.asc = true;
-            }
+        let artist_rect =
+            Rect::from_min_max(Pos2::new(sep_rect.right(), geom.main.top()), geom.main.max);
+        if header_label(
+            ui,
+            artist_rect,
+            ui.id().with("hdr_artist"),
+            txt(lang, "Sanatçı", "Artist"),
+            InspectColumn::Artist,
+            sort_state,
+            &font,
+            pal,
+            Align2::LEFT_CENTER,
+        ) {
+            toggle_sort(sort_state, InspectColumn::Artist);
         }
+    }
+
+    if let Some(album) = geom.album
+        && header_label(
+            ui,
+            album,
+            ui.id().with("hdr_album"),
+            txt(lang, "Albüm", "Album"),
+            InspectColumn::Album,
+            sort_state,
+            &font,
+            pal,
+            Align2::LEFT_CENTER,
+        )
+    {
+        toggle_sort(sort_state, InspectColumn::Album);
+    }
+
+    if let Some(dur) = geom.duration
+        && header_label(
+            ui,
+            dur,
+            ui.id().with("hdr_dur"),
+            txt(lang, "Süre", "Time"),
+            InspectColumn::Duration,
+            sort_state,
+            &font,
+            pal,
+            Align2::RIGHT_CENTER,
+        )
+    {
+        toggle_sort(sort_state, InspectColumn::Duration);
+    }
+
+    // Quiet trailing sort menu so every legacy sort option (Type, Status, etc.) stays reachable.
+    let menu_id = ui.id().with("hdr_sort_menu");
+    let menu_resp = ui.interact(geom.menu, menu_id, egui::Sense::click());
+    let menu_tint = if menu_resp.hovered() {
+        pal.text_primary
+    } else {
+        pal.text_subtle
+    };
+    let icon_rect = Rect::from_center_size(geom.menu.center(), Vec2::splat(tokens::ICON_SM));
+    Icon::Filter
+        .image(tokens::ICON_SM, menu_tint)
+        .paint_at(ui, icon_rect);
+    if menu_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let popup_id = menu_id.with("popup");
+    let menu_resp = menu_resp.on_hover_text(txt(lang, "Sırala / Sütunlar", "Sort / Columns"));
+    if menu_resp.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(popup_id));
+    }
+    egui::popup_below_widget(
+        ui,
+        popup_id,
+        &menu_resp,
+        egui::PopupCloseBehavior::CloseOnClickOutside,
+        |ui| {
+            ui.set_min_width(180.0);
+            ui.label(
+                egui::RichText::new(txt(lang, "Sırala", "Sort by"))
+                    .font(egui::FontId::new(
+                        tokens::FONT_SMALL,
+                        crate::fonts::semibold_family(),
+                    ))
+                    .color(pal.text_muted),
+            );
+            for col in ALL_SORT_COLS {
+                let active = sort_state.column == col;
+                let arrow = if active {
+                    if sort_state.asc { " ↑" } else { " ↓" }
+                } else {
+                    ""
+                };
+                if ui
+                    .selectable_label(
+                        active,
+                        format!("{}{arrow}", sort_column_label_lang(col, lang)),
+                    )
+                    .clicked()
+                {
+                    toggle_sort(sort_state, col);
+                    ui.memory_mut(|m| m.close_popup());
+                }
+            }
+            ui.separator();
+            cols_changed |= render_columns_menu_items(ui, lang, columns);
+        },
+    );
+
+    bg_resp.context_menu(|ui| {
+        cols_changed |= render_columns_menu_items(ui, lang, columns);
     });
+    if bg_resp.context_menu_opened() {
+        crate::interaction::mark_context_menu_open(ui.ctx());
+    }
+
+    let y = rect.bottom() - 0.5;
+    ui.painter().line_segment(
+        [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
+        Stroke::new(1.0_f32, pal.border_subtle),
+    );
+    cols_changed
+}
+
+#[allow(clippy::too_many_arguments)]
+fn header_label(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    id: egui::Id,
+    text: &str,
+    col: InspectColumn,
+    sort_state: &InspectSortState,
+    font: &egui::FontId,
+    pal: &Palette,
+    align: Align2,
+) -> bool {
+    let active = sort_state.column == col;
+    let label = if active {
+        if sort_state.asc {
+            format!("{text} ↑")
+        } else {
+            format!("{text} ↓")
+        }
+    } else {
+        text.to_string()
+    };
+    let resp = ui.interact(rect, id, egui::Sense::click());
+    let color = if active || resp.hovered() {
+        pal.text_primary
+    } else {
+        pal.text_subtle
+    };
+    let pos = match align {
+        Align2::LEFT_CENTER => Pos2::new(rect.left(), rect.center().y),
+        Align2::RIGHT_CENTER => Pos2::new(rect.right(), rect.center().y),
+        _ => rect.center(),
+    };
+    ui.painter().text(pos, align, label, font.clone(), color);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.clicked()
 }
 
 pub fn sort_tracks_slice(tracks: &mut [&Track], sort: InspectSortState) {
@@ -129,6 +337,18 @@ struct VisibleMemo {
     needle: String,
     sort: InspectSortState,
     rows: Arc<[usize]>,
+}
+
+/// Cached row count for `pid` when the visible-row memo matches; `None` if uncached.
+#[must_use]
+pub(crate) fn cached_visible_row_count(ctx: &egui::Context, pl_id: &str) -> Option<usize> {
+    let memo_id = egui::Id::new("inspect_visible_rows");
+    ctx.data(|d| {
+        d.get_temp::<VisibleMemo>(memo_id)
+            .and_then(|memo| memo.playlist.upgrade().map(|p| (p, memo.rows.len())))
+            .filter(|(p, _)| p.id == pl_id)
+            .map(|(_, len)| len)
+    })
 }
 
 /// Indexes into `pl.tracks` after the filter and sort, recomputed only when one of them changes.

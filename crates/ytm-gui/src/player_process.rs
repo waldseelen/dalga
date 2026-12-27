@@ -146,10 +146,12 @@ pub(crate) fn build_mpv_args(
             "--no-terminal".into(),
             "--audio-display=no".into(),
             "--keep-open=no".into(),
+            "--title=Dalga".into(),
             format!("--ytdl-format={}", quality.ytdl_format()),
         ]
     };
     args.extend([
+        "--audio-client-name=Dalga".into(),
         "--idle=yes".into(),
         "--really-quiet".into(),
         "--ytdl=yes".into(),
@@ -240,6 +242,14 @@ fn spawn_mpv(
             let _ = child.wait();
             format!("mpv IPC connect failed: {err}")
         })?;
+    // On Windows mpv opens a media session of its own that hides Dalga's (raw stream name, no
+    // next/previous). Sent as a command: an mpv too old to know the option would refuse to start.
+    if cfg!(windows) {
+        let _ = write_json_line(
+            &mut events,
+            &json!({ "command": ["set_property", "media-controls", false] }),
+        );
+    }
     let props = [
         "time-pos",
         "duration",
@@ -322,6 +332,8 @@ mod tests {
             false,
         );
         assert!(audio.iter().any(|a| a == "--no-video"));
+        assert!(audio.iter().any(|a| a == "--audio-client-name=Dalga"));
+        assert!(audio.iter().any(|a| a == "--title=Dalga"));
         assert!(!audio.iter().any(|a| a == "--no-border"));
 
         let video = build_mpv_args(
@@ -335,6 +347,8 @@ mod tests {
         assert!(video.iter().any(|a| a == "--no-border"));
         assert!(video.iter().any(|a| a == "--force-window=yes"));
         assert!(video.iter().any(|a| a == "--vid=auto"));
+        assert!(video.iter().any(|a| a == "--audio-client-name=Dalga"));
+        assert!(video.iter().any(|a| a == "--title=Dalga Video"));
         assert!(!video.iter().any(|a| a == "--no-video"));
     }
 

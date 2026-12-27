@@ -24,6 +24,7 @@ pub fn show_left_table(
     actions: &mut Vec<PlayAction>,
     pending_transfer: &mut Option<PendingTransfer>,
 ) {
+    let pal = crate::views::tool_frame::current_palette(ui);
     let Some(plan) = state.plan_state.data() else {
         return;
     };
@@ -149,9 +150,9 @@ pub fn show_left_table(
                                     )
                                 };
                                 let color = if top.already_in_target {
-                                    egui::Color32::from_rgb(235, 180, 70)
+                                    pal.status_warn
                                 } else {
-                                    egui::Color32::from_rgb(90, 200, 120)
+                                    pal.status_ok
                                 };
                                 if ui.colored_label(color, badge).clicked() {
                                     next_selected = Some(entry.source_index);
@@ -222,7 +223,7 @@ pub fn show_left_table(
                         row.col(|ui| {
                             if let Some(title) = &g.top_target_title {
                                 ui.colored_label(
-                                    egui::Color32::from_rgb(90, 200, 120),
+                                    pal.status_ok,
                                     format!("{title} ({})", g.top_target_match_count),
                                 );
                             } else {

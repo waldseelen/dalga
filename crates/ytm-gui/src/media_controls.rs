@@ -1,9 +1,11 @@
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::media_source::{MediaSource, PlayableItem};
 use crate::player::{PlayerSnapshot, PlayerState};
-use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
+use souvlaki::{
+    MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
+};
 
 /// Owned MPRIS2 / SMTC metadata resolved per [`MediaSource`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,14 +69,53 @@ pub enum MediaKeyEvent {
     Next,
     Previous,
     Stop,
+    /// The position slider of the OS media panel was moved.
+    SeekTo(Duration),
+}
+
+/// What the OS panel shows: playing, paused, or `None` for nothing loaded. A track that is still
+/// loading counts as playing, so the panel offers "pause" right after a play press.
+pub(crate) const fn os_playing(state: &PlayerState) -> Option<bool> {
+    match state {
+        PlayerState::Loading { .. }
+        | PlayerState::Playing { .. }
+        | PlayerState::Buffering { .. } => Some(true),
+        PlayerState::Paused { .. } | PlayerState::Retrying { .. } => Some(false),
+        PlayerState::Stopped | PlayerState::Offline | PlayerState::Error(_) => None,
+    }
+}
+
+/// Playback state last sent to the OS, which does not advance the position by itself.
+#[derive(Debug, Clone, Copy)]
+struct SentPlayback {
+    playing: Option<bool>,
+    position: Duration,
+    at: Instant,
+}
+
+impl SentPlayback {
+    const REFRESH: Duration = Duration::from_secs(5);
+    const JUMP: Duration = Duration::from_secs(2);
+
+    /// Resend on a state change, on a seek, and every few seconds while playing.
+    fn is_stale(&self, playing: Option<bool>, position: Duration, now: Instant) -> bool {
+        let elapsed = if playing == Some(true) {
+            now.saturating_duration_since(self.at)
+        } else {
+            Duration::ZERO
+        };
+        self.playing != playing
+            || elapsed >= Self::REFRESH
+            || position.abs_diff(self.position + elapsed) >= Self::JUMP
+    }
 }
 
 /// Cross-platform OS media controls bridge (`souvlaki` MPRIS2 / SMTC) with headless safety.
 pub struct OsMediaBridge {
     controls: Option<MediaControls>,
     rx: Receiver<MediaKeyEvent>,
-    last_meta_key: Option<(String, Option<String>)>,
-    last_playing: Option<bool>,
+    last_meta_key: Option<(String, Option<String>, Option<Duration>)>,
+    last_playback: Option<SentPlayback>,
 }
 
 impl OsMediaBridge {
@@ -131,12 +172,15 @@ impl OsMediaBridge {
                         MediaControlEvent::Next => Some(MediaKeyEvent::Next),
                         MediaControlEvent::Previous => Some(MediaKeyEvent::Previous),
                         MediaControlEvent::Stop => Some(MediaKeyEvent::Stop),
+                        MediaControlEvent::SetPosition(MediaPosition(at)) => {
+                            Some(MediaKeyEvent::SeekTo(at))
+                        }
                         _ => None,
                     };
                     if let Some(m) = mapped {
                         let _ = tx.send(m);
                         if let Some(ctx) = &wake {
-                            ctx.request_repaint();
+                            crate::win_hidden_pump::wake(ctx);
                         }
                     }
                 });
@@ -150,7 +194,7 @@ impl OsMediaBridge {
             controls,
             rx,
             last_meta_key: None,
-            last_playing: None,
+            last_playback: None,
         }
     }
 
@@ -176,35 +220,67 @@ impl OsMediaBridge {
                 | MediaSource::LocalFile { .. }
                 | MediaSource::Video { .. } => None,
             };
-            (item.source.stable_id(), icy)
+            // Local files may carry no length; mpv knows it once the file is open.
+            let measured = (item.duration_sec.is_none() && !snap.is_live)
+                .then(|| whole_seconds(snap.duration_sec))
+                .filter(|d| !d.is_zero());
+            (item.source.stable_id(), icy, measured)
         });
         if self.last_meta_key != next_key {
+            let measured = next_key.as_ref().and_then(|(_, _, d)| *d);
             self.last_meta_key = next_key;
+            self.last_playback = None;
             if let Some(item) = current {
                 let meta = build_mpris_metadata(item, snap.media_title.as_deref());
-                let _ = controls.set_metadata(MediaMetadata {
+                // Windows keeps the previous track's text for a field that is not set.
+                let blank = cfg!(windows).then_some("");
+                let mut shown = MediaMetadata {
                     title: Some(&meta.title),
-                    artist: meta.artist.as_deref(),
-                    album: meta.album.as_deref(),
+                    artist: meta.artist.as_deref().or(blank),
+                    album: meta.album.as_deref().or(blank),
                     cover_url: meta.cover_url.as_deref(),
-                    duration: meta.duration,
-                });
+                    duration: meta.duration.or(measured),
+                };
+                // An unreadable cover fails the whole update: send the text without it.
+                if controls.set_metadata(shown.clone()).is_err() {
+                    shown.cover_url = None;
+                    let _ = controls.set_metadata(shown);
+                }
             }
         }
 
-        let is_playing = matches!(snap.state, PlayerState::Playing { .. });
-        let is_active = snap.state.is_active();
-        let next_flag = is_active.then_some(is_playing);
-        if self.last_playing != next_flag {
-            self.last_playing = next_flag;
-            let pb = match next_flag {
-                Some(true) => MediaPlayback::Playing { progress: None },
-                Some(false) => MediaPlayback::Paused { progress: None },
+        let playing = os_playing(&snap.state);
+        let position = if snap.is_live || playing.is_none() {
+            Duration::ZERO
+        } else {
+            Duration::try_from_secs_f64(snap.position_sec).unwrap_or_default()
+        };
+        let now = Instant::now();
+        if self
+            .last_playback
+            .is_none_or(|sent| sent.is_stale(playing, position, now))
+        {
+            self.last_playback = Some(SentPlayback {
+                playing,
+                position,
+                at: now,
+            });
+            let progress = (!snap.is_live).then_some(MediaPosition(position));
+            let _ = controls.set_playback(match playing {
+                Some(true) => MediaPlayback::Playing { progress },
+                Some(false) => MediaPlayback::Paused { progress },
                 None => MediaPlayback::Stopped,
-            };
-            let _ = controls.set_playback(pb);
+            });
         }
     }
+}
+
+fn whole_seconds(sec: f64) -> Duration {
+    Duration::from_secs(
+        Duration::try_from_secs_f64(sec)
+            .unwrap_or_default()
+            .as_secs(),
+    )
 }
 
 impl Default for OsMediaBridge {
@@ -278,5 +354,35 @@ mod tests {
         item.artwork = Some("covers/local_a.img".to_string());
         let meta = build_mpris_metadata(&item, None);
         assert_eq!(meta.cover_url.as_deref(), Some("file://covers/local_a.img"));
+    }
+
+    #[test]
+    fn a_loading_track_is_shown_as_playing() {
+        let loading = PlayerState::Loading {
+            video_id: String::new(),
+            title: String::new(),
+        };
+        assert_eq!(os_playing(&loading), Some(true));
+        assert_eq!(os_playing(&PlayerState::Stopped), None);
+    }
+
+    #[test]
+    fn position_is_resent_on_seek_state_change_and_every_few_seconds() {
+        let at = Instant::now();
+        let sec = Duration::from_secs;
+        let sent = SentPlayback {
+            playing: Some(true),
+            position: sec(10),
+            at,
+        };
+        assert!(!sent.is_stale(Some(true), sec(11), at + sec(1)));
+        assert!(sent.is_stale(Some(true), sec(60), at + sec(1)), "seek");
+        assert!(sent.is_stale(Some(false), sec(11), at + sec(1)), "pause");
+        assert!(sent.is_stale(Some(true), sec(15), at + sec(5)), "refresh");
+        let paused = SentPlayback {
+            playing: Some(false),
+            ..sent
+        };
+        assert!(!paused.is_stale(Some(false), sec(10), at + sec(600)));
     }
 }

@@ -1,14 +1,28 @@
-use eframe::egui;
-use ytm_core::{BrowseCard, BrowseCardKind, PlaylistSummary, Track};
+//! Calm, borderless Home/Browse shelf cards and shared artwork helpers.
+
+use eframe::egui::{self, Color32, FontId, Rect, Vec2};
+use ytm_core::{BrowseCard, BrowseCardKind, PlaylistSummary};
 
 use crate::artwork::ArtworkCache;
 use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, icon_button, icon_text_button};
+use crate::icons::Icon;
 use crate::navigation::ToastState;
-use crate::play_queue::PlayQueue;
 use crate::playback_ops::PlayAction;
 use crate::sync_queue::SyncQueue;
+use crate::theme::Palette;
+use crate::tokens;
 use crate::views::context_menu::{ContextMenuEnv, ContextTarget, attach_context_menu};
+use crate::views::layout_helpers::paint_focus_ring;
+
+#[path = "home_continue.rs"]
+mod continue_row;
+pub(crate) use continue_row::{
+    render_collapsible_subtitle, render_continue_card, render_skeleton_shelves,
+};
+
+const CARD_W_DEFAULT: f32 = 148.0;
+const CARD_W_NARROW: f32 = 128.0;
+const CARD_PLAY_SIZE: f32 = 36.0;
 
 /// Shared mutable rendering environment for Home shelves, cards, and track rows.
 pub(crate) struct ShelfUiEnv<'a> {
@@ -20,180 +34,142 @@ pub(crate) struct ShelfUiEnv<'a> {
     pub actions: &'a mut Vec<PlayAction>,
 }
 
-/// Render the "Continue Listening" card from the persisted/active playback session.
-pub(crate) fn render_continue_card(ui: &mut egui::Ui, queue: &PlayQueue, env: &mut ShelfUiEnv<'_>) {
-    let Some(track) = queue.current_track() else {
+/// Deterministic shelf card width for the current viewport width.
+#[must_use]
+pub(crate) fn shelf_card_width(avail_w: f32) -> f32 {
+    if avail_w < 460.0 {
+        CARD_W_NARROW
+    } else {
+        CARD_W_DEFAULT
+    }
+}
+
+/// Render a borderless cover card (cover, title, subtitle; no Open button).
+/// Clicking opens/plays the card; hovering or focusing a track card overlays a Play button
+/// inside the cover rect without shifting any layout geometry.
+pub(crate) fn render_shelf_card(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    card: &BrowseCard,
+    id_salt: egui::Id,
+    card_w: f32,
+    env: &mut ShelfUiEnv<'_>,
+) {
+    let lang = env.lang;
+    let title_h = 18.0_f32;
+    let sub_h = 16.0_f32;
+    let card_h = card_w + tokens::SPACE_MD + title_h + 2.0 + sub_h;
+    let (card_rect, _) = ui.allocate_exact_size(Vec2::new(card_w, card_h), egui::Sense::hover());
+    if !ui.is_rect_visible(card_rect) {
         return;
+    }
+
+    let card_resp = ui.interact(card_rect, id_salt, egui::Sense::click());
+    let play_id = id_salt.with("play");
+    let play_focused = ui.ctx().memory(|m| m.has_focus(play_id));
+    let hovered = card_resp.hovered() || ui.rect_contains_pointer(card_rect);
+    let focused = card_resp.has_focus();
+    let show_overlay = hovered || focused || play_focused;
+
+    let cover_rect = Rect::from_min_size(card_rect.min, Vec2::splat(card_w));
+    let radius = if card.kind == BrowseCardKind::Artist {
+        card_w * 0.5
+    } else {
+        tokens::RADIUS_ART as f32
     };
-    let idx = queue.current_index().unwrap_or(0);
-    let total = queue.tracks().len();
-    let lang = env.lang;
-    let resp = ui
-        .group(|ui| {
-            ui.horizontal(|ui| {
-                if let Some(url) = track.effective_thumbnail_url() {
-                    paint_art_box(ui, &url, egui::vec2(58.0, 58.0), env.artwork);
-                } else {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(58.0, 58.0), egui::Sense::hover());
-                    ui.painter()
-                        .rect_filled(rect, 6.0, ui.visuals().widgets.inactive.bg_fill);
-                }
-                ui.vertical(|ui| {
-                    ui.small(
-                        egui::RichText::new(tr(lang, Key::HomeContinueListening))
-                            .color(ui.visuals().selection.stroke.color)
-                            .strong(),
-                    );
-                    ui.strong(&track.title);
-                    ui.small(format!(
-                        "{} • {}/{}",
-                        track.primary_artist_name().unwrap_or("-"),
-                        idx + 1,
-                        total.max(1)
-                    ));
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if icon_text_button(ui, Icon::Play, tr(lang, Key::HomeResume), 14.0, true)
-                        .clicked()
-                    {
-                        env.actions.push(PlayAction::PlayFromList {
-                            tracks: queue.tracks().iter().map(Track::from).collect(),
-                            start_idx: idx,
-                        });
-                    }
-                });
-            });
-        })
-        .response
-        .interact(egui::Sense::click());
-
-    if let Some(id) = track.video_id() {
-        crate::play_ahead::mark(&resp, id);
-    }
-    attach_context_menu(
-        &resp,
-        || ContextTarget::Track {
-            track: Track::from(track),
-            queue_list: std::sync::Arc::from(
-                queue.tracks().iter().map(Track::from).collect::<Vec<_>>(),
-            ),
-            row_idx: idx,
-        },
-        ContextMenuEnv {
-            lang,
-            playlists: env.playlists,
-            sync_queue: env.sync_queue,
-            toast: env.toast,
-            actions: env.actions,
-        },
-        None,
+    paint_art_rect(
+        ui,
+        pal,
+        cover_rect,
+        card.thumbnail_url.as_deref(),
+        radius,
+        env.artwork,
     );
-    ui.add_space(6.0);
-}
 
-/// Render clean horizontal skeleton card shelves while Home/Browse data is loading.
-pub(crate) fn render_skeleton_shelves(ui: &mut egui::Ui, msg: &str) {
-    ui.horizontal(|ui| {
-        ui.spinner();
-        ui.weak(msg);
-    });
-    ui.add_space(6.0);
-    let fill = ui.visuals().widgets.inactive.bg_fill;
-    for shelf_idx in 0..2 {
-        ui.group(|ui| {
-            let (title_rect, _) =
-                ui.allocate_exact_size(egui::vec2(160.0, 16.0), egui::Sense::hover());
-            ui.painter().rect_filled(title_rect, 4.0, fill);
-            ui.add_space(6.0);
-            egui::ScrollArea::horizontal()
-                .id_salt(("home_skeleton_shelf", shelf_idx))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for _ in 0..5 {
-                            ui.group(|ui| {
-                                ui.set_width(142.0);
-                                let (cover, _) = ui.allocate_exact_size(
-                                    egui::vec2(124.0, 124.0),
-                                    egui::Sense::hover(),
-                                );
-                                ui.painter().rect_filled(cover, 4.0, fill);
-                                ui.add_space(4.0);
-                                let (l1, _) = ui.allocate_exact_size(
-                                    egui::vec2(108.0, 12.0),
-                                    egui::Sense::hover(),
-                                );
-                                ui.painter().rect_filled(l1, 3.0, fill);
-                                let (l2, _) = ui.allocate_exact_size(
-                                    egui::vec2(76.0, 10.0),
-                                    egui::Sense::hover(),
-                                );
-                                ui.painter().rect_filled(l2, 3.0, fill);
-                            });
-                        }
-                    });
-                });
-        });
-        ui.add_space(6.0);
-    }
-}
-
-/// Render a single horizontal-shelf card with artwork, action buttons, and shared context menu.
-pub(crate) fn render_shelf_card(ui: &mut egui::Ui, card: &BrowseCard, env: &mut ShelfUiEnv<'_>) {
-    let lang = env.lang;
-    let resp = ui
-        .group(|ui| {
-            ui.set_width(144.0);
-            ui.vertical(|ui| {
-                if let Some(url) = &card.thumbnail_url {
-                    paint_art_box(ui, url, egui::vec2(126.0, 126.0), env.artwork);
-                } else {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(126.0, 126.0), egui::Sense::hover());
-                    ui.painter()
-                        .rect_filled(rect, 4.0, ui.visuals().widgets.inactive.bg_fill);
-                }
-                ui.add(egui::Label::new(egui::RichText::new(&card.title).strong()).truncate());
-                ui.add(egui::Label::new(egui::RichText::new(&card.subtitle).small()).truncate());
-                ui.horizontal(|ui| match card.kind {
-                    BrowseCardKind::Track => {
-                        if let Some(ContextTarget::Track { track, .. }) =
-                            ContextTarget::from_browse_card(card)
-                        {
-                            if icon_button(ui, Icon::Play, 12.0, true, tr(lang, Key::CtxPlayNow))
-                                .clicked()
-                            {
-                                env.actions.push(PlayAction::PlayFromList {
-                                    tracks: vec![track.clone()],
-                                    start_idx: 0,
-                                });
-                            }
-                            if ui.small_button("+Q").clicked() {
-                                env.actions.push(PlayAction::AppendQueue(track));
-                            }
-                        }
-                    }
-                    BrowseCardKind::Artist | BrowseCardKind::Album | BrowseCardKind::Playlist => {
-                        if let Some(bid) = &card.browse_id
-                            && ui
-                                .small_button(crate::i18n::txt(env.lang, "Aç", "Open"))
-                                .clicked()
-                        {
-                            env.actions.push(PlayAction::OpenBrowse(bid.clone()));
-                        }
-                    }
-                });
+    let mut play_clicked = false;
+    if show_overlay {
+        ui.painter()
+            .rect_filled(cover_rect, radius, Color32::from_black_alpha(48));
+        if card.kind == BrowseCardKind::Track {
+            let play_rect = Rect::from_min_size(
+                egui::pos2(
+                    cover_rect.right() - CARD_PLAY_SIZE - tokens::SPACE_MD,
+                    cover_rect.bottom() - CARD_PLAY_SIZE - tokens::SPACE_MD,
+                ),
+                Vec2::splat(CARD_PLAY_SIZE),
+            );
+            let play_resp = ui.interact(play_rect, play_id, egui::Sense::click());
+            let fill = if play_resp.hovered() {
+                pal.primary_btn_bg
+            } else {
+                Color32::from_rgba_unmultiplied(
+                    pal.primary_btn_bg.r(),
+                    pal.primary_btn_bg.g(),
+                    pal.primary_btn_bg.b(),
+                    235,
+                )
+            };
+            ui.painter()
+                .circle_filled(play_rect.center(), CARD_PLAY_SIZE * 0.5, fill);
+            let ic = Rect::from_center_size(play_rect.center(), Vec2::splat(tokens::ICON_MD));
+            Icon::Play
+                .image(tokens::ICON_MD, pal.primary_btn_fg)
+                .paint_at(ui, ic);
+            paint_focus_ring(ui, &play_resp, pal.focus_ring());
+            if play_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let enter_play = play_resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            play_clicked = play_resp.clicked() || enter_play;
+            play_resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr(lang, Key::CtxPlayNow))
             });
-        })
-        .response
-        .interact(egui::Sense::click());
+        }
+    }
+
+    let text_top = cover_rect.bottom() + tokens::SPACE_MD;
+    let title_rect = Rect::from_min_size(
+        egui::pos2(card_rect.left(), text_top),
+        Vec2::new(card_w, title_h),
+    );
+    let sub_rect = Rect::from_min_size(
+        egui::pos2(card_rect.left(), text_top + title_h + 2.0),
+        Vec2::new(card_w, sub_h),
+    );
+    let mut title_ui = ui.new_child(egui::UiBuilder::new().max_rect(title_rect));
+    title_ui.add(
+        egui::Label::new(
+            egui::RichText::new(&card.title)
+                .font(FontId::proportional(tokens::FONT_BODY))
+                .color(pal.text_primary),
+        )
+        .truncate()
+        .selectable(false),
+    );
+    let mut sub_ui = ui.new_child(egui::UiBuilder::new().max_rect(sub_rect));
+    sub_ui.add(
+        egui::Label::new(
+            egui::RichText::new(&card.subtitle)
+                .font(FontId::proportional(tokens::FONT_SMALL))
+                .color(pal.text_muted),
+        )
+        .truncate()
+        .selectable(false),
+    );
+
+    if hovered && !play_clicked {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    paint_focus_ring(ui, &card_resp, pal.focus_ring());
 
     if card.kind == BrowseCardKind::Track
         && let Some(id) = &card.video_id
     {
-        crate::play_ahead::mark(&resp, id);
+        crate::play_ahead::mark(&card_resp, id);
     }
-    if resp.clicked() {
+
+    let enter_card = focused && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    if play_clicked || card_resp.clicked() || enter_card {
         match card.kind {
             BrowseCardKind::Track => {
                 if let Some(ContextTarget::Track { track, .. }) =
@@ -215,7 +191,7 @@ pub(crate) fn render_shelf_card(ui: &mut egui::Ui, card: &BrowseCard, env: &mut 
 
     if let Some(target) = ContextTarget::from_browse_card(card) {
         attach_context_menu(
-            &resp,
+            &card_resp,
             || target,
             ContextMenuEnv {
                 lang,
@@ -229,32 +205,22 @@ pub(crate) fn render_shelf_card(ui: &mut egui::Ui, card: &BrowseCard, env: &mut 
     }
 }
 
-pub(crate) fn paint_art_box(
+pub(crate) fn paint_art_rect(
     ui: &mut egui::Ui,
-    url: &str,
-    size: egui::Vec2,
-    artwork: &mut ArtworkCache,
-) {
-    paint_art_box_rounded(ui, url, size, 4.0, artwork);
-}
-
-pub(crate) fn paint_art_box_rounded(
-    ui: &mut egui::Ui,
-    url: &str,
-    size: egui::Vec2,
+    pal: &Palette,
+    rect: Rect,
+    url: Option<&str>,
     radius: f32,
     artwork: &mut ArtworkCache,
 ) {
-    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    // Art scrolled out of view must not load, or a long page evicts what is on screen.
-    if !ui.is_rect_visible(rect) {
-        return;
-    }
-    let tex_opt = if size.x >= 96.0 || size.y >= 96.0 {
-        artwork.texture_for_card(ui.ctx(), url)
-    } else {
-        artwork.texture_for(ui.ctx(), url)
-    };
+    let size = rect.size();
+    let tex_opt = url.and_then(|u| {
+        if size.x >= 96.0 || size.y >= 96.0 {
+            artwork.texture_for_card(ui.ctx(), u)
+        } else {
+            artwork.texture_for(ui.ctx(), u)
+        }
+    });
     if let Some(tex) = tex_opt {
         let uv = crate::artwork_hires::cover_crop_uv(tex.size_vec2(), size);
         egui::Image::new((tex.id(), size))
@@ -262,28 +228,6 @@ pub(crate) fn paint_art_box_rounded(
             .corner_radius(radius)
             .paint_at(ui, rect);
     } else {
-        ui.painter()
-            .rect_filled(rect, radius, ui.visuals().widgets.inactive.weak_bg_fill);
-    }
-}
-
-pub(crate) fn render_collapsible_subtitle(ui: &mut egui::Ui, browse_id: &str, text: &str) {
-    let bio_id = egui::Id::new(("dalga_bio_expanded", browse_id));
-    let expanded = ui
-        .ctx()
-        .data(|d| d.get_temp::<bool>(bio_id))
-        .unwrap_or(false);
-    let long = text.chars().count() > 220 || text.lines().count() > 3;
-    if long && !expanded {
-        let preview: String = text.chars().take(216).collect();
-        ui.label(format!("{}...", preview.trim_end()));
-        if ui.small_button("Show more").clicked() {
-            ui.ctx().data_mut(|d| d.insert_temp(bio_id, true));
-        }
-    } else {
-        ui.label(text);
-        if long && ui.small_button("Show less").clicked() {
-            ui.ctx().data_mut(|d| d.insert_temp(bio_id, false));
-        }
+        ui.painter().rect_filled(rect, radius, pal.bg_elevated);
     }
 }

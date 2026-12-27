@@ -19,14 +19,13 @@ use crate::i18n::{ResolvedLang, resolve_lang};
 use crate::lightbox::LightboxState;
 use crate::media_controls::OsMediaBridge;
 use crate::mini_player::MiniPlayerState;
-use crate::navigation::{NavHistory, ToastState, show_status_bar};
+use crate::navigation::{NavHistory, ToastState};
 use crate::play_queue::PlayQueue;
-use crate::playback_ops::{apply_player_bar_outcome, poll_track_end_advance};
 use crate::player::PlayerController;
 use crate::playlist_meta_modal::PlaylistMetaModal;
 use crate::right_drawer::RightDrawerTab;
 use crate::search_controller::SearchController;
-use crate::sidebar;
+use crate::sidebar_mode::SidebarUiState;
 use crate::state::{
     AsyncState, BrowserKind, DedupeForm, DraftRevision, DragDropMode, DropPrompt, GenreSplitForm,
     GuiAppConfig, GuiTab, HealthForm, InspectSortState, JobId, MutationPolicy, PendingMutation,
@@ -35,11 +34,8 @@ use crate::state::{
 };
 use crate::status_bus::StatusBus;
 use crate::sync_queue::SyncQueue;
-use crate::tab_router::show_central_panel;
 use crate::theme::ThemeState;
-use crate::top_bar::{TopBarCtx, show_top_bar};
 use crate::tray::TrayController;
-use crate::views;
 use crate::worker::spawn_worker;
 
 #[path = "app_init.rs"]
@@ -51,6 +47,7 @@ pub struct YtmGuiApp {
     pub(crate) active_tab: GuiTab,
     pub(crate) sidebar_filter: String,
     pub(crate) sidebar_search_mode: SidebarSearchMode,
+    pub(crate) sidebar_ui: SidebarUiState,
     pub(crate) drag_mode: DragDropMode,
     pub(crate) repertoire_tree: RepertoireTreeState,
     pub(crate) new_playlist_title: String,
@@ -123,6 +120,7 @@ pub struct YtmGuiApp {
     pub(crate) drop_prompt: Option<DropPrompt>,
     pub(crate) toast: Option<ToastState>,
     pub(crate) nav_history: NavHistory,
+    pub(crate) reveal: crate::reveal::RevealState,
     pub(crate) ui_scale: f32,
     pub(crate) base_pixels_per_point: Option<f32>,
     pub(crate) focus_search_once: bool,
@@ -215,182 +213,7 @@ impl YtmGuiApp {
 
 impl eframe::App for YtmGuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if !self.first_frame_logged {
-            self.first_frame_logged = true;
-            tracing::info!("First egui frame rendered");
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-            ctx.request_repaint();
-        }
-        self.drain_events();
-        poll_track_end_advance(self);
-
-        let current_art_url = self.play_queue.current_art_url();
-        let current_art = current_art_url
-            .as_deref()
-            .and_then(|url| self.artwork.texture_for(ctx, url).cloned());
-        let navigated_via_history =
-            crate::app_frame::sync_theme_and_input(ctx, self, current_art_url.as_deref());
-        let lang = self.lang();
-        crate::transport::poll_os_media_bridge(self);
-
-        let now_ms = self.now_ms();
-        let palette = self.theme_state.palette;
-        let mut account_click = None;
-        let system = crate::system_status::for_frame(self, ctx);
-        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
-            self.search_bar_rect = show_top_bar(
-                ui,
-                TopBarCtx {
-                    lang,
-                    palette: &palette,
-                    account: self.account_view(),
-                    account_click: &mut account_click,
-                    session: &self.session,
-                    active_tab: &mut self.active_tab,
-                    selected_playlist_id: &mut self.selected_playlist_id,
-                    nav_history: &mut self.nav_history,
-                    ui_scale: &mut self.ui_scale,
-                    gui_config: &mut self.gui_config,
-                    search_controller: &mut self.search_controller,
-                    catalog_query: &mut self.catalog_query,
-                    catalog_filter: self.catalog_filter,
-                    focus_search_once: self.focus_search_once,
-                    status_bus: &mut self.status_bus,
-                    sync_queue: &mut self.sync_queue,
-                    sync_drawer_open: &mut self.sync_drawer_open,
-                    mini_player_open: &mut self.mini_player.open,
-                    system: &system,
-                    now_ms,
-                    cmd_tx: &self.cmd_tx,
-                },
-            );
-        });
-        self.on_account_click(account_click);
-        crate::studio_menu::show_top_workspace_nav(
-            ctx,
-            &palette,
-            lang,
-            &mut self.active_tab,
-            self.sync_queue.len(),
-        );
-
-        if self.batch_progress.is_some() {
-            egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
-                show_status_bar(
-                    ui,
-                    self.batch_progress.as_ref(),
-                    self.active_job_id,
-                    &self.cmd_tx,
-                );
-            });
-        }
-
-        self.focus_pane = if self.pending_modal.is_some()
-            || self.meta_modal.is_some()
-            || self.artist_harvest_modal.is_some()
-            || self.palette_open
-            || self.lightbox.is_open()
-        {
-            FocusPane::Modal
-        } else if self.sync_drawer_open || self.right_drawer.is_open() {
-            FocusPane::Drawer
-        } else {
-            FocusPane::MainTable
-        };
-        if let Some(out) = self.render_player_bar_panel(ctx, lang, current_art.as_ref()) {
-            apply_player_bar_outcome(out, self);
-        }
-        views::staged_bar::show_panel(
-            ctx,
-            lang,
-            &palette,
-            &mut self.sync_queue,
-            &mut self.sync_drawer_open,
-            &self.cmd_tx,
-        );
-
-        let prev_selected = self.selected_playlist_id.clone();
-        let focus_sidebar = self.focus_search_once
-            && (self.active_tab != GuiTab::Inspector || self.selected_playlist_id.is_none());
-        let (side_w, side_min, side_max) =
-            crate::tokens::sidebar_widths(ctx.screen_rect().width(), self.gui_config.nav_collapsed);
-        // Contextual left sidebar: shown only on YouTube/Playlist/Studio workspaces.
-        let mut nav_collapsed = self.gui_config.nav_collapsed;
-        let mut sidebar_shuffle_pl: Option<String> = None;
-        if crate::studio_menu::workspace_uses_playlist_sidebar(self.active_tab) {
-            egui::SidePanel::left("library_sidebar_v2")
-                .default_width(side_w)
-                .width_range(side_min..=side_max)
-                .show(ctx, |ui| {
-                    sidebar_shuffle_pl = sidebar::show(
-                        ui,
-                        lang,
-                        &self.library,
-                        &mut self.sidebar_filter,
-                        &mut self.sidebar_search_mode,
-                        self.drag_mode,
-                        &mut self.new_playlist_title,
-                        &mut self.selected_playlist_id,
-                        &mut self.loading_playlists,
-                        &mut self.playlist_cache,
-                        &mut self.draft_cache,
-                        &mut self.sync_queue,
-                        &mut self.split_state,
-                        &mut self.set_form,
-                        &mut self.active_tab,
-                        &mut self.sync_drawer_open,
-                        &mut self.drop_prompt,
-                        &mut self.meta_modal,
-                        &mut self.pending_modal,
-                        &mut self.toast,
-                        focus_sidebar,
-                        &mut self.sidebar_focused_idx,
-                        &mut nav_collapsed,
-                        &self.gui_config,
-                        self.no_account,
-                        &self.cmd_tx,
-                    );
-                });
-        }
-        if let Some(pl_id) = sidebar_shuffle_pl {
-            crate::playback_favorites::handle_sidebar_shuffle_play(pl_id, self);
-        }
-        self.gui_config.nav_collapsed = nav_collapsed;
-        if prev_selected != self.selected_playlist_id {
-            self.inspect_selected.clear();
-            self.inspect_last_clicked = None;
-            self.inspect_focused_row = None;
-            self.inspect_sort = InspectSortState::default();
-            self.dedupe_plan = AsyncState::Idle;
-            self.dedupe_ui.reset_for_new_plan();
-            self.smart_route_state.plan_state = AsyncState::Idle;
-            self.sort_plan = AsyncState::Idle;
-            self.health_report = AsyncState::Idle;
-            self.genre_plan = AsyncState::Idle;
-        }
-
-        if self.sync_drawer_open {
-            egui::SidePanel::right("sync_staging_drawer")
-                .default_width(360.0)
-                .min_width(280.0)
-                .max_width(520.0)
-                .show(ctx, |ui| {
-                    views::sync::show(
-                        ui,
-                        &mut self.sync_queue,
-                        &mut self.pending_modal,
-                        &mut self.toast,
-                    );
-                });
-        } else {
-            crate::right_drawer::show_right_drawer(ctx, self, lang);
-        }
-
-        egui::CentralPanel::default().show(ctx, |ui| {
-            show_central_panel(ui, self);
-        });
-        crate::app_events::finish_frame(self, ctx, navigated_via_history);
+        crate::app_shell::update(self, ctx);
     }
 }
 

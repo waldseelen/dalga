@@ -1,84 +1,70 @@
+//! Search and filter controls for Radio using the shared `search_box_with_clear` margins.
+
 use std::time::Instant;
 
-use eframe::egui::{self, Stroke};
+use eframe::egui::{self, CornerRadius, FontId, Margin, Stroke};
 
 use crate::app::YtmGuiApp;
-use crate::i18n::{Key, ResolvedLang, tr};
-use crate::icons::{Icon, paint_icon};
+use crate::i18n::{Key, ResolvedLang, tr, txt};
+use crate::icons::Icon;
+use crate::interaction::search_box_with_clear;
 use crate::radio_state::RadioSubView;
 use crate::state::{AsyncState, WorkerCmd};
+use crate::theme::Palette;
+use crate::tokens;
+use crate::views::buttons;
 
-/// Framed search input with a leading magnifier and a trailing clear button.
-fn search_field(
-    ui: &mut egui::Ui,
-    text: &mut String,
-    hint: &str,
-    max_width: f32,
-) -> egui::Response {
-    let width = (ui.available_width() - 8.0).clamp(160.0, max_width);
-    let inner_w = (width - 20.0).max(120.0);
-    let field_w = (inner_w - 14.0 - 8.0 - 26.0).max(60.0);
-    let mut response = None;
-    egui::Frame::NONE
-        .fill(ui.visuals().extreme_bg_color)
-        .stroke(Stroke::new(
-            1.0_f32,
-            ui.visuals().widgets.noninteractive.bg_stroke.color,
-        ))
-        .corner_radius(8.0)
-        .inner_margin(egui::Margin::symmetric(10, 6))
-        .show(ui, |ui| {
-            ui.set_width(inner_w);
-            ui.horizontal(|ui| {
-                paint_icon(ui, Icon::Search, 14.0, ui.visuals().weak_text_color());
-                response = Some(
-                    ui.add(
-                        egui::TextEdit::singleline(text)
-                            .frame(false)
-                            .hint_text(hint)
-                            .desired_width(field_w),
-                    ),
-                );
-                if !text.is_empty() && ui.small_button("x").clicked() {
-                    text.clear();
-                }
-            });
-        });
-    response.unwrap_or_else(|| ui.allocate_response(egui::Vec2::ZERO, egui::Sense::hover()))
-}
-
-/// Framed path input used by the M3U8/XSPF import/export row.
+/// Framed path input matching `search_box_with_clear` height and margins (for M3U8/XSPF).
 pub(super) fn path_field(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) {
-    egui::Frame::NONE
-        .fill(ui.visuals().extreme_bg_color)
-        .stroke(Stroke::new(
-            1.0_f32,
-            ui.visuals().widgets.noninteractive.bg_stroke.color,
-        ))
-        .corner_radius(8.0)
-        .inner_margin(egui::Margin::symmetric(10, 6))
-        .show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::singleline(text)
-                    .frame(false)
-                    .hint_text(hint)
-                    .desired_width(width),
-            );
-        });
+    let margin = Margin {
+        left: 8,
+        right: 8,
+        top: 4,
+        bottom: 4,
+    };
+    ui.add(
+        egui::TextEdit::singleline(text)
+            .hint_text(hint)
+            .margin(margin)
+            .desired_width((width - margin.sum().x).max(60.0)),
+    );
 }
 
 /// Filter bar for the cached station lists (country / favorites / recent).
-pub(super) fn show_country_filter_bar(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
-    let field_max = (ui.available_width() - 190.0).clamp(160.0, 360.0);
-    ui.horizontal(|ui| {
-        search_field(
+pub(super) fn show_country_filter_bar(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    lang: ResolvedLang,
+    app: &mut YtmGuiApp,
+) {
+    let avail_w = ui.available_width();
+    let has_query = !app.radio.local_filter.trim().is_empty();
+    let reserve = if has_query && avail_w >= 420.0 {
+        136.0
+    } else {
+        8.0
+    };
+    let field_w = (avail_w - reserve).clamp(120.0, 360.0);
+
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
+        search_box_with_clear(
             ui,
+            "radio_local_filter",
             &mut app.radio.local_filter,
             tr(lang, Key::RadioFilterHint),
-            field_max,
+            field_w,
+            false,
         );
-        if !app.radio.local_filter.trim().is_empty()
-            && ui.button(tr(lang, Key::RadioSearchBrowserBtn)).clicked()
+        if has_query
+            && buttons::quiet(
+                ui,
+                pal,
+                Some(Icon::Search),
+                txt(lang, "Tümünde ara", "Search all"),
+                true,
+            )
+            .clicked()
         {
             let q = app.radio.local_filter.trim().to_string();
             app.radio.global_query = q.clone();
@@ -91,32 +77,73 @@ pub(super) fn show_country_filter_bar(ui: &mut egui::Ui, lang: ResolvedLang, app
                 .send(WorkerCmd::RadioSearchGlobal { req_id, query: q });
         }
         if let Some(tag) = app.radio.tag_filter.clone() {
-            ui.label(egui::RichText::new(format!("#{tag}")).small());
-            if ui.small_button("x").clicked() {
+            let mut clear = false;
+            egui::Frame::NONE
+                .fill(pal.bg_elevated)
+                .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+                .corner_radius(CornerRadius::same(tokens::RADIUS_CONTROL))
+                .inner_margin(Margin::symmetric(8, 2))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = tokens::SPACE_XS;
+                        ui.label(
+                            egui::RichText::new(format!("#{tag}"))
+                                .font(FontId::proportional(tokens::FONT_SMALL))
+                                .color(pal.text_primary),
+                        );
+                        clear = buttons::icon_button(
+                            ui,
+                            pal,
+                            Icon::Close,
+                            txt(lang, "Etiketi temizle", "Clear tag"),
+                            false,
+                            true,
+                        )
+                        .clicked();
+                    });
+                });
+            if clear {
                 app.radio.tag_filter = None;
             }
         }
     });
-    ui.add_space(6.0);
+    ui.add_space(tokens::SPACE_SM);
 }
 
 /// Global Radio Browser search bar (debounced 400 ms + explicit submit).
-pub(super) fn show_global_search_bar(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
-    let field_max = (ui.available_width() - 190.0).clamp(160.0, 360.0);
-    ui.horizontal(|ui| {
-        let resp = search_field(
+pub(super) fn show_global_search_bar(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    lang: ResolvedLang,
+    app: &mut YtmGuiApp,
+) {
+    let avail_w = ui.available_width();
+    let reserve = if avail_w >= 380.0 { 120.0 } else { 8.0 };
+    let field_w = (avail_w - reserve).clamp(120.0, 380.0);
+
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
+        let prev = app.radio.global_query.clone();
+        let out = search_box_with_clear(
             ui,
+            "radio_global_search",
             &mut app.radio.global_query,
             tr(lang, Key::RadioSearchBrowserBtn),
-            field_max,
+            field_w,
+            false,
         );
-        if resp.changed() {
+        if app.radio.global_query != prev {
             app.radio.schedule_global_search(Instant::now());
         }
-        let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if (ui.button(tr(lang, Key::RadioSearchBrowserBtn)).clicked() || enter)
-            && !app.radio.global_query.trim().is_empty()
-        {
+        let search_clicked = buttons::secondary(
+            ui,
+            pal,
+            Some(Icon::Search),
+            txt(lang, "Ara", "Search"),
+            !app.radio.global_query.trim().is_empty(),
+        )
+        .clicked();
+        if (search_clicked || out.submitted) && !app.radio.global_query.trim().is_empty() {
             let q = app.radio.global_query.trim().to_string();
             app.radio.pending_search_at = None;
             let req_id = app.radio.allocate_req_id();
@@ -127,5 +154,5 @@ pub(super) fn show_global_search_bar(ui: &mut egui::Ui, lang: ResolvedLang, app:
                 .send(WorkerCmd::RadioSearchGlobal { req_id, query: q });
         }
     });
-    ui.add_space(6.0);
+    ui.add_space(tokens::SPACE_SM);
 }

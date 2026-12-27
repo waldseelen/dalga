@@ -1,8 +1,10 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
 use ytm_store::{LocalPlaylist, LocalTrack};
 
+use crate::media_source::PlayableItem;
+use crate::play_origin::ListOrigin;
 use crate::text_match::contains_ignore_ascii_case;
 
 /// Sub-views inside the Local Library workspace (Task 28.3).
@@ -34,6 +36,8 @@ pub struct LocalLibraryState {
     pub artist_rows: ArtistRows,
     /// Songs view rows after the filter box.
     pub song_rows: SongRows,
+    /// Tracks of the open local playlist.
+    pub playlist_rows: PlaylistRows,
     /// Drag-and-drop walk waiting for the worker.
     pub drops: PendingDrop,
 }
@@ -152,6 +156,22 @@ impl SongRows {
     }
 }
 
+/// Start playing local `items` while preserving the local sub-view they came from.
+pub(crate) fn play_local_items(
+    app: &mut crate::app::YtmGuiApp,
+    items: Vec<PlayableItem>,
+    origin: ListOrigin,
+    start_idx: usize,
+) {
+    if let Some(cur) = app
+        .play_queue
+        .start_with_items_from(items, origin, start_idx, 1)
+        .cloned()
+    {
+        crate::playback_ops::start_playing_item(&cur, app);
+    }
+}
+
 /// Whether a cached result still belongs to `library` (pointer identity).
 fn is_built_from(cached: Option<&Weak<[LocalTrack]>>, library: &Arc<[LocalTrack]>) -> bool {
     cached.is_some_and(|w| Weak::ptr_eq(w, &Arc::downgrade(library)))
@@ -191,9 +211,76 @@ impl ArtistRows {
     }
 }
 
+/// Tracks of one local playlist, resolved again only when the library or its paths change.
+#[derive(Debug, Default)]
+pub struct PlaylistRows {
+    library: Option<Weak<[LocalTrack]>>,
+    paths: Vec<String>,
+    rows: Arc<[LocalTrack]>,
+}
+
+impl PlaylistRows {
+    pub fn rows(&mut self, library: &Arc<[LocalTrack]>, paths: &[String]) -> Arc<[LocalTrack]> {
+        if self.paths != paths || !is_built_from(self.library.as_ref(), library) {
+            let by_path: HashMap<&str, &LocalTrack> =
+                library.iter().map(|t| (t.path.as_str(), t)).collect();
+            self.rows = paths
+                .iter()
+                .map(|p| {
+                    by_path
+                        .get(p.as_str())
+                        .map_or_else(|| track_missing_from_library(p), |t| (*t).clone())
+                })
+                .collect();
+            self.paths = paths.to_vec();
+            self.library = Some(Arc::downgrade(library));
+        }
+        Arc::clone(&self.rows)
+    }
+}
+
+/// A playlist entry the library no longer knows, named after its file.
+fn track_missing_from_library(path: &str) -> LocalTrack {
+    LocalTrack {
+        path: path.to_string(),
+        mtime: 0,
+        title: std::path::Path::new(path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(path)
+            .to_string(),
+        artist: String::new(),
+        album: String::new(),
+        duration_sec: None,
+        track_number: None,
+        cover_path: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playlist_rows_keep_order_and_follow_the_library_and_the_playlist() {
+        let mut cache = PlaylistRows::default();
+        let lib: Arc<[LocalTrack]> = vec![mk("a", "X", "One"), mk("b", "X", "One")].into();
+        let mut paths = vec!["/music/b.flac".to_string(), "/gone/old song.mp3".into()];
+        let first = cache.rows(&lib, &paths);
+        assert_eq!(
+            (first[0].title.as_str(), first[1].title.as_str()),
+            ("b", "old song")
+        );
+        assert!(Arc::ptr_eq(&first, &cache.rows(&lib, &paths)), "reused");
+
+        paths.push("/music/a.flac".into());
+        assert_eq!(cache.rows(&lib, &paths).len(), 3);
+
+        let mut retagged = mk("b", "X", "One");
+        retagged.title = "B (live)".into();
+        let lib: Arc<[LocalTrack]> = vec![retagged].into();
+        assert_eq!(cache.rows(&lib, &paths)[0].title, "B (live)");
+    }
 
     fn mk(title: &str, artist: &str, album: &str) -> LocalTrack {
         LocalTrack {

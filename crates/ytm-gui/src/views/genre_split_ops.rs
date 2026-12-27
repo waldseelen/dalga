@@ -6,6 +6,33 @@ use ytm_enrich::{GenreBucket, GenreSplitPlan};
 use crate::state::GenreSplitForm;
 use crate::sync_queue::StagedOp;
 
+/// Zero-clone counter returning `(active_buckets, unique_tracks)` for per-frame UI display.
+#[must_use]
+pub fn count_genre_split_ops(plan: &GenreSplitPlan, form: &GenreSplitForm) -> (usize, usize) {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut active_buckets = 0usize;
+    let buckets = plan
+        .buckets
+        .iter()
+        .chain(plan.skipped_buckets.iter().filter(|_| form.include_skipped));
+    for bucket in buckets {
+        if form.excluded_buckets.contains(&bucket.genre) {
+            continue;
+        }
+        let mut any = false;
+        for t in &bucket.tracks_to_add {
+            if !form.excluded_video_ids.contains(&t.video_id) {
+                any = true;
+                seen.insert(t.video_id.as_str());
+            }
+        }
+        if any {
+            active_buckets += 1;
+        }
+    }
+    (active_buckets, seen.len())
+}
+
 /// Pure planner converting inspected/edited `GenreSplitPlan` into ordered `StagedOp` actions.
 #[must_use]
 pub fn build_genre_split_ops(

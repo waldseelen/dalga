@@ -99,10 +99,16 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                         } else {
                             None
                         };
-                    app.playlist_cache.insert(pl_id, pl);
+                    crate::reveal::on_playlist_loaded(app, &pl_id, Ok(&pl));
+                    app.playlist_cache.insert(pl_id.clone(), pl);
                     if let Some(tracks) = tracks_for_shuffle {
                         crate::playback_ops::dispatch_play_actions(
-                            vec![crate::playback_ops::PlayAction::PlayPlaylistShuffled { tracks }],
+                            vec![crate::playback_ops::PlayAction::PlayPlaylistShuffledFrom {
+                                tracks,
+                                origin: crate::play_origin::ListOrigin::YouTubePlaylist {
+                                    playlist_id: pl_id,
+                                },
+                            }],
                             app,
                         );
                     }
@@ -111,6 +117,7 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                     if !app.playlist_cache.contains_key(&playlist_id) {
                         app.draft_cache.invalidate_playlist(&playlist_id);
                     }
+                    crate::reveal::on_playlist_loaded(app, &playlist_id, Err(&e));
                     app.playlist_errors.insert(playlist_id, e);
                 }
             }
@@ -124,11 +131,14 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                 app.search_controller.apply_suggestions(req_id, items, now);
             }
         }
-        WorkerEvent::InstantLiveLoaded { req_id, result } => {
-            if let Ok(page) = result {
+        WorkerEvent::InstantLiveLoaded { req_id, result } => match result {
+            Ok(page) => {
                 app.search_controller.apply_live_results(req_id, page);
             }
-        }
+            Err(err) => {
+                app.search_controller.apply_live_error(req_id, err);
+            }
+        },
         WorkerEvent::Progress {
             done,
             total,
@@ -317,32 +327,12 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                 app.batch_progress = None;
             }
         }
-        WorkerEvent::CatalogSearchResults { query, filter, .. }
-            if !app.search_controller.is_current_catalog(&query, filter) => {}
-        WorkerEvent::CatalogSearchResults { append, result, .. } => match result {
-            Ok(page) => {
-                app.search_controller.catalog_started = false;
-                app.search_controller.catalog_more = false;
-                if append && let AsyncState::Ready(existing) = &mut app.catalog_results {
-                    existing.tracks.extend(page.tracks);
-                    existing.cards.extend(page.cards);
-                    existing.continuation = page.continuation;
-                } else {
-                    app.catalog_results = AsyncState::Ready(page);
-                }
-            }
-            // The page on screen stays, and the button can be pressed again.
-            Err(e) if append => {
-                app.search_controller.catalog_more = false;
-                let now = app.now_ms();
-                app.status_bus
-                    .push_info(false, format!("Search load more failed: {e}"), now);
-            }
-            Err(e) => {
-                app.search_controller.catalog_started = false;
-                app.catalog_results = AsyncState::Failed(e);
-            }
-        },
+        WorkerEvent::CatalogSearchResults {
+            query,
+            filter,
+            append,
+            result,
+        } => crate::app_events_browse::catalog_search_loaded(app, query, filter, append, result),
         WorkerEvent::BrowseContinuationLoaded { browse_id, result } => match result {
             Ok(more) => {
                 if let AsyncState::Ready(page) = &mut app.browse_state

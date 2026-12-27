@@ -3,24 +3,31 @@ use eframe::egui;
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, tr};
 use crate::playback_ops::{PlayAction, dispatch_play_actions};
-use crate::state::{AsyncState, GuiTab, SidebarSearchMode, WorkerCmd};
+use crate::state::{AsyncState, GuiTab, WorkerCmd};
 use crate::tab_bar::show_tab_bar;
 use crate::views;
 
 pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let sync_len = app.sync_queue.len();
-    if crate::tab_bar::workspace_of(app.active_tab) == crate::tab_bar::Workspace::HomeExplore {
-        let lang = app.lang();
-        match views::home_explore_nav::show(ui, lang, app.active_tab, &app.browse_target) {
+    let pal = app.theme_state.palette;
+    let lang = app.lang();
+    if app.active_tab == GuiTab::Browse
+        && app.browse_target != ytm_core::BROWSE_LIKED_ALBUMS
+        && views::home_explore_nav::HOME_TABS
+            .iter()
+            .any(|(id, _)| *id == app.browse_target)
+    {
+        match views::home_explore_nav::show(ui, &pal, lang, app.active_tab, &app.browse_target) {
             Some(views::home_explore_nav::NavPick::Browse(id)) => {
                 dispatch_play_actions(vec![PlayAction::OpenBrowse(id.to_string())], app);
             }
             Some(views::home_explore_nav::NavPick::Tab(tab)) => app.active_tab = tab,
             None => {}
         }
-    } else {
-        let lang = app.lang();
-        show_tab_bar(ui, lang, &mut app.active_tab, sync_len);
+    } else if app.active_tab != GuiTab::Browse
+        && !matches!(app.active_tab, GuiTab::Search | GuiTab::QueueLyrics)
+    {
+        show_tab_bar(ui, &pal, lang, &mut app.active_tab, sync_len);
     }
 
     // No credentials: YouTube-backed tabs show a connect card instead of error banners.
@@ -49,9 +56,12 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         app.draft_cache
             .get_or_compute(id, &app.sync_queue, &app.playlist_cache)
     });
-    let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
 
     let mut pending_actions = Vec::new();
+    // Leaving Inspector clears Organizer state so opening a playlist later never reopens it.
+    if app.active_tab != GuiTab::Inspector && views::repertoire_tree::is_open(ui.ctx()) {
+        views::repertoire_tree::close(ui.ctx());
+    }
     match app.active_tab {
         GuiTab::Browse => {
             if matches!(app.browse_state, AsyncState::Idle) && app.session.data().is_some() {
@@ -63,6 +73,8 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 });
             }
             let lang = app.lang();
+            views::browse_rows::RowListContext::stash_for_browse(ui.ctx(), app);
+            let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
             pending_actions = views::browse::show(
                 ui,
                 views::browse::BrowseCtx {
@@ -79,60 +91,52 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     cmd_tx: &app.cmd_tx,
                 },
             );
+            views::browse_rows::RowListContext::clear(ui.ctx());
         }
-        GuiTab::Radio => {
-            views::radio::show(ui, app);
-        }
-        GuiTab::LocalLibrary => {
-            views::local_library::show(ui, app);
-        }
-        GuiTab::Watch => {
-            views::watch::show(ui, app);
-        }
-        GuiTab::Download => {
-            views::download::show(ui, app);
-        }
+        GuiTab::Radio => views::radio::show(ui, app),
+        GuiTab::LocalLibrary => views::local_library::show(ui, app),
+        GuiTab::Watch => views::watch::show(ui, app),
+        GuiTab::Download => views::download::show(ui, app),
         GuiTab::Search => {
-            let lang = app.lang();
-            pending_actions = views::search::show(
-                ui,
-                lang,
-                &mut app.catalog_query,
-                &mut app.catalog_filter,
-                &mut app.catalog_results,
-                &mut app.search_controller,
-                playlists,
-                &mut app.sync_queue,
-                &mut app.artwork,
-                &mut app.toast,
-                &app.cmd_tx,
-            );
+            pending_actions = views::search::show_tab(ui, app);
         }
         GuiTab::QueueLyrics => {
             pending_actions = views::queue_lyrics::show(ui, app);
         }
         GuiTab::Inspector => {
-            // A long playlist still loading: show what has arrived, without any edit action.
-            let searching_all = app.sidebar_search_mode == SidebarSearchMode::AllTracks
-                && !app.sidebar_filter.trim().is_empty();
+            // Organizer opens ONLY on explicit user click (sidebar Organizer button or Studio menu),
+            // never from typing in a search or filter field (V8).
+            let organizer_open = views::repertoire_tree::is_open(ui.ctx());
             let preview = sel_id
-                .filter(|_| draft_active.is_none() && !searching_all)
+                .filter(|_| draft_active.is_none() && !organizer_open)
                 .and_then(|id| app.draft_cache.preview(id))
                 .map(|p| std::sync::Arc::clone(&p.playlist));
             if let Some(page) = preview {
                 let lang = app.lang();
                 if let Some(start_idx) = views::playlist_preview::show(ui, lang, &page) {
                     let tracks = page.tracks.clone();
-                    let play = PlayAction::PlayFromList { tracks, start_idx };
+                    let origin = crate::play_origin::ListOrigin::YouTubePlaylist {
+                        playlist_id: page.id.clone(),
+                    };
+                    let play = PlayAction::PlayFromOrigin {
+                        tracks,
+                        origin,
+                        start_idx,
+                    };
                     dispatch_play_actions(vec![play], app);
                     let list = app.play_queue.list_id();
                     if let Some(id) = app.selected_playlist_id.as_deref() {
                         app.draft_cache.preview_played(id, list);
                     }
                 }
-            } else if searching_all {
+            } else if organizer_open {
+                let lang = app.lang();
+                let pal = app.theme_state.palette;
+                let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
                 pending_actions = views::repertoire_tree::show(
                     ui,
+                    lang,
+                    &pal,
                     &mut app.sidebar_filter,
                     &mut app.sidebar_search_mode,
                     playlists,
@@ -150,15 +154,28 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     &app.cmd_tx,
                 );
             } else {
+                let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
                 let is_loading = sel_id.is_some_and(|id| app.loading_playlists.contains(id));
                 let load_err = sel_id
                     .and_then(|id| app.playlist_errors.get(id))
                     .map(String::as_str);
                 let lang = app.lang();
+                let pal = app.theme_state.palette;
+                let snap = app.player.snapshot();
+                let playing = views::inspect_rows::PlayingRowCtx {
+                    origin: app.play_queue.current_origin(),
+                    video_id: app
+                        .play_queue
+                        .current_track()
+                        .and_then(crate::media_source::PlayableItem::video_id),
+                    is_playing: matches!(snap.state, crate::player::PlayerState::Playing { .. }),
+                };
                 let manifest = sel_id.and_then(|id| app.playlist_manifests.get(id));
                 pending_actions = views::inspect::show(
                     ui,
                     lang,
+                    &pal,
+                    playing,
                     draft_active.as_ref(),
                     manifest,
                     &mut app.selected_playlist_id,
@@ -186,6 +203,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     &mut app.artwork,
                     &mut app.toast,
                     app.focus_search_once,
+                    &mut app.reveal,
                     &mut app.gui_config,
                     &app.cmd_tx,
                 );
@@ -243,6 +261,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             );
         }
         GuiTab::SetOps => {
+            let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
             pending_actions = views::set_ops::show(
                 ui,
                 playlists,
@@ -268,20 +287,23 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 &app.cmd_tx,
             );
         }
-        GuiTab::GenreSplit => views::genre_split::show_genre_split(
-            ui,
-            views::genre_split::GenreSplitViewCtx {
-                playlists,
-                selected_playlist_id: &mut app.selected_playlist_id,
-                form: &mut app.genre_form,
-                plan_state: &mut app.genre_plan,
-                batch_progress: app.batch_progress.as_ref(),
-                sync_queue: &mut app.sync_queue,
-                pending_modal: &mut app.pending_modal,
-                toast: &mut app.toast,
-                cmd_tx: &app.cmd_tx,
-            },
-        ),
+        GuiTab::GenreSplit => {
+            let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
+            views::genre_split::show_genre_split(
+                ui,
+                views::genre_split::GenreSplitViewCtx {
+                    playlists,
+                    selected_playlist_id: &mut app.selected_playlist_id,
+                    form: &mut app.genre_form,
+                    plan_state: &mut app.genre_plan,
+                    batch_progress: app.batch_progress.as_ref(),
+                    sync_queue: &mut app.sync_queue,
+                    pending_modal: &mut app.pending_modal,
+                    toast: &mut app.toast,
+                    cmd_tx: &app.cmd_tx,
+                },
+            );
+        }
         GuiTab::Snapshots => {
             // The list is local; ask for it on first visit instead of waiting for "Refresh".
             if matches!(app.snapshots, AsyncState::Idle) {
@@ -300,6 +322,7 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
         }
         GuiTab::Sync => views::sync::show(
             ui,
+            lang,
             &mut app.sync_queue,
             &mut app.pending_modal,
             &mut app.toast,

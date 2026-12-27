@@ -10,6 +10,12 @@ use crate::worker::BackendState;
 use crate::worker_exec::backup_inner;
 use crate::worker_msgs::{WorkerCmd, WorkerEvent};
 
+#[path = "worker_search_slots.rs"]
+mod search_slots;
+use search_slots::{
+    CATALOG_SLOT, LIVE_SLOT, SUGGESTIONS_SLOT, TRACKS_SLOT, begin_slot, spawn_in_slot,
+};
+
 /// Why a command that needs an account could not run.
 pub(crate) const NOT_SIGNED_IN: &str = "Not signed in: sign in to YouTube Music first.";
 
@@ -98,52 +104,80 @@ pub(crate) fn handle_interactive_cmd(
     let store = Arc::clone(&state.store);
     let tx = tx.clone();
     let ctx = ctx.clone();
-    tokio::spawn(async move {
-        match cmd {
-            WorkerCmd::SearchTracks(query) => {
-                let res = client
-                    .search_tracks(query.trim(), 8)
-                    .await
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(WorkerEvent::SearchResults(res));
-            }
-            WorkerCmd::FetchSearchSuggestions { req_id, query } => {
-                let res = client
-                    .get_search_suggestions(query.trim())
-                    .await
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(WorkerEvent::SearchSuggestionsLoaded {
-                    req_id,
-                    result: res,
-                });
-            }
-            WorkerCmd::SearchInstantLive { req_id, query } => {
-                let res = client
-                    .search_catalog(query.trim(), ytm_core::SearchFilter::Top, None)
-                    .await
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(WorkerEvent::InstantLiveLoaded {
-                    req_id,
-                    result: res,
-                });
-            }
-            WorkerCmd::SearchCatalog {
-                query,
-                filter,
-                continuation,
-            } => {
-                let append = continuation.is_some();
-                let res = client
-                    .search_catalog(query.trim(), filter, continuation.as_deref())
-                    .await
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(WorkerEvent::CatalogSearchResults {
+    let search_slot = match &cmd {
+        WorkerCmd::SearchTracks(_) => Some(&TRACKS_SLOT),
+        WorkerCmd::FetchSearchSuggestions { .. } => Some(&SUGGESTIONS_SLOT),
+        WorkerCmd::SearchInstantLive { .. } => Some(&LIVE_SLOT),
+        WorkerCmd::SearchCatalog { .. } => Some(&CATALOG_SLOT),
+        _ => None,
+    };
+    if let Some(slot) = search_slot {
+        let generation = begin_slot(slot);
+        spawn_in_slot(slot, generation, async move {
+            let sent = match cmd {
+                WorkerCmd::SearchTracks(query) => {
+                    let res = client
+                        .search_tracks(query.trim(), 8)
+                        .await
+                        .map_err(|e| e.to_string());
+                    slot.is_current(generation) && tx.send(WorkerEvent::SearchResults(res)).is_ok()
+                }
+                WorkerCmd::FetchSearchSuggestions { req_id, query } => {
+                    let res = client
+                        .get_search_suggestions(query.trim())
+                        .await
+                        .map_err(|e| e.to_string());
+                    slot.is_current(generation)
+                        && tx
+                            .send(WorkerEvent::SearchSuggestionsLoaded {
+                                req_id,
+                                result: res,
+                            })
+                            .is_ok()
+                }
+                WorkerCmd::SearchInstantLive { req_id, query } => {
+                    let res = client
+                        .search_catalog(query.trim(), ytm_core::SearchFilter::Top, None)
+                        .await
+                        .map_err(|e| e.to_string());
+                    slot.is_current(generation)
+                        && tx
+                            .send(WorkerEvent::InstantLiveLoaded {
+                                req_id,
+                                result: res,
+                            })
+                            .is_ok()
+                }
+                WorkerCmd::SearchCatalog {
                     query,
                     filter,
-                    append,
-                    result: res,
-                });
+                    continuation,
+                } => {
+                    let append = continuation.is_some();
+                    let res = client
+                        .search_catalog(query.trim(), filter, continuation.as_deref())
+                        .await
+                        .map_err(|e| e.to_string());
+                    slot.is_current(generation)
+                        && tx
+                            .send(WorkerEvent::CatalogSearchResults {
+                                query,
+                                filter,
+                                append,
+                                result: res,
+                            })
+                            .is_ok()
+                }
+                _ => false,
+            };
+            if sent {
+                ctx.request_repaint();
             }
+        });
+        return;
+    }
+    tokio::spawn(async move {
+        match cmd {
             WorkerCmd::SetLikeStatus { video_id, liked } => {
                 let res = client
                     .set_like_status(&video_id, liked)

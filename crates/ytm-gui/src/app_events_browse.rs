@@ -28,11 +28,13 @@ pub(crate) fn browse_loaded(
     match result {
         Ok(page) => {
             app.browse_from_cache = false;
+            crate::reveal::on_browse_loaded(app, &browse_id, Ok(&page));
             app.browse_state = AsyncState::Ready(page);
             app.status_bus
                 .clear_category(crate::contracts::StatusCategory::Network);
         }
         Err(e) => {
+            crate::reveal::on_browse_loaded(app, &browse_id, Err(&e));
             if app.browse_state.data().is_some() && browse_id == app.browse_target {
                 app.offline_mode = true;
                 let now = app.now_ms();
@@ -136,4 +138,47 @@ pub(crate) fn status_message(
         Some(category) => app.status_bus.push_info_in(category, ok, message, now),
         None => app.status_bus.push_info(ok, message, now),
     };
+}
+
+/// Apply a catalog search response, keeping history cache and pending reveals in sync.
+pub(crate) fn catalog_search_loaded(
+    app: &mut YtmGuiApp,
+    query: String,
+    filter: ytm_core::SearchFilter,
+    append: bool,
+    result: Result<ytm_core::SearchPage, String>,
+) {
+    if !app.search_controller.is_current_catalog(&query, filter) {
+        return;
+    }
+    match result {
+        Ok(page) => {
+            app.search_controller.catalog_started = false;
+            app.search_controller.catalog_more = false;
+            app.search_controller.catalog_more_error = None;
+            if append && let AsyncState::Ready(existing) = &mut app.catalog_results {
+                existing.tracks.extend(page.tracks);
+                existing.cards.extend(page.cards);
+                existing.continuation = page.continuation;
+                if crate::nav_history::search_page_within_item_cap(existing) {
+                    app.nav_history
+                        .cache_search(&query, filter, existing.clone());
+                }
+            } else {
+                app.nav_history.cache_search(&query, filter, page.clone());
+                app.catalog_results = AsyncState::Ready(page);
+                crate::reveal::on_catalog_loaded(app, &query, filter);
+            }
+        }
+        // The page on screen stays; error stays inside the YouTube section with Retry (V8).
+        Err(e) if append => {
+            app.search_controller.catalog_more = false;
+            app.search_controller.catalog_more_error = Some(e);
+        }
+        Err(e) => {
+            app.search_controller.catalog_started = false;
+            app.catalog_results = AsyncState::Failed(e);
+            crate::reveal::on_catalog_loaded(app, &query, filter);
+        }
+    }
 }

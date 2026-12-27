@@ -1,26 +1,77 @@
+//! V4 virtualized playlist rows built on [`crate::views::track_row::track_row`]:
+//! no grid lines, zebra stripes, permanent handles, or checkboxes.
+
 use std::collections::HashSet;
 
 use eframe::egui;
-use egui_extras::TableBody;
 use ytm_core::{Playlist, PlaylistSummary, Track};
 
 use crate::artwork::ArtworkCache;
 use crate::i18n::ResolvedLang;
-use crate::icons::{Icon, paint_icon};
 use crate::interaction::{apply_range_select, auto_scroll_on_drag, paint_drag_ghost};
+use crate::media_source::PlayableItem;
 use crate::navigation::ToastState;
+use crate::play_origin::{ListOrigin, PlayOrigin};
 use crate::playback_ops::PlayAction;
+use crate::reveal::MetadataLinkTarget;
 use crate::state::DragTrackPayload;
 use crate::sync_queue::SyncQueue;
+use crate::theme::Palette;
+use crate::tokens;
 use crate::views::context_menu::{
-    ContextMenuEnv, ContextTarget, InspectorContextExtras, attach_context_menu,
+    ContextMenuEnv, ContextTarget, InspectorContextExtras, attach_context_menu_ex,
 };
-use crate::views::inspect_columns::{TableColumnId, render_status_cell};
-use crate::views::inspect_helpers::format_duration;
+use crate::views::inspect_helpers::fmt_duration_buf;
+use crate::views::track_row::{
+    RowPlayState, TrackRowAction, TrackRowFields, TrackRowInput, track_row,
+};
+use crate::views::track_row_scroll::{paint_reveal_highlight, scroll_rows_with_clearance};
 
 #[path = "inspect_row_drag.rs"]
 mod drag;
-use drag::{drag_payload, picked_tracks};
+use drag::picked_tracks;
+
+/// Playing track context used to highlight the exact playing row (duplicate-safe).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PlayingRowCtx<'a> {
+    pub origin: Option<&'a PlayOrigin>,
+    pub video_id: Option<&'a str>,
+    pub is_playing: bool,
+}
+
+impl<'a> PlayingRowCtx<'a> {
+    pub(crate) fn state_for_playlist_track(
+        self,
+        pl_id: &str,
+        track: &Track,
+        idx: usize,
+    ) -> RowPlayState {
+        let matched = if let Some(origin) = self.origin
+            && origin.list.is_playlist(pl_id)
+        {
+            if let Some(svid) = origin
+                .entry
+                .set_video_id
+                .as_deref()
+                .filter(|s| !s.is_empty())
+            {
+                track.set_video_id.as_deref() == Some(svid)
+            } else {
+                track.video_id == origin.entry.item_id
+                    && (track.position == origin.entry.position || idx == origin.entry.position)
+            }
+        } else {
+            !track.video_id.is_empty() && self.video_id == Some(track.video_id.as_str())
+        };
+        if !matched {
+            RowPlayState::Idle
+        } else if self.is_playing {
+            RowPlayState::Playing
+        } else {
+            RowPlayState::Paused
+        }
+    }
+}
 
 /// Per-frame output collected from rendering track rows.
 pub struct RowRenderOutcome {
@@ -31,23 +82,31 @@ pub struct RowRenderOutcome {
     pub play_actions: Vec<PlayAction>,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn render_inspect_rows(
-    mut body: TableBody<'_>,
-    lang: ResolvedLang,
-    pl: &Playlist,
-    visible: &[&Track],
-    visible_cols: &[TableColumnId],
-    editable: bool,
-    can_drag_reorder: bool,
-    playlists: &[PlaylistSummary],
-    selected_positions: &mut HashSet<usize>,
-    last_clicked: &mut Option<usize>,
-    focused_row: &mut Option<usize>,
-    scroll_target_row: Option<usize>,
-    sync_queue: &mut SyncQueue,
-    artwork: &mut ArtworkCache,
-    toast: &mut Option<ToastState>,
+pub(crate) struct InspectRowsEnv<'a> {
+    pub lang: ResolvedLang,
+    pub pal: &'a Palette,
+    pub pl: &'a Playlist,
+    pub visible: &'a [usize],
+    pub fields: TrackRowFields,
+    pub show_number: bool,
+    pub editable: bool,
+    pub can_drag_reorder: bool,
+    pub playlists: &'a [PlaylistSummary],
+    pub selected_positions: &'a mut HashSet<usize>,
+    pub last_clicked: &'a mut Option<usize>,
+    pub focused_row: &'a mut Option<usize>,
+    pub kb_selection: &'a mut bool,
+    pub scroll_target_row: Option<usize>,
+    pub highlight_row: Option<usize>,
+    pub playing: PlayingRowCtx<'a>,
+    pub sync_queue: &'a mut SyncQueue,
+    pub artwork: &'a mut ArtworkCache,
+    pub toast: &'a mut Option<ToastState>,
+}
+
+pub(crate) fn render_inspect_rows(
+    ui: &mut egui::Ui,
+    env: &mut InspectRowsEnv<'_>,
 ) -> RowRenderOutcome {
     let mut out = RowRenderOutcome {
         intra_reorder: None,
@@ -56,15 +115,10 @@ pub fn render_inspect_rows(
         filter_artist: None,
         play_actions: Vec::new(),
     };
-    let visible_positions: Vec<usize> = visible.iter().map(|t| t.position).collect();
-    let shift_held = body.ui_mut().input(|i| i.modifiers.shift);
-    let ctrl_held = body
-        .ui_mut()
-        .input(|i| i.modifiers.ctrl || i.modifiers.mac_cmd);
-    let table_clip = body.ui_mut().clip_rect();
-    auto_scroll_on_drag(body.ui_mut(), table_clip);
+    let clip = ui.available_rect_before_wrap();
+    auto_scroll_on_drag(ui, clip);
 
-    if let Some(payload) = egui::DragAndDrop::payload::<DragTrackPayload>(body.ui_mut().ctx()) {
+    if let Some(payload) = egui::DragAndDrop::payload::<DragTrackPayload>(ui.ctx()) {
         let label = if payload.tracks.len() > 1 {
             format!("{} tracks", payload.tracks.len())
         } else if let Some(first) = payload.tracks.first() {
@@ -72,307 +126,239 @@ pub fn render_inspect_rows(
         } else {
             "Track".to_string()
         };
-        paint_drag_ghost(body.ui_mut().ctx(), &label);
+        paint_drag_ghost(ui.ctx(), &label);
     }
 
-    body.rows(22.0, visible.len(), |mut row| {
-        let idx = row.index();
-        let t = visible[idx];
-        let mut checked = selected_positions.contains(&t.position);
-        let is_focused = *focused_row == Some(idx);
-        row.set_selected(checked || is_focused);
+    let row_h = env.fields.row_height();
+    let total = env.visible.len();
+    scroll_rows_with_clearance(
+        ui,
+        ("inspect_tracks_scroll", &env.pl.id),
+        row_h,
+        total,
+        env.scroll_target_row,
+        tokens::PLAYER_CLEARANCE,
+        |ui, range| {
+            let mut artist_buf: Vec<&str> = Vec::with_capacity(4);
+            let mut dur_buf = [0u8; 16];
+            for idx in range {
+                let t = &env.pl.tracks[env.visible[idx]];
+                let checked = env.selected_positions.contains(&t.position);
+                let is_focused = *env.focused_row == Some(idx);
+                let whole_selection = checked && env.selected_positions.len() > 1;
+                let play_state = env.playing.state_for_playlist_track(&env.pl.id, t, idx);
 
-        // A drag or batch menu action covers the whole selection when it starts on a selected row.
-        // Its tracks are only copied once one starts, never per visible row per frame.
-        let whole_selection = checked && selected_positions.len() > 1;
-
-        row.col(|ui| {
-            let handle_id = egui::Id::new(("insp_row", &pl.id, t.position));
-            let drag_resp = ui
-                .dnd_drag_source(
-                    handle_id,
-                    drag_payload(ui.ctx(), handle_id, pl, t, whole_selection, selected_positions),
-                    |ui| {
-                        let tint = if can_drag_reorder {
-                            ui.visuals().text_color()
-                        } else {
-                            ui.visuals().weak_text_color()
-                        };
-                        paint_icon(ui, Icon::DragHandle, 12.0, tint);
-                    },
-                )
-                .response;
-            if drag_resp.dragged() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            } else if drag_resp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-            }
-            if !can_drag_reorder {
-                drag_resp.clone().on_hover_text(
-                    "Intra-playlist reorder requires an editable playlist sorted by # Asc with empty filter (you can still drag onto left playlists).",
-                );
-            } else {
-                if drag_resp.dnd_hover_payload::<DragTrackPayload>().is_some() {
-                    ui.painter().hline(
-                        drag_resp.rect.x_range(),
-                        drag_resp.rect.top(),
-                        egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(90, 175, 240)),
-                    );
+                artist_buf.clear();
+                for a in &t.artists {
+                    artist_buf.push(a.name.as_str());
                 }
-                if let Some(p) = drag_resp.dnd_release_payload::<DragTrackPayload>()
-                    && p.source_playlist_id == pl.id
-                {
-                    let sids: Vec<String> = p
-                        .tracks
-                        .iter()
-                        .filter_map(|tr| tr.set_video_id.clone())
-                        .collect();
-                    if !sids.is_empty() {
-                        out.intra_reorder = Some((sids, t.position));
+                let artwork_id = if env.fields.cover {
+                    t.effective_thumbnail_url()
+                        .and_then(|u| env.artwork.texture_for(ui.ctx(), &u))
+                        .map(egui::TextureHandle::id)
+                } else {
+                    None
+                };
+                let dur_str = t
+                    .duration_sec
+                    .map(|d| fmt_duration_buf(u64::from(d), &mut dur_buf));
+                let row_id = egui::Id::new((
+                    "insp_v4",
+                    &env.pl.id,
+                    t.set_video_id.as_deref().unwrap_or(&t.video_id),
+                    t.position,
+                ));
+                let row_in = TrackRowInput {
+                    id: row_id,
+                    number: env.show_number.then_some(t.position + 1),
+                    artwork: artwork_id,
+                    title: &t.title,
+                    artists: &artist_buf,
+                    album: t.album.as_ref().map(|a| a.name.as_str()),
+                    duration: dur_str,
+                    media_type: Some(t.music_video_type.short_label()),
+                    track_id: Some(t.video_id.as_str()),
+                    play_state,
+                    unavailable: !t.availability.is_available(),
+                    selected: checked,
+                    fields: env.fields,
+                };
+
+                let row_out = track_row(ui, env.pal, env.lang, &row_in);
+                let resp = &row_out.response;
+                crate::play_ahead::mark(resp, &t.video_id);
+                if is_focused {
+                    crate::play_ahead::mark_focused(&resp.ctx, &t.video_id);
+                }
+                if env.highlight_row == Some(idx) {
+                    paint_reveal_highlight(ui, resp.rect, env.pal);
+                }
+
+                // Drag start builds payload once per drag (zero per-frame clone).
+                if resp.drag_started() {
+                    let payload = DragTrackPayload {
+                        source_playlist_id: env.pl.id.clone(),
+                        tracks: picked_tracks(env.pl, t, whole_selection, env.selected_positions),
+                    };
+                    egui::DragAndDrop::set_payload(ui.ctx(), payload);
+                }
+                if resp.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                }
+                if env.can_drag_reorder {
+                    if resp.dnd_hover_payload::<DragTrackPayload>().is_some() {
+                        ui.painter().hline(
+                            resp.rect.x_range(),
+                            resp.rect.top() + 1.0,
+                            egui::Stroke::new(2.0_f32, env.pal.selection_border),
+                        );
+                    }
+                    if let Some(p) = resp.dnd_release_payload::<DragTrackPayload>()
+                        && p.source_playlist_id == env.pl.id
+                    {
+                        let sids: Vec<String> = p
+                            .tracks
+                            .iter()
+                            .filter_map(|tr| tr.set_video_id.clone())
+                            .collect();
+                        if !sids.is_empty() {
+                            out.intra_reorder = Some((sids, t.position));
+                        }
                     }
                 }
-            }
-        });
 
-        row.col(|ui| {
-            if ui.checkbox(&mut checked, "").changed() {
-                handle_row_select(
-                    idx,
-                    t.position,
-                    checked,
-                    shift_held,
-                    &visible_positions,
-                    selected_positions,
-                    last_clicked,
-                    focused_row,
-                );
-            }
-        });
-
-        for &col in visible_cols {
-            match col {
-                TableColumnId::Index => {
-                    row.col(|ui| {
-                        let pos_resp = ui.add(
-                            egui::Label::new((t.position + 1).to_string())
-                                .sense(egui::Sense::click()),
-                        );
-                        if scroll_target_row == Some(idx) {
-                            pos_resp.scroll_to_me(Some(egui::Align::Center));
-                        }
-                    });
-                }
-                TableColumnId::Title => {
-                    row.col(|ui| {
-                        let thumb_tex = t
-                            .effective_thumbnail_url()
-                            .and_then(|url| artwork.texture_for(ui.ctx(), &url).cloned());
-                        let title_id = egui::Id::new(("insp_title_drag", &pl.id, t.position));
-                        let title_resp = ui.dnd_drag_source(
-                            title_id,
-                            drag_payload(
-                                ui.ctx(),
-                                title_id,
-                                pl,
-                                t,
-                                whole_selection,
-                                selected_positions,
-                            ),
-                            |ui| {
-                                ui.horizontal(|ui| {
-                                    if let Some(tex) = &thumb_tex {
-                                        ui.add(
-                                            egui::Image::new((tex.id(), egui::vec2(18.0, 18.0)))
-                                                .corner_radius(3.0),
-                                        );
-                                    }
-                                    ui.label(&t.title);
-                                })
-                            },
-                        );
-                        let r = title_resp.response.interact(egui::Sense::click());
-                        crate::play_ahead::mark(&r, &t.video_id);
-                        if r.double_clicked() {
-                            out.play_actions.push(PlayAction::PlayFromList {
-                                tracks: visible.iter().copied().cloned().collect(),
+                let mut open_menu = false;
+                match row_out.action {
+                    TrackRowAction::None => {}
+                    TrackRowAction::PlayPause => {
+                        if play_state != RowPlayState::Idle {
+                            out.play_actions.push(PlayAction::TogglePause);
+                        } else {
+                            out.play_actions.push(PlayAction::PlayFromOrigin {
+                                tracks: env
+                                    .visible
+                                    .iter()
+                                    .map(|&ti| env.pl.tracks[ti].clone())
+                                    .collect(),
+                                origin: ListOrigin::YouTubePlaylist {
+                                    playlist_id: env.pl.id.clone(),
+                                },
                                 start_idx: idx,
                             });
-                        } else if r.clicked() {
-                            let next = if ctrl_held { !checked } else { true };
-                            if !ctrl_held && !shift_held {
-                                selected_positions.clear();
-                            }
-                            handle_row_select(
-                                idx,
-                                t.position,
-                                next,
-                                shift_held,
-                                &visible_positions,
-                                selected_positions,
-                                last_clicked,
-                                focused_row,
-                            );
                         }
-                        attach_row_menu(
-                            &r,
-                            (visible, idx),
-                            lang,
-                            pl,
-                            editable,
-                            playlists,
-                            (whole_selection, selected_positions),
-                            sync_queue,
-                            &mut out,
-                            toast,
+                    }
+                    TrackRowAction::RowDoubleClicked => {
+                        out.play_actions.push(PlayAction::PlayFromOrigin {
+                            tracks: env
+                                .visible
+                                .iter()
+                                .map(|&ti| env.pl.tracks[ti].clone())
+                                .collect(),
+                            origin: ListOrigin::YouTubePlaylist {
+                                playlist_id: env.pl.id.clone(),
+                            },
+                            start_idx: idx,
+                        });
+                    }
+                    TrackRowAction::RowClicked { modifiers } => {
+                        *env.focused_row = Some(idx);
+                        *env.kb_selection = false;
+                        apply_click_selection(
+                            env.pl,
+                            env.visible,
+                            t.position,
+                            modifiers,
+                            env.selected_positions,
+                            env.last_clicked,
                         );
-                    });
+                    }
+                    TrackRowAction::ArtistClicked(artist_idx) => {
+                        out.play_actions.push(PlayAction::OpenTrackLink {
+                            item: PlayableItem::from(t),
+                            target: MetadataLinkTarget::Artist(artist_idx),
+                        });
+                    }
+                    TrackRowAction::AlbumClicked => {
+                        out.play_actions.push(PlayAction::OpenTrackLink {
+                            item: PlayableItem::from(t),
+                            target: MetadataLinkTarget::Album,
+                        });
+                    }
+                    TrackRowAction::MenuRequested => {
+                        open_menu = true;
+                    }
                 }
-                TableColumnId::Artist => {
-                    row.col(|ui| {
-                        let r = if let Some(artist) = t.artists.first() {
-                            if let Some(bid) = &artist.browse_id {
-                                let link_r = ui.link(&artist.name);
-                                if link_r.clicked() {
-                                    out.play_actions.push(PlayAction::OpenBrowse(bid.clone()));
-                                }
-                                link_r
-                            } else {
-                                ui.add(egui::Label::new(&artist.name).sense(egui::Sense::click()))
-                            }
+
+                attach_context_menu_ex(
+                    ui,
+                    resp,
+                    open_menu,
+                    || ContextTarget::Track {
+                        track: t.clone(),
+                        queue_list: env
+                            .visible
+                            .iter()
+                            .map(|&ti| env.pl.tracks[ti].clone())
+                            .collect(),
+                        row_idx: idx,
+                    },
+                    ContextMenuEnv {
+                        lang: env.lang,
+                        playlists: env.playlists,
+                        sync_queue: env.sync_queue,
+                        toast: env.toast,
+                        actions: &mut out.play_actions,
+                    },
+                    Some(InspectorContextExtras {
+                        pl_id: &env.pl.id,
+                        editable: env.editable,
+                        selection_len: if whole_selection {
+                            env.selected_positions.len()
                         } else {
-                            ui.add(egui::Label::new("-").sense(egui::Sense::click()))
-                        };
-                        attach_row_menu(
-                            &r,
-                            (visible, idx),
-                            lang,
-                            pl,
-                            editable,
-                            playlists,
-                            (whole_selection, selected_positions),
-                            sync_queue,
-                            &mut out,
-                            toast,
-                        );
-                    });
-                }
-                TableColumnId::Album => {
-                    row.col(|ui| {
-                        let r = if let Some(album) = &t.album {
-                            if let Some(bid) = &album.browse_id {
-                                let link_r = ui.link(&album.name);
-                                if link_r.clicked() {
-                                    out.play_actions.push(PlayAction::OpenBrowse(bid.clone()));
-                                }
-                                link_r
-                            } else {
-                                ui.add(egui::Label::new(&album.name).sense(egui::Sense::click()))
-                            }
-                        } else {
-                            ui.add(egui::Label::new("-").sense(egui::Sense::click()))
-                        };
-                        attach_row_menu(
-                            &r,
-                            (visible, idx),
-                            lang,
-                            pl,
-                            editable,
-                            playlists,
-                            (whole_selection, selected_positions),
-                            sync_queue,
-                            &mut out,
-                            toast,
-                        );
-                    });
-                }
-                TableColumnId::Duration => {
-                    row.col(|ui| {
-                        ui.label(
-                            t.duration_sec
-                                .map_or_else(|| "-".to_string(), |d| format_duration(u64::from(d))),
-                        );
-                    });
-                }
-                TableColumnId::Type => {
-                    row.col(|ui| {
-                        ui.label(t.music_video_type.short_label());
-                    });
-                }
-                TableColumnId::Status => {
-                    row.col(|ui| render_status_cell(ui, &t.availability));
+                            1
+                        },
+                        selection: &|| {
+                            picked_tracks(env.pl, t, whole_selection, env.selected_positions)
+                        },
+                        batch_copy_move: &mut out.batch_copy_move,
+                        remove_single: &mut out.remove_single,
+                        filter_artist: &mut out.filter_artist,
+                    }),
+                    None,
+                );
+                if resp.context_menu_opened() {
+                    crate::interaction::mark_context_menu_open(ui.ctx());
                 }
             }
-        }
-        // Resolve ahead for the row pointed at or under the keyboard cursor.
-        let whole = row.response();
-        crate::play_ahead::mark(&whole, &t.video_id);
-        if is_focused {
-            crate::play_ahead::mark_focused(&whole.ctx, &t.video_id);
-        }
-    });
+        },
+    );
 
     out
 }
 
-#[allow(clippy::too_many_arguments)]
-fn attach_row_menu(
-    resp: &egui::Response,
-    (visible, row_idx): (&[&Track], usize),
-    lang: ResolvedLang,
+fn apply_click_selection(
     pl: &Playlist,
-    editable: bool,
-    playlists: &[PlaylistSummary],
-    (whole_selection, selected): (bool, &HashSet<usize>),
-    sync_queue: &mut SyncQueue,
-    out: &mut RowRenderOutcome,
-    toast: &mut Option<ToastState>,
-) {
-    let track = visible[row_idx];
-    attach_context_menu(
-        resp,
-        || ContextTarget::Track {
-            track: track.clone(),
-            queue_list: visible.iter().copied().cloned().collect(),
-            row_idx,
-        },
-        ContextMenuEnv {
-            lang,
-            playlists,
-            sync_queue,
-            toast,
-            actions: &mut out.play_actions,
-        },
-        Some(InspectorContextExtras {
-            pl_id: &pl.id,
-            editable,
-            selection_len: if whole_selection { selected.len() } else { 1 },
-            selection: &|| picked_tracks(pl, track, whole_selection, selected),
-            batch_copy_move: &mut out.batch_copy_move,
-            remove_single: &mut out.remove_single,
-            filter_artist: &mut out.filter_artist,
-        }),
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn handle_row_select(
-    idx: usize,
+    visible: &[usize],
     pos: usize,
-    want_selected: bool,
-    shift_held: bool,
-    visible_positions: &[usize],
+    modifiers: egui::Modifiers,
     selected: &mut HashSet<usize>,
     last_clicked: &mut Option<usize>,
-    focused_row: &mut Option<usize>,
 ) {
-    *focused_row = Some(idx);
-    if shift_held && let Some(anchor) = *last_clicked {
-        apply_range_select(visible_positions, anchor, pos, selected);
-    } else if want_selected {
-        selected.insert(pos);
+    let ctrl = modifiers.ctrl || modifiers.mac_cmd;
+    if modifiers.shift
+        && let Some(anchor) = *last_clicked
+    {
+        let visible_positions: Vec<usize> =
+            visible.iter().map(|&ti| pl.tracks[ti].position).collect();
+        apply_range_select(&visible_positions, anchor, pos, selected);
+    } else if ctrl {
+        if !selected.remove(&pos) {
+            selected.insert(pos);
+        }
         *last_clicked = Some(pos);
     } else {
-        selected.remove(&pos);
+        selected.clear();
+        selected.insert(pos);
         *last_clicked = Some(pos);
     }
 }

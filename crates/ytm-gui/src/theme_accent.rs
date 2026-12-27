@@ -1,5 +1,12 @@
 use eframe::egui::Color32;
 
+/// Worst-case dark surface (`selection_bg`) used when enforcing accent contrast.
+const DARK_WORST_SURFACE: Color32 = Color32::from_rgb(35, 35, 41);
+/// Worst-case light surface (`selection_bg`) used when enforcing accent contrast.
+const LIGHT_WORST_SURFACE: Color32 = Color32::from_rgb(226, 226, 232);
+/// Minimum contrast for playing-accent text on surfaces and text drawn on accent fills.
+const MIN_TEXT_CONTRAST: f64 = 4.5;
+
 /// Extract a dominant chromatic accent color from raw RGBA8 pixels (intended for off-thread decode).
 /// Returns `None` for grayscale, near-black, near-white, or empty images so callers fall back cleanly.
 #[must_use]
@@ -42,8 +49,8 @@ pub fn extract_dominant_accent_rgba(rgba: &[u8], width: u32, height: u32) -> Opt
     Some(Color32::from_rgb(r, g, b))
 }
 
-/// Clamp lightness/saturation of a raw dominant color for crisp contrast on dark or light surfaces.
-/// Returns `(accent_primary, accent_selection, accent_text)`.
+/// Clamp and contrast-correct a raw album color for dark or light surfaces.
+/// Returns `(playing_accent, playing_accent_bg, playing_accent_fg)` with >= 4.5:1 contrast.
 #[must_use]
 pub fn tune_accent_for_mode(base: Color32, dark_mode: bool) -> (Color32, Color32, Color32) {
     let (h, s, l) = rgb_to_hsl(
@@ -51,17 +58,43 @@ pub fn tune_accent_for_mode(base: Color32, dark_mode: bool) -> (Color32, Color32
         f64::from(base.g()) / 255.0,
         f64::from(base.b()) / 255.0,
     );
-    let clamped_s = s.clamp(0.45, 0.85);
-    let clamped_l = if dark_mode {
-        l.clamp(0.54, 0.68)
+    let clamped_s = s.clamp(0.42, 0.85);
+    let init_l = if dark_mode {
+        l.clamp(0.56, 0.72)
     } else {
-        l.clamp(0.32, 0.42)
+        l.clamp(0.24, 0.40)
     };
-    let primary = hsl_to_rgb(h, clamped_s, clamped_l);
-    let sel_l = if dark_mode { 0.22 } else { 0.88 };
-    let selection = hsl_to_rgb(h, (clamped_s * 0.65).clamp(0.25, 0.65), sel_l);
+    let worst_bg = if dark_mode {
+        DARK_WORST_SURFACE
+    } else {
+        LIGHT_WORST_SURFACE
+    };
+    let primary = ensure_contrast_hsl(h, clamped_s, init_l, worst_bg, dark_mode);
+    let sel_l = if dark_mode { 0.20 } else { 0.90 };
+    let selection = hsl_to_rgb(h, (clamped_s * 0.55).clamp(0.20, 0.55), sel_l);
     let text = best_contrast_bw(primary);
     (primary, selection, text)
+}
+
+/// Nudge HSL lightness until `contrast_ratio(color, bg) >= MIN_TEXT_CONTRAST`
+/// and `best_contrast_bw(color)` also clears `MIN_TEXT_CONTRAST`.
+fn ensure_contrast_hsl(h: f64, s: f64, start_l: f64, bg: Color32, lighten: bool) -> Color32 {
+    let mut l = start_l;
+    for _ in 0..80 {
+        let candidate = hsl_to_rgb(h, s, l);
+        let fg = best_contrast_bw(candidate);
+        if contrast_ratio(candidate, bg) >= MIN_TEXT_CONTRAST
+            && contrast_ratio(candidate, fg) >= MIN_TEXT_CONTRAST
+        {
+            return candidate;
+        }
+        l = if lighten {
+            (l + 0.015).min(0.95)
+        } else {
+            (l - 0.015).max(0.08)
+        };
+    }
+    hsl_to_rgb(h, s, l)
 }
 
 /// Smoothly interpolate between two `Color32` values (`t` in `0.0..=1.0`).
@@ -103,6 +136,7 @@ pub fn contrast_ratio(a: Color32, b: Color32) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
+/// Pick dark or white ink with the higher WCAG contrast against `bg`.
 #[must_use]
 pub fn best_contrast_bw(bg: Color32) -> Color32 {
     let dark_ink = Color32::from_rgb(14, 16, 20);
@@ -166,108 +200,5 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> Color32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dominant_accent_extracts_stable_hue_and_rejects_grayscale() {
-        let mut blue_img = Vec::with_capacity(16 * 16 * 4);
-        for _ in 0..(16 * 16) {
-            blue_img.extend_from_slice(&[35, 115, 225, 255]);
-        }
-        let col = extract_dominant_accent_rgba(&blue_img, 16, 16).expect("dominant blue");
-        assert!(col.b() > col.r() && col.b() > col.g());
-
-        let mut gray_img = Vec::with_capacity(8 * 8 * 4);
-        for _ in 0..(8 * 8) {
-            gray_img.extend_from_slice(&[90, 90, 90, 255]);
-        }
-        assert!(extract_dominant_accent_rgba(&gray_img, 8, 8).is_none());
-    }
-
-    #[test]
-    fn tune_accent_for_mode_maintains_readable_contrast() {
-        let raw = Color32::from_rgb(240, 220, 40);
-        let (dark_p, _, dark_txt) = tune_accent_for_mode(raw, true);
-        assert!(contrast_ratio(dark_p, dark_txt) >= 4.5);
-        let (light_p, _, light_txt) = tune_accent_for_mode(raw, false);
-        assert!(contrast_ratio(light_p, light_txt) >= 4.5);
-    }
-
-    #[test]
-    fn all_palettes_meet_wcag_aa_contrast_on_every_surface() {
-        use crate::contracts::AccentPalette;
-        use crate::theme::Palette;
-        for dark in [true, false] {
-            for accent in AccentPalette::ALL {
-                let pal = if dark {
-                    Palette::ultra_dark(accent)
-                } else {
-                    Palette::light(accent)
-                };
-                for (name, bg) in [
-                    ("canvas", pal.bg_canvas),
-                    ("panel", pal.bg_panel),
-                    ("elevated", pal.bg_elevated),
-                ] {
-                    let primary = contrast_ratio(pal.text_primary, bg);
-                    assert!(
-                        primary >= 4.5,
-                        "primary text contrast {primary:.2} < 4.5 on {name} (dark={dark}, accent={accent:?})"
-                    );
-                    let muted = contrast_ratio(pal.text_muted, bg);
-                    assert!(
-                        muted >= 4.5,
-                        "muted text contrast {muted:.2} < 4.5 on {name} (dark={dark}, accent={accent:?})"
-                    );
-                }
-                let btn = contrast_ratio(pal.accent_text, pal.accent_primary);
-                assert!(
-                    btn >= 4.5,
-                    "accent text contrast {btn:.2} < 4.5 (dark={dark}, accent={accent:?})"
-                );
-            }
-        }
-    }
-
-    /// Worst-case ratio table recorded in PROGRESS.md (`cargo test contrast_table -- --nocapture`).
-    #[test]
-    fn contrast_table_status_and_accent_meet_aa() {
-        use crate::contracts::AccentPalette;
-        use crate::theme::Palette;
-        for dark in [true, false] {
-            for accent in AccentPalette::ALL {
-                let pal = if dark {
-                    Palette::ultra_dark(accent)
-                } else {
-                    Palette::light(accent)
-                };
-                let surfaces = [pal.bg_canvas, pal.bg_panel, pal.bg_elevated, pal.bg_hover];
-                let worst = |fg: Color32| {
-                    surfaces
-                        .iter()
-                        .map(|bg| contrast_ratio(fg, *bg))
-                        .fold(f64::INFINITY, f64::min)
-                };
-                let (ok, warn, err) = (
-                    worst(pal.status_ok),
-                    worst(pal.status_warn),
-                    worst(pal.status_err),
-                );
-                let (primary, muted) = (worst(pal.text_primary), worst(pal.text_muted));
-                let accent_ui = worst(pal.accent_primary);
-                println!(
-                    "CONTRAST dark={dark} accent={accent:?} primary={primary:.2} muted={muted:.2} ok={ok:.2} warn={warn:.2} err={err:.2} accent_ui={accent_ui:.2}"
-                );
-                assert!(primary >= 4.5 && muted >= 4.5, "text tiers on all surfaces");
-                for (name, ratio) in [("ok", ok), ("warn", warn), ("err", err)] {
-                    assert!(ratio >= 4.5, "status_{name} {ratio:.2} < 4.5 (dark={dark})");
-                }
-                assert!(
-                    accent_ui >= 3.0,
-                    "accent as UI component {accent_ui:.2} < 3.0 (dark={dark}, {accent:?})"
-                );
-            }
-        }
-    }
-}
+#[path = "theme_accent_tests.rs"]
+mod tests;

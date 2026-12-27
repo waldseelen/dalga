@@ -1,13 +1,12 @@
-//! Contextual row of the YouTube Music workspace: the four browse destinations plus the two
-//! sibling pages (Search, Queue & Lyrics) in one strip, replacing the former sub-tab row *and*
-//! the Browse toolbar below it.
+//! Light sub-tabs inside Home (`Home`, `Explore`, `History`).
+//! Albums moved to the sidebar under Library; Search opens from the top bar; Queue/Lyrics from the drawer.
 
 use eframe::egui;
 use ytm_core::{BROWSE_EXPLORE, BROWSE_HISTORY, BROWSE_HOME, BROWSE_LIKED_ALBUMS};
 
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::state::GuiTab;
-use crate::tab_bar::tab_tooltip;
+use crate::theme::Palette;
 
 /// What the user picked in the row this frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,12 +17,19 @@ pub enum NavPick {
     Tab(GuiTab),
 }
 
-/// Browse destinations in display order.
+/// All built-in browse destinations (including Albums for `page_title` lookup).
 pub const BROWSE_DESTINATIONS: [(&str, Key); 4] = [
     (BROWSE_HOME, Key::BrowseHome),
     (BROWSE_EXPLORE, Key::BrowseExplore),
     (BROWSE_HISTORY, Key::BrowseHistory),
     (BROWSE_LIKED_ALBUMS, Key::BrowseLibraryAlbums),
+];
+
+/// Light sub-tabs displayed inside Home (Albums lives in the sidebar Library section).
+pub const HOME_TABS: [(&str, Key); 3] = [
+    (BROWSE_HOME, Key::BrowseHome),
+    (BROWSE_EXPLORE, Key::BrowseExplore),
+    (BROWSE_HISTORY, Key::BrowseHistory),
 ];
 
 /// Heading for a browse page. YouTube sends no header title for the built-in pages, and the
@@ -45,35 +51,72 @@ pub fn is_selected_destination(active_tab: GuiTab, browse_target: &str, id: &str
     active_tab == GuiTab::Browse && browse_target == id
 }
 
+/// Show the quiet `Home / Explore / History` tab row inside Home, centred to `CONTENT_MAX_PAGE`.
 pub fn show(
     ui: &mut egui::Ui,
+    pal: &Palette,
     lang: ResolvedLang,
     active_tab: GuiTab,
     browse_target: &str,
 ) -> Option<NavPick> {
     let mut pick = None;
-    ui.horizontal_wrapped(|ui| {
-        for (id, key) in BROWSE_DESTINATIONS {
-            let selected = is_selected_destination(active_tab, browse_target, id);
-            if ui.selectable_label(selected, tr(lang, key)).clicked() {
-                pick = Some(NavPick::Browse(id));
-            }
+    let avail_w = ui.available_width();
+    let target_w = avail_w.clamp(160.0, crate::tokens::CONTENT_MAX_PAGE);
+    let pad_left = ((avail_w - target_w) * 0.5).max(0.0);
+    ui.horizontal(|ui| {
+        if pad_left > 0.0 {
+            ui.add_space(pad_left);
         }
-        ui.separator();
-        for (tab, key) in [
-            (GuiTab::Search, Key::BrowseSearchTab),
-            (GuiTab::QueueLyrics, Key::BrowseQueueTab),
-        ] {
-            if ui
-                .selectable_label(active_tab == tab, tr(lang, key))
-                .on_hover_text(tab_tooltip(tab, lang))
-                .clicked()
-            {
-                pick = Some(NavPick::Tab(tab));
-            }
-        }
+        ui.allocate_ui_with_layout(
+            egui::vec2(target_w, crate::tokens::CONTROL_H),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                egui::ScrollArea::horizontal()
+                    .id_salt("home_sub_tabs_scroll")
+                    .max_width(target_w - crate::tokens::ICON_TARGET - crate::tokens::SPACE_MD)
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = crate::tokens::SPACE_XS;
+                            for (id, key) in HOME_TABS {
+                                let selected =
+                                    is_selected_destination(active_tab, browse_target, id);
+                                let label = tr(lang, key);
+                                if crate::studio_menu::neutral_tab_button(
+                                    ui, pal, label, selected, label,
+                                )
+                                .clicked()
+                                {
+                                    pick = Some(NavPick::Browse(id));
+                                }
+                            }
+                        });
+                    });
+                // Refresh reopens the page these tabs show, so it needs no row of its own.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = tr(lang, Key::BrowseRefresh);
+                    let icon = crate::icons::Icon::Refresh;
+                    let refresh =
+                        crate::views::buttons::icon_button(ui, pal, icon, label, false, true);
+                    if refresh.clicked()
+                        && let Some((id, _)) = HOME_TABS.iter().find(|(id, _)| *id == browse_target)
+                    {
+                        pick = Some(NavPick::Browse(id));
+                    }
+                });
+            },
+        );
     });
-    ui.separator();
+    let sep_y = ui.cursor().top() + crate::tokens::SPACE_XS;
+    let sep_left = ui.max_rect().left() + pad_left;
+    ui.painter().line_segment(
+        [
+            egui::pos2(sep_left, sep_y),
+            egui::pos2(sep_left + target_w, sep_y),
+        ],
+        egui::Stroke::new(1.0_f32, pal.border_subtle),
+    );
+    ui.add_space(crate::tokens::SPACE_MD);
     pick
 }
 
@@ -97,6 +140,12 @@ mod tests {
             tr(en, Key::BrowseKindOther)
         );
         assert_eq!(page_title(en, "MPREb_x", "Some Album"), "Some Album");
+    }
+
+    #[test]
+    fn home_tabs_only_contain_home_explore_and_history() {
+        let ids: Vec<&str> = HOME_TABS.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec![BROWSE_HOME, BROWSE_EXPLORE, BROWSE_HISTORY]);
     }
 
     #[test]

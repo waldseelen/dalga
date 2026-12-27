@@ -4,6 +4,54 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-27 — V2 Wave 4: Whole-Branch Review and Fixes on `v2` (not pushed)
+
+- **Review:** Astra, read-only, 14 findings. 11 fixed (two lanes, each reviewed again). Kept on purpose: QuickLike sends a like at once (opt-in setting, off by default); creating a playlist takes no snapshot (there is no earlier state to save); a v0.8.0 column setting with every column on moves to the new default (it cannot be told apart from the old default).
+- **Fixed:** search without an account shows local and radio results and asks YouTube nothing; search results from several playlists keep their own origin; the title link works after an instant search result; Back/Forward restores searches and local detail pages; Space and Escape act on one layer only; `Ctrl+Enter` opens the review first; links in the Mini Player address the main window on Linux.
+- **Perf** (`frame_budget`, release, same session, ms/frame, allocations/frame): `Inspector(2000)` 0.331 / 4,339 → 0.048 / 326. All scenes under 0.16 ms. Budget OK.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 753 passed / 0 failed; no source file over 400 lines.
+- **Checked live** (release build, scratch profile, silent WAV files): start, playing, next, pause; CPU 62 ms over 5 s while playing visibly (n=1).
+- **Not verified:** YouTube playback, search and sign-in with this build; real mouse and keyboard input; screen reader; volume mixer name; tray menu by hand; Linux build.
+
+## 2026-12-27 — V2 Wave 3 merged on local branch `v2` (not pushed)
+
+- **Merged:** one search, listening pages, Studio and settings. Each lane was reviewed read-only by Astra (25 findings: 24 accepted, 1 accepted in part), fixed in its lane.
+- **Fixed after the merge:** Settings rows with wide controls were drawn over their labels, and the Save button over the title in narrow windows. A new test compares every text rectangle on the page; it fails without the fix.
+- **Perf** (`frame_budget`, release, ms/frame): `BrowseList(200)` 0.067, `SearchResults(100)` 0.079, `SearchLocal(5000)` 0.052 (new scene), `Inspector(2000)` 0.337, `LocalSongs(5000)` 0.045. Budget OK. Timings of this run are lower overall than the wave 2 run, so only allocations compare safely: `BrowseList(200)` 1,238 → 348 per frame.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 726 passed / 0 failed; no source file over 400 lines.
+- **Checked live** (release build, scratch profile, silent WAV files): start, playing, next, pause through the Windows media session.
+- **Not verified:** YouTube playback, search and sign-in with this build, real mouse input, volume mixer name, tray menu by hand, Linux.
+
+## 2026-12-27 — V2 Waves 1 and 2 merged on local branch `v2` (not pushed)
+
+- **Merged:** foundation, reliability, play origin and history, shell, player, lists (`TASKS.md`, V2).
+- **Fixed after the merge:** picking a playlist from Radio, Local, Watch, Downloads or Settings did not open it; two sidebar rows were highlighted at once; button labels were painted white on white; the playlist header hung below its cover; narrow rows had a gap between artist and album.
+- **Perf** (`frame_budget`, release, ms/frame, allocations/frame, same machine and run): merged lists before → after the fix: `LocalSongs(5000)` 1.532 / 20,307 → 0.095 / 306; `LocalSongsFiltered(5000)` 0.368 / 4,748 → 0.096 / 307; `LocalFavorites(5000)` 0.449 → 0.311; new scene `LocalPlaylist(5000)` (500 entries) 4.278 → 0.150. Cause: the visible list was cloned each frame, and an open local playlist scanned the whole library for every entry. `Inspector(2000)` is 0.64 ms with the new rows, against 0.41 ms on 2026-12-26. Budget OK.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 706 passed / 0 failed; no source file over 400 lines.
+- **Rendered** with demo data: 560x480 to 1920x1080, dark and light, Turkish and English, 125 %.
+- **Checked live** (release build, scratch profile, two silent WAV files): start, playing, next and pause through the Windows media session; CPU 31 ms over 5 s while playing visibly (n=1).
+- **Not verified:** a YouTube track, real mouse input, the name and icon in the volume mixer, tray menu by hand, Linux.
+
+## 2026-12-26 — Menu Layers and Mini Player (uncommitted)
+
+- **Menus:** `egui` pushes a submenu back onto its parent when there is no room beside it. The "•••" menu and the context menu now unfold groups inside one scrolling popup.
+- **Mini Player cut off:** the window height was fixed (136 by default, down to 124 from a saved layout) and the contents are taller. It now follows the drawn contents.
+- **Mini Player with the main window hidden:** an immediate viewport is painted by its parent's frame, and `eframe` asks the hidden parent for that frame. The child window is now watched and the parent's `WM_PAINT` posted. Without the hook (throwaway `eframe` program compiling the real `win_hidden_pump.rs`) the child never repainted and one core was busy.
+- **Tray menu entry:** not reproducible on this code. In the release build the entry's own `WM_COMMAND` opened and closed the Mini Player with the main window visible, minimized and hidden. A build from before the media-panel fix runs no frames while hidden.
+- **Perf (release `dalga.exe`, scratch profile, silent WAV, main window hidden, CPU time over 10 s, n=1 each):** playing without Mini Player 16 ms (two builds); Mini Player open and playing 47–172 ms (7 runs), paused 0–47 ms; playing with 100 posted mouse moves 920–1,060 ms. One further run with the Mini Player playing read 1,359 ms and did not repeat in five more; the machine was in use, cause unknown.
+- **Checked live** (posted window messages to the test instance, main window hidden): expand and collapse resize the window (157 ↔ 289 px), close removes it, "restore main" shows the main window. With both scales at 125 % and a saved 300×124 layout the window opened at 375×199. The first posted click was sometimes ignored, with the main window visible as well. Spacing looked even in one `screenshot-harness` render (embedded window, no lyrics).
+- **Gates:** fmt exit 0, `cargo check --workspace --all-targets` exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 616 passed / 0 failed. The new layout tests (560x480 menus; Mini Player modes, lyrics, font 125 %) failed before their fixes.
+- **Not verified:** the tray menu by hand; real mouse clicks, window drag and resize grip in the Mini Player; the lyrics strip and both menus on screen; Linux.
+
+## 2026-12-26 — Windows Media Panel and Playback While Hidden to the Tray (uncommitted)
+
+- **Cause 1:** mpv 0.39+ opens its own Windows media session. It became the current one, with the raw file or stream name as title and next/previous disabled. Switched off over IPC (`media-controls=false`); an unknown command-line option would stop an older mpv from starting.
+- **Cause 2:** a window hidden to the tray gets no `WM_PAINT`, so no frame ran: media keys, tray commands and auto-advance waited until it was shown, while `eframe` busy-waited. `win_hidden_pump.rs` posts the paint message and holds the timers; hidden frames run the logic and draw no panels.
+- **Perf (CPU time over 10 s, silent local file playing, release build, n=1 each):** hidden to tray 9,828 → 16 ms; visible 297 → 219 ms; minimized 16 → 62 ms.
+- **Checked live** through the Windows media session API with a scratch profile: pause, play, next, seek and auto-advance, in the tray and (except seek) minimized; show again by a second launch, then hide again.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 611 passed / 0 failed.
+- **Not verified:** the panel by eye, a YouTube track with the new build, tray menu clicks, the mini player with the main window hidden, Linux build.
+
 ## 2026-12-26 — `v0.8.0` Release (owner approved push, tag and CI run)
 
 - **Workspace version:** `0.7.0 → 0.8.0` (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `README.md`, `release.yml` default tag). Notes come from the `v0.8.0` section of `CHANGELOG.md`.

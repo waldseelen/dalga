@@ -3,10 +3,10 @@ use eframe::egui;
 use crate::contracts::{MiniPlayerGeometry, MiniPlayerMode};
 
 pub const MINI_DEFAULT_WIDTH: f32 = 360.0;
-pub const MINI_COMPACT_HEIGHT: f32 = 136.0;
-pub const MINI_EXPANDED_HEIGHT: f32 = 318.0;
+pub const MINI_COMPACT_HEIGHT: f32 = 112.0;
+pub const MINI_EXPANDED_HEIGHT: f32 = 296.0;
 pub const MINI_MIN_WIDTH: f32 = 300.0;
-pub const MINI_MIN_HEIGHT: f32 = 124.0;
+pub const MINI_MIN_HEIGHT: f32 = 96.0;
 pub const MINI_SNAP_THRESHOLD: f32 = 18.0;
 pub const MINI_EDGE_MARGIN: f32 = 12.0;
 
@@ -19,6 +19,8 @@ pub struct MiniPlayerState {
     pub applied_geometry_for_key: Option<String>,
     pub was_pointer_down: bool,
     pub topmost_applied: bool,
+    /// Height the drawn contents need; the window follows it.
+    pub content_height: Option<f32>,
 }
 
 impl MiniPlayerState {
@@ -27,16 +29,11 @@ impl MiniPlayerState {
         let w = saved
             .map(|g| g.width.max(MINI_MIN_WIDTH))
             .unwrap_or(MINI_DEFAULT_WIDTH);
-        let h = match self.mode {
-            MiniPlayerMode::Compact => saved
-                .filter(|g| g.mode == MiniPlayerMode::Compact)
-                .map(|g| g.height.clamp(MINI_MIN_HEIGHT, 200.0))
-                .unwrap_or(MINI_COMPACT_HEIGHT),
-            MiniPlayerMode::Expanded => saved
-                .filter(|g| g.mode == MiniPlayerMode::Expanded)
-                .map(|g| g.height.clamp(240.0, 520.0))
-                .unwrap_or(MINI_EXPANDED_HEIGHT),
-        };
+        // The height is never taken from the saved layout: it follows what is drawn.
+        let h = self.content_height.unwrap_or(match self.mode {
+            MiniPlayerMode::Compact => MINI_COMPACT_HEIGHT,
+            MiniPlayerMode::Expanded => MINI_EXPANDED_HEIGHT,
+        });
         egui::vec2(w, h)
     }
 }

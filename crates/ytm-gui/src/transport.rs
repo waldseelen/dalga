@@ -1,7 +1,7 @@
 //! Play/pause for every control surface: bar, mini player, Space, tray and OS media keys.
 
 use crate::app::YtmGuiApp;
-use crate::media_controls::MediaKeyEvent;
+use crate::media_controls::{MediaKeyEvent, os_playing};
 use crate::playback_ops::{start_playing_item, step_queue};
 use crate::player::PlayerState;
 
@@ -48,10 +48,7 @@ pub(crate) fn play_pause(app: &mut YtmGuiApp) {
 
 /// `Play` never pauses and `Pause` never resumes; only the combined key toggles.
 fn media_key_toggles(key: MediaKeyEvent, state: &PlayerState) -> bool {
-    let audible = matches!(
-        state,
-        PlayerState::Playing { .. } | PlayerState::Buffering { .. } | PlayerState::Loading { .. }
-    );
+    let audible = os_playing(state) == Some(true);
     match key {
         MediaKeyEvent::Play => !audible,
         MediaKeyEvent::Pause => audible,
@@ -71,6 +68,7 @@ pub(crate) fn poll_os_media_bridge(app: &mut YtmGuiApp) {
             MediaKeyEvent::Next => step_queue(app, true),
             MediaKeyEvent::Previous => step_queue(app, false),
             MediaKeyEvent::Stop => app.player.stop(),
+            MediaKeyEvent::SeekTo(position) => app.player.seek_absolute(position.as_secs_f64()),
         }
     }
     app.media_bridge
