@@ -171,19 +171,24 @@ fn row_label(ui: &mut egui::Ui, pal: &Palette, label: &str, help: Option<&str>) 
     }
 }
 
+/// Wrapped small-tier text label helper.
+fn small_wrapped(ui: &mut egui::Ui, text: &str, color: Color32) {
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .font(FontId::proportional(tokens::FONT_SMALL))
+                .color(color),
+        )
+        .wrap(),
+    );
+}
+
 /// Calm inline status line with icon tinted only for warning/error/ok semantics.
 pub(crate) fn status_notice(ui: &mut egui::Ui, icon: Icon, color: Color32, text: &str) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = tokens::SPACE_SM;
         paint_icon(ui, icon, tokens::ICON_SM, color);
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(text)
-                    .font(FontId::proportional(tokens::FONT_SMALL))
-                    .color(color),
-            )
-            .wrap(),
-        );
+        small_wrapped(ui, text, color);
     });
 }
 
@@ -231,14 +236,7 @@ pub(crate) fn loading_state(ui: &mut egui::Ui, pal: &Palette, message: &str) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = tokens::SPACE_MD;
         ui.spinner();
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(message)
-                    .font(FontId::proportional(tokens::FONT_SMALL))
-                    .color(pal.text_muted),
-            )
-            .wrap(),
-        );
+        small_wrapped(ui, message, pal.text_muted);
     });
 }
 
@@ -247,14 +245,7 @@ pub(crate) fn error_state(ui: &mut egui::Ui, pal: &Palette, error: &str, next_st
     calm_card(ui, pal, |ui| {
         status_notice(ui, Icon::Warn, pal.status_err, error);
         ui.add_space(tokens::SPACE_XS);
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(next_step)
-                    .font(FontId::proportional(tokens::FONT_SMALL))
-                    .color(pal.text_muted),
-            )
-            .wrap(),
-        );
+        small_wrapped(ui, next_step, pal.text_muted);
     });
 }
 
@@ -325,55 +316,63 @@ pub(crate) fn tool_frame(
             .layout(egui::Layout::top_down(egui::Align::Min)),
         |ui| {
             ui.set_width(target_w);
-            ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
-            page_title(ui, pal, cfg.title, Some(cfg.summary));
-            if let Some(target) = cfg.target_label {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = tokens::SPACE_SM;
-                    ui.label(
-                        egui::RichText::new(txt(lang, "Hedef liste:", "Target playlist:"))
-                            .font(FontId::proportional(tokens::FONT_SMALL))
-                            .color(pal.text_subtle),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(target)
+            egui::ScrollArea::vertical()
+                .id_salt((cfg.id_salt, "page_scroll"))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
+                    page_title(ui, pal, cfg.title, Some(cfg.summary));
+                    if let Some(target) = cfg.target_label {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = tokens::SPACE_SM;
+                            ui.label(
+                                egui::RichText::new(txt(lang, "Hedef liste:", "Target playlist:"))
+                                    .font(FontId::proportional(tokens::FONT_SMALL))
+                                    .color(pal.text_subtle),
+                            );
+                            small_wrapped(ui, target, pal.text_primary);
+                        });
+                    }
+                    calm_card(ui, pal, |ui| {
+                        ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
+                        ui.horizontal_wrapped(options);
+                        if let Some(adv_fn) = advanced {
+                            egui::CollapsingHeader::new(
+                                egui::RichText::new(txt(
+                                    lang,
+                                    "Gelişmiş seçenekler",
+                                    "Advanced options",
+                                ))
                                 .font(FontId::proportional(tokens::FONT_SMALL))
-                                .color(pal.text_primary),
-                        )
-                        .wrap(),
-                    );
-                });
-            }
-            calm_card(ui, pal, |ui| {
-                ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
-                ui.horizontal_wrapped(options);
-                if let Some(adv_fn) = advanced {
-                    egui::CollapsingHeader::new(
-                        egui::RichText::new(txt(lang, "Gelişmiş seçenekler", "Advanced options"))
-                            .font(FontId::proportional(tokens::FONT_SMALL))
-                            .color(pal.text_muted),
-                    )
-                    .id_salt((cfg.id_salt, "advanced"))
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        ui.horizontal_wrapped(adv_fn);
-                    });
-                }
-                ui.horizontal_wrapped(|ui| {
-                    primary_clicked =
-                        buttons::primary(ui, pal, None, cfg.primary_label, cfg.primary_enabled)
+                                .color(pal.text_muted),
+                            )
+                            .id_salt((cfg.id_salt, "advanced"))
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                ui.horizontal_wrapped(adv_fn);
+                            });
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            primary_clicked = buttons::primary(
+                                ui,
+                                pal,
+                                None,
+                                cfg.primary_label,
+                                cfg.primary_enabled,
+                            )
                             .clicked();
-                    footer(ui);
+                            footer(ui);
+                        });
+                    });
+                    if let Some(msg) = cfg.loading {
+                        loading_state(ui, pal, msg);
+                    }
+                    if let Some(err) = cfg.error {
+                        error_state(ui, pal, err, cfg.error_hint);
+                    }
+                    results(ui);
                 });
-            });
-            if let Some(msg) = cfg.loading {
-                loading_state(ui, pal, msg);
-            }
-            if let Some(err) = cfg.error {
-                error_state(ui, pal, err, cfg.error_hint);
-            }
-            results(ui);
         },
     );
     ToolFrameOutput { primary_clicked }

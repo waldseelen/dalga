@@ -27,7 +27,7 @@ mod buckets;
 use buckets::render_bucket_list;
 #[path = "genre_split_ops.rs"]
 mod ops;
-pub use ops::build_genre_split_ops;
+pub use ops::{build_genre_split_ops, count_genre_split_ops};
 
 const GENRE_FP_SALT: &str = "genre_split_plan_fp";
 
@@ -92,10 +92,9 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
         format!("{} ({count})", p.title)
     });
 
-    let bucket_summary = plan_state.data().map(|(source_pl, plan)| {
-        let (_, bc, tc) = build_genre_split_ops(source_pl, plan, form);
-        (bc, tc)
-    });
+    let bucket_summary = plan_state
+        .data()
+        .map(|(_, plan)| count_genre_split_ops(plan, form));
     let mut stage_clicked = false;
     let mut apply_clicked = false;
 

@@ -87,6 +87,15 @@ pub fn show(
                 });
             });
 
+            let mut sctx = SettingsSectionsCtx {
+                lang,
+                pal,
+                cfg,
+                cmd_tx,
+                open_mode_picker,
+                ui_scale,
+                open_system_check: &mut open_system_check,
+            };
             let wide = target_w >= WIDE_NAV_MIN_W;
             if wide {
                 let body_h = ui.available_height().max(120.0);
@@ -112,17 +121,7 @@ pub fn show(
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
                             ui.set_width(content_w);
-                            render_scroll_body(
-                                ui,
-                                lang,
-                                pal,
-                                cfg,
-                                cmd_tx,
-                                open_mode_picker,
-                                ui_scale,
-                                &mut open_system_check,
-                                jump_to,
-                            );
+                            render_scroll_body(ui, &mut sctx, jump_to, &mut active);
                         },
                     );
                 });
@@ -138,17 +137,7 @@ pub fn show(
                     }
                 });
                 ui.separator();
-                render_scroll_body(
-                    ui,
-                    lang,
-                    pal,
-                    cfg,
-                    cmd_tx,
-                    open_mode_picker,
-                    ui_scale,
-                    &mut open_system_check,
-                    jump_to,
-                );
+                render_scroll_body(ui, &mut sctx, jump_to, &mut active);
             }
         },
     );
@@ -157,27 +146,14 @@ pub fn show(
     open_system_check
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_scroll_body(
     ui: &mut egui::Ui,
-    lang: ResolvedLang,
-    pal: &Palette,
-    cfg: &mut GuiAppConfig,
-    cmd_tx: &Sender<WorkerCmd>,
-    open_mode_picker: &mut bool,
-    ui_scale: &mut f32,
-    open_system_check: &mut bool,
+    sctx: &mut SettingsSectionsCtx<'_>,
     jump_to: Option<SettingsSection>,
+    active: &mut SettingsSection,
 ) {
-    let mut sctx = SettingsSectionsCtx {
-        lang,
-        pal,
-        cfg,
-        cmd_tx,
-        open_mode_picker,
-        ui_scale,
-        open_system_check,
-    };
+    let view_top = ui.clip_rect().top();
+    let mut best_scrolled: Option<SettingsSection> = None;
     egui::ScrollArea::vertical()
         .id_salt("settings_panel_scroll")
         .auto_shrink([false, false])
@@ -188,13 +164,21 @@ fn render_scroll_body(
                     ui.add_space(tokens::SPACE_XL);
                 }
                 let anchor = section_anchor_id(*sec);
-                let resp = ui.push_id(anchor, |ui| render_section(ui, *sec, &mut sctx));
+                let resp = ui.push_id(anchor, |ui| render_section(ui, *sec, sctx));
                 if jump_to == Some(*sec) {
                     resp.response.scroll_to_me(Some(egui::Align::TOP));
+                }
+                if resp.response.rect.top() <= view_top + 48.0 {
+                    best_scrolled = Some(*sec);
                 }
             }
             player_clearance(ui);
         });
+    if jump_to.is_none()
+        && let Some(sec) = best_scrolled
+    {
+        *active = sec;
+    }
 }
 
 fn nav_link(ui: &mut egui::Ui, pal: &Palette, label: &str, active: bool) -> bool {

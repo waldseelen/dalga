@@ -152,12 +152,20 @@ fn paint_inline_meta(
         }
         let has_opt_fields =
             input.fields.media_type || input.fields.availability || input.fields.track_id;
-        let max_artist_w = if show_inline_album {
-            artists_width(ui, input.artists, &link_style.font_id).min((rect.right() - x) * 0.58)
-        } else if has_opt_fields {
-            artists_width(ui, input.artists, &link_style.font_id).min((rect.right() - x).max(0.0))
+        let remain = (rect.right() - x).max(0.0);
+        let opt_reserve = if has_opt_fields {
+            (remain * 0.45).min(180.0)
         } else {
-            (rect.right() - x).max(0.0)
+            0.0
+        };
+        let max_artist_w = if show_inline_album {
+            artists_width(ui, input.artists, &link_style.font_id)
+                .min(((remain - opt_reserve).max(0.0)) * 0.58)
+        } else if has_opt_fields {
+            artists_width(ui, input.artists, &link_style.font_id)
+                .min((remain - opt_reserve).max(remain.min(60.0)))
+        } else {
+            remain
         };
         let a_rect = Rect::from_min_max(
             Pos2::new(x, rect.top()),
@@ -172,8 +180,19 @@ fn paint_inline_meta(
         && let Some(album) = input.album
         && rect.right() - x > 32.0
     {
+        let has_opt_fields =
+            input.fields.media_type || input.fields.availability || input.fields.track_id;
         x += paint_sep(ui, Pos2::new(x, cy), &link_style.font_id, pal.text_subtle);
-        let al_rect = Rect::from_min_max(Pos2::new(x, rect.top()), rect.max);
+        let remain = (rect.right() - x).max(0.0);
+        let album_max_w = if has_opt_fields {
+            (remain * 0.55).max(40.0).min(remain)
+        } else {
+            remain
+        };
+        let al_rect = Rect::from_min_max(
+            Pos2::new(x, rect.top()),
+            Pos2::new(x + album_max_w, rect.bottom()),
+        );
         if metadata_link_at(
             ui,
             al_rect,
@@ -185,7 +204,10 @@ fn paint_inline_meta(
         {
             return TrackRowAction::AlbumClicked;
         }
-        return TrackRowAction::None;
+        if !has_opt_fields {
+            return TrackRowAction::None;
+        }
+        x += album_max_w;
     }
     let avail_label = if input.unavailable {
         txt(lang, "Kullanılamıyor", "Unavailable")

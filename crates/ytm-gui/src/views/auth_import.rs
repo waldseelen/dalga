@@ -141,6 +141,7 @@ fn manual_card(
                 ui.add(
                     egui::TextEdit::multiline(raw_input)
                         .id_salt("auth_paste_box")
+                        .password(true)
                         .hint_text(tr(lang, Key::AuthPasteHint))
                         .desired_width(f32::INFINITY)
                         .desired_rows(5),
@@ -153,7 +154,8 @@ fn manual_card(
                 .clicked()
             {
                 *import_error = None;
-                let _ = cmd_tx.send(WorkerCmd::ImportAuth(raw_input.clone()));
+                let payload = std::mem::take(raw_input);
+                let _ = cmd_tx.send(WorkerCmd::ImportAuth(payload));
             }
             if buttons::secondary(ui, pal, None, tr(lang, Key::AuthImportFile), true)
                 .on_hover_text(tr(lang, Key::AuthFileHover))
@@ -161,7 +163,9 @@ fn manual_card(
             {
                 *import_error = None;
                 if looks_like_path(raw_input) {
-                    let _ = cmd_tx.send(WorkerCmd::ImportAuthFile(raw_input.trim().to_string()));
+                    let path = raw_input.trim().to_string();
+                    raw_input.clear();
+                    let _ = cmd_tx.send(WorkerCmd::ImportAuthFile(path));
                 } else {
                     let _ = cmd_tx.send(WorkerCmd::PickAuthFile);
                 }
