@@ -139,15 +139,23 @@ pub fn show_studio_bar(
     sync_len: usize,
 ) -> f32 {
     let subs = Workspace::Studio.sub_tabs();
-    let labels: Vec<String> = subs
+    let organizer_label = txt(lang, "Düzenleyici", "Organizer").to_string();
+    let organizer_tip = txt(
+        lang,
+        "İki panelli liste düzenleyiciyi aç (arama, sürükle-bırak ve toplu işlemler).",
+        "Open the two-pane playlist Organizer (search, drag-drop, and batch actions).",
+    );
+    let mut labels: Vec<String> = subs
         .iter()
         .map(|&t| studio_item_label(t, lang, sync_len))
         .collect();
+    labels.push(organizer_label);
     let widths: Vec<f32> = labels
         .iter()
-        .zip(subs.iter())
-        .map(|(lbl, &tab)| {
-            let font_id = if *active_tab == tab {
+        .enumerate()
+        .map(|(i, lbl)| {
+            let selected = subs.get(i).is_some_and(|&t| *active_tab == t);
+            let font_id = if selected {
                 egui::FontId::new(tokens::FONT_BODY, crate::fonts::semibold_family())
             } else {
                 egui::FontId::proportional(tokens::FONT_BODY)
@@ -174,27 +182,26 @@ pub fn show_studio_bar(
     let gap = tokens::SPACE_XS;
     let avail_w = ui.available_width();
     let fit = count_fitting_items(&widths, avail_w, gap, more_w);
+    let total_items = labels.len();
 
     let row_h = ui
         .horizontal(|ui| {
             ui.set_min_height(tokens::CONTROL_H);
             ui.spacing_mut().item_spacing.x = gap;
-            for idx in 0..fit {
-                let tab = subs[idx];
-                if neutral_tab_button(
-                    ui,
-                    pal,
-                    &labels[idx],
-                    *active_tab == tab,
-                    tab_tooltip(tab, lang),
-                )
-                .clicked()
-                {
-                    *active_tab = tab;
+            for (idx, lbl) in labels.iter().enumerate().take(fit) {
+                if let Some(&tab) = subs.get(idx) {
+                    if neutral_tab_button(ui, pal, lbl, *active_tab == tab, tab_tooltip(tab, lang))
+                        .clicked()
+                    {
+                        *active_tab = tab;
+                    }
+                } else if neutral_tab_button(ui, pal, lbl, false, organizer_tip).clicked() {
+                    crate::views::repertoire_tree::request_open(ui.ctx());
+                    *active_tab = GuiTab::Inspector;
                 }
             }
-            if fit < subs.len() {
-                let overflow_active = subs[fit..].contains(active_tab);
+            if fit < total_items {
+                let overflow_active = fit < subs.len() && subs[fit..].contains(active_tab);
                 let menu_text = if overflow_active {
                     egui::RichText::new(format!(
                         "{more_label} ({})",
@@ -205,14 +212,23 @@ pub fn show_studio_bar(
                     egui::RichText::new(more_label).color(pal.text_muted)
                 };
                 ui.menu_button(menu_text, |ui| {
-                    for idx in fit..subs.len() {
-                        let tab = subs[idx];
-                        if ui
-                            .selectable_label(*active_tab == tab, &labels[idx])
-                            .on_hover_text(tab_tooltip(tab, lang))
+                    for (idx, lbl) in labels.iter().enumerate().take(total_items).skip(fit) {
+                        if let Some(&tab) = subs.get(idx) {
+                            if ui
+                                .selectable_label(*active_tab == tab, lbl)
+                                .on_hover_text(tab_tooltip(tab, lang))
+                                .clicked()
+                            {
+                                *active_tab = tab;
+                                ui.close_menu();
+                            }
+                        } else if ui
+                            .selectable_label(false, lbl)
+                            .on_hover_text(organizer_tip)
                             .clicked()
                         {
-                            *active_tab = tab;
+                            crate::views::repertoire_tree::request_open(ui.ctx());
+                            *active_tab = GuiTab::Inspector;
                             ui.close_menu();
                         }
                     }

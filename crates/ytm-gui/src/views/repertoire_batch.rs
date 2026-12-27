@@ -3,9 +3,13 @@ use std::collections::HashSet;
 use eframe::egui;
 use ytm_core::{Playlist, PlaylistPrivacy, PlaylistSummary, Track};
 
+use crate::i18n::{ResolvedLang, txt};
 use crate::navigation::ToastState;
 use crate::state::{ConfirmedMutation, PendingMutation, RepertoireTreeState};
 use crate::sync_queue::{StagedEntry, StagedOp, SyncQueue};
+use crate::theme::Palette;
+use crate::tokens;
+use crate::views::buttons;
 use crate::views::repertoire_target::PlaylistMatches;
 use crate::views::repertoire_tree::selection_key;
 
@@ -40,8 +44,13 @@ pub(crate) struct TreeSelectionCtx<'a> {
     pub toast: &'a mut Option<ToastState>,
 }
 
-/// Action bar for bulk Select All, Create New Playlist, Copy, and Move in Repertoire Search.
-pub(crate) fn show_tree_selection_bar(ui: &mut egui::Ui, ctx: TreeSelectionCtx<'_>) {
+/// Action bar for bulk Select All, Create New Playlist, Copy, and Move in the Organizer.
+pub(crate) fn show_tree_selection_bar(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
+    ctx: TreeSelectionCtx<'_>,
+) {
     let TreeSelectionCtx {
         query,
         matches,
@@ -77,7 +86,16 @@ pub(crate) fn show_tree_selection_bar(ui: &mut egui::Ui, ctx: TreeSelectionCtx<'
 
     let unique_selected = unique_selected_tracks(&picked);
     ui.horizontal_wrapped(|ui| {
-        if ui.button(format!("Select All ({total_hits})")).clicked() {
+        ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
+        if buttons::secondary(
+            ui,
+            pal,
+            None,
+            &format!("{} ({total_hits})", txt(lang, "Tümünü Seç", "Select All")),
+            true,
+        )
+        .clicked()
+        {
             for g in matches {
                 for t in &g.tracks {
                     tree_state
@@ -86,15 +104,30 @@ pub(crate) fn show_tree_selection_bar(ui: &mut egui::Ui, ctx: TreeSelectionCtx<'
                 }
             }
         }
-        if total_selected > 0 && ui.button("Clear Selection").clicked() {
+        if total_selected > 0
+            && buttons::quiet(
+                ui,
+                pal,
+                None,
+                txt(lang, "Seçimi Temizle", "Clear Selection"),
+                true,
+            )
+            .clicked()
+        {
             tree_state.selected_keys.clear();
         }
         if total_selected > 0 {
-            ui.strong(format!(
-                "Selected: {} ({} unique)",
-                total_selected,
-                unique_selected.len()
-            ));
+            ui.label(
+                egui::RichText::new(format!(
+                    "{}: {} ({} {})",
+                    txt(lang, "Seçili", "Selected"),
+                    total_selected,
+                    unique_selected.len(),
+                    txt(lang, "tekil", "unique")
+                ))
+                .size(tokens::FONT_SMALL)
+                .color(pal.text_muted),
+            );
         }
     });
 
@@ -103,16 +136,21 @@ pub(crate) fn show_tree_selection_bar(ui: &mut egui::Ui, ctx: TreeSelectionCtx<'
     }
 
     ui.horizontal_wrapped(|ui| {
-        ui.strong("New Playlist:");
+        ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
+        ui.label(
+            egui::RichText::new(txt(lang, "Yeni Liste:", "New Playlist:"))
+                .size(tokens::FONT_SMALL)
+                .color(pal.text_muted),
+        );
         ui.add(
             egui::TextEdit::singleline(&mut tree_state.new_playlist_title)
                 .desired_width(190.0)
-                .hint_text("Playlist name (e.g. Cyberpunk)..."),
+                .hint_text(txt(lang, "Liste adı…", "Playlist name…")),
         );
         let q_trim = query.trim();
         if !q_trim.is_empty()
             && tree_state.new_playlist_title.trim().is_empty()
-            && ui.small_button(format!("Use \"{q_trim}\"")).clicked()
+            && buttons::quiet(ui, pal, None, &format!("\"{q_trim}\""), true).clicked()
         {
             tree_state.new_playlist_title = q_trim.to_string();
         }
@@ -131,20 +169,23 @@ pub(crate) fn show_tree_selection_bar(ui: &mut egui::Ui, ctx: TreeSelectionCtx<'
 
         let clean_title = tree_state.new_playlist_title.trim().to_string();
         let can_create = !clean_title.is_empty() && !unique_selected.is_empty();
-        if ui
-            .add_enabled(
-                can_create,
-                egui::Button::new(format!(
-                    "Create & Add {} Track(s) Now...",
-                    unique_selected.len()
-                )),
-            )
-            .clicked()
+        if buttons::secondary(
+            ui,
+            pal,
+            None,
+            &format!(
+                "{} ({})…",
+                txt(lang, "Oluştur ve Ekle", "Create & Add"),
+                unique_selected.len()
+            ),
+            can_create,
+        )
+        .clicked()
         {
             let cnt = unique_selected.len();
             let op = StagedOp::CreatePlaylist {
                 title: clean_title.clone(),
-                description: format!("Created from Dalga library search ({q_trim})"),
+                description: format!("Created from Dalga Organizer ({q_trim})"),
                 privacy: tree_state.new_playlist_privacy,
                 tracks: unique_selected.clone(),
             };
@@ -165,14 +206,19 @@ pub(crate) fn show_tree_selection_bar(ui: &mut egui::Ui, ctx: TreeSelectionCtx<'
             tree_state.selected_keys.clear();
             tree_state.new_playlist_title.clear();
         }
-        if ui
-            .add_enabled(can_create, egui::Button::new("+ Stage New"))
-            .clicked()
+        if buttons::secondary(
+            ui,
+            pal,
+            None,
+            txt(lang, "+ Taslağa Ekle", "+ Stage New"),
+            can_create,
+        )
+        .clicked()
         {
             let cnt = unique_selected.len();
             let eid = sync_queue.push(StagedOp::CreatePlaylist {
                 title: clean_title.clone(),
-                description: format!("Created from Dalga library search ({q_trim})"),
+                description: format!("Created from Dalga Organizer ({q_trim})"),
                 privacy: tree_state.new_playlist_privacy,
                 tracks: unique_selected.clone(),
             });
@@ -194,6 +240,7 @@ pub(crate) fn show_tree_selection_bar(ui: &mut egui::Ui, ctx: TreeSelectionCtx<'
 
     if let Some((tid, ttitle)) = target_info {
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
             let to_add: Vec<Track> = picked
                 .iter()
                 .filter(|(pl, _)| pl.id != tid)
@@ -206,12 +253,14 @@ pub(crate) fn show_tree_selection_bar(ui: &mut egui::Ui, ctx: TreeSelectionCtx<'
                     .cloned()
                     .collect::<Vec<_>>(),
             );
-            if ui
-                .add_enabled(
-                    !to_add.is_empty(),
-                    egui::Button::new(format!("Stage Copy -> {ttitle}")),
-                )
-                .clicked()
+            if buttons::secondary(
+                ui,
+                pal,
+                None,
+                &format!("{} → {ttitle}", txt(lang, "Kopyala (Taslak)", "Stage Copy")),
+                !to_add.is_empty(),
+            )
+            .clicked()
             {
                 let cnt = unique_add.len();
                 let eid = sync_queue.push(StagedOp::AddTracks {
@@ -226,12 +275,14 @@ pub(crate) fn show_tree_selection_bar(ui: &mut egui::Ui, ctx: TreeSelectionCtx<'
                     Some(eid),
                 ));
             }
-            if ui
-                .add_enabled(
-                    !unique_add.is_empty(),
-                    egui::Button::new(format!("Copy -> {ttitle} Now...")),
-                )
-                .clicked()
+            if buttons::secondary(
+                ui,
+                pal,
+                None,
+                &format!("{} → {ttitle}…", txt(lang, "Kopyala", "Copy")),
+                !unique_add.is_empty(),
+            )
+            .clicked()
             {
                 let cnt = unique_add.len();
                 let op = StagedOp::AddTracks {
@@ -258,12 +309,14 @@ pub(crate) fn show_tree_selection_bar(ui: &mut egui::Ui, ctx: TreeSelectionCtx<'
             let can_move = picked
                 .iter()
                 .any(|(pl, _)| pl.id != tid && pl.owned && !pl.id.eq_ignore_ascii_case("LM"));
-            if ui
-                .add_enabled(
-                    can_move,
-                    egui::Button::new(format!("Stage Move -> {ttitle}")),
-                )
-                .clicked()
+            if buttons::secondary(
+                ui,
+                pal,
+                None,
+                &format!("{} → {ttitle}", txt(lang, "Taşı (Taslak)", "Stage Move")),
+                can_move,
+            )
+            .clicked()
             {
                 let mut cnt = 0usize;
                 let mut eid = None;

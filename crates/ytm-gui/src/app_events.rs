@@ -131,11 +131,14 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                 app.search_controller.apply_suggestions(req_id, items, now);
             }
         }
-        WorkerEvent::InstantLiveLoaded { req_id, result } => {
-            if let Ok(page) = result {
+        WorkerEvent::InstantLiveLoaded { req_id, result } => match result {
+            Ok(page) => {
                 app.search_controller.apply_live_results(req_id, page);
             }
-        }
+            Err(err) => {
+                app.search_controller.apply_live_error(req_id, err);
+            }
+        },
         WorkerEvent::Progress {
             done,
             total,
@@ -330,6 +333,7 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
             Ok(page) => {
                 app.search_controller.catalog_started = false;
                 app.search_controller.catalog_more = false;
+                app.search_controller.catalog_more_error = None;
                 if append && let AsyncState::Ready(existing) = &mut app.catalog_results {
                     existing.tracks.extend(page.tracks);
                     existing.cards.extend(page.cards);
@@ -338,12 +342,10 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                     app.catalog_results = AsyncState::Ready(page);
                 }
             }
-            // The page on screen stays, and the button can be pressed again.
+            // The page on screen stays; error stays inside the YouTube section with Retry (V8).
             Err(e) if append => {
                 app.search_controller.catalog_more = false;
-                let now = app.now_ms();
-                app.status_bus
-                    .push_info(false, format!("Search load more failed: {e}"), now);
+                app.search_controller.catalog_more_error = Some(e);
             }
             Err(e) => {
                 app.search_controller.catalog_started = false;

@@ -30,6 +30,10 @@ pub struct SearchController {
     pub last_suggestion_latency_ms: Option<u64>,
     pub suggestions: Vec<String>,
     pub live_page: Option<SearchPage>,
+    /// True while a debounced or in-flight instant YouTube search is pending.
+    pub live_loading: bool,
+    /// Last error from the active instant YouTube search (cleared on edit or retry).
+    pub live_error: Option<String>,
     pub recent_queries: VecDeque<String>,
     pub dropdown_open: bool,
     pub highlighted_idx: Option<usize>,
@@ -39,6 +43,8 @@ pub struct SearchController {
     pub catalog_started: bool,
     /// A "load more" request is running.
     pub catalog_more: bool,
+    /// Error from the last "load more" request (kept inside the YouTube section, V8).
+    pub catalog_more_error: Option<String>,
     /// [`Self::send_catalog`] still has to send `catalog_request`.
     catalog_unsent: bool,
 }
@@ -47,10 +53,48 @@ impl SearchController {
     /// Run a full catalog search from any search field. It is sent at the end of the frame, after
     /// `OpenYouTube` when this is the first use of YouTube: the worker answers in send order.
     pub fn start_catalog(&mut self, query: &str, filter: SearchFilter) {
-        self.catalog_request = Some((query.trim().to_string(), filter));
+        let trimmed = query.trim().to_string();
+        self.query = trimmed.clone();
+        self.catalog_request = Some((trimmed, filter));
         self.catalog_started = true;
         self.catalog_more = false;
+        self.catalog_more_error = None;
         self.catalog_unsent = true;
+    }
+
+    /// Clear the active search query and invalidate all in-flight suggestion/live requests.
+    pub fn clear_query(&mut self) {
+        self.query.clear();
+        self.highlighted_idx = None;
+        self.suggestion_sent = true;
+        self.live_sent = true;
+        self.live_loading = false;
+        self.live_error = None;
+        self.suggestions.clear();
+        self.live_page = None;
+        self.catalog_request = None;
+        self.catalog_started = false;
+        self.catalog_more = false;
+        self.catalog_more_error = None;
+        self.catalog_unsent = false;
+        self.next_request_id = self.next_request_id.saturating_add(1);
+        self.active_suggestion_req = self.next_request_id;
+        self.active_live_req = self.next_request_id;
+    }
+
+    /// Immediately re-issue the instant YouTube search for the current query without debounce.
+    pub fn retry_live(&mut self, now_ms: u64) -> Option<(u64, String)> {
+        let trimmed = self.query.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        self.live_sent = true;
+        self.live_loading = true;
+        self.live_error = None;
+        self.last_edit_ms = now_ms;
+        self.next_request_id = self.next_request_id.saturating_add(1);
+        self.active_live_req = self.next_request_id;
+        Some((self.active_live_req, trimmed.to_string()))
     }
 
     pub(crate) fn send_catalog(&mut self, tx: &Sender<WorkerCmd>) {
@@ -70,6 +114,7 @@ impl SearchController {
         if let Some((query, filter)) = &self.catalog_request
             && !std::mem::replace(&mut self.catalog_more, true)
         {
+            self.catalog_more_error = None;
             let _ = tx.send(WorkerCmd::SearchCatalog {
                 query: query.clone(),
                 filter: *filter,
@@ -112,11 +157,16 @@ impl SearchController {
         if next.trim().is_empty() {
             self.suggestion_sent = true;
             self.live_sent = true;
+            self.live_loading = false;
+            self.live_error = None;
             self.suggestions.clear();
             self.live_page = None;
         } else {
             self.suggestion_sent = false;
             self.live_sent = false;
+            self.live_loading = true;
+            self.live_error = None;
+            self.live_page = None;
         }
     }
 
@@ -142,6 +192,23 @@ impl SearchController {
             out.fetch_live = Some((self.active_live_req, trimmed.to_string()));
         }
         out
+    }
+
+    /// Poll due suggestion/live requests; disables debounce when YouTube is off so `due_in` stays `None`.
+    pub(crate) fn send_due(&mut self, uses_youtube: bool, now_ms: u64, tx: &Sender<WorkerCmd>) {
+        if !uses_youtube {
+            self.suggestion_sent = true;
+            self.live_sent = true;
+            self.live_loading = false;
+            return;
+        }
+        let due = self.poll_due(now_ms);
+        if let Some((req_id, query)) = due.fetch_suggestions {
+            let _ = tx.send(WorkerCmd::FetchSearchSuggestions { req_id, query });
+        }
+        if let Some((req_id, query)) = due.fetch_live {
+            let _ = tx.send(WorkerCmd::SearchInstantLive { req_id, query });
+        }
     }
 
     /// Time until [`Self::poll_due`] has something to send, so the UI can wake up exactly then.
@@ -178,7 +245,20 @@ impl SearchController {
         if req_id != self.active_live_req {
             return false;
         }
+        self.live_loading = false;
+        self.live_error = None;
         self.live_page = Some(page);
+        true
+    }
+
+    /// Record a live search error only when `req_id` matches the active live search request.
+    pub fn apply_live_error(&mut self, req_id: u64, error: String) -> bool {
+        if req_id != self.active_live_req {
+            return false;
+        }
+        self.live_loading = false;
+        self.live_page = None;
+        self.live_error = Some(error);
         true
     }
 

@@ -4,7 +4,8 @@ use std::sync::mpsc::Sender;
 use eframe::egui;
 use ytm_core::{Playlist, PlaylistSummary, Track};
 
-use crate::icons::{Icon, icon_button};
+use crate::i18n::{ResolvedLang, txt};
+use crate::icons::Icon;
 use crate::navigation::ToastState;
 use crate::overlays::handle_cross_playlist_drop;
 use crate::playback_ops::PlayAction;
@@ -13,6 +14,9 @@ use crate::state::{
     RepertoireMatchScope, RepertoireTreeState, WorkerCmd,
 };
 use crate::sync_queue::SyncQueue;
+use crate::theme::Palette;
+use crate::tokens;
+use crate::views::buttons;
 
 #[derive(Debug, Clone)]
 pub struct PlaylistMatches {
@@ -179,6 +183,8 @@ fn filter_matching_tracks(pl: &Playlist, needle: &str, scope: RepertoireMatchSco
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_target_pane(
     ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
     playlists: &[PlaylistSummary],
     library: &AsyncState<Vec<PlaylistSummary>>,
     loading_playlists: &mut HashSet<String>,
@@ -197,14 +203,22 @@ pub(crate) fn render_target_pane(
         .as_deref()
         .and_then(|id| playlists.iter().find(|p| p.id == id))
         .map_or_else(
-            || "Select Target Playlist...".to_string(),
+            || txt(lang, "Hedef liste seç…", "Select Target Playlist…").to_string(),
             |p| p.title.clone(),
         );
 
-    let pane_resp = ui
-        .group(|ui| {
+    let pane_resp = egui::Frame::NONE
+        .fill(pal.bg_panel)
+        .stroke(egui::Stroke::new(1.0_f32, pal.border_subtle))
+        .corner_radius(tokens::RADIUS_CARD)
+        .inner_margin(tokens::SPACE_MD)
+        .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.strong("Target Workspace:");
+                ui.label(
+                    crate::fonts::semibold(txt(lang, "Hedef Liste", "Target List"))
+                        .size(tokens::FONT_BODY)
+                        .color(pal.text_primary),
+                );
                 egui::ComboBox::from_id_salt("rep_tree_target_combo")
                     .selected_text(target_label)
                     .show_ui(ui, |ui| {
@@ -230,23 +244,39 @@ pub(crate) fn render_target_pane(
             ui.separator();
 
             let Some(tid) = tree_state.target_playlist_id.clone() else {
-                ui.weak("Pick a target playlist above to drop tracks here.");
+                ui.label(
+                    egui::RichText::new(txt(
+                        lang,
+                        "Şarkıları bırakmak için yukarıdan bir hedef liste seç.",
+                        "Pick a target playlist above to drop tracks here.",
+                    ))
+                    .size(tokens::FONT_SMALL)
+                    .color(pal.text_muted),
+                );
                 return;
             };
             let Some(target_pl) = sync_queue.working_playlist(&tid, playlist_cache) else {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Loading target playlist...");
+                    ui.label(txt(
+                        lang,
+                        "Hedef liste yükleniyor…",
+                        "Loading target playlist…",
+                    ));
                 });
                 return;
             };
-
-            ui.small(format!(
-                "Drop tracks from left File-Tree into '{}' ({} tracks) — or drag tracks onto a left branch:",
-                target_pl.title,
-                target_pl.tracks.len()
-            ));
-            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(format!(
+                    "'{}' ({} {})",
+                    target_pl.title,
+                    target_pl.tracks.len(),
+                    txt(lang, "şarkı", "tracks")
+                ))
+                .size(tokens::FONT_SMALL)
+                .color(pal.text_muted),
+            );
+            ui.add_space(tokens::SPACE_XS);
             egui::ScrollArea::vertical()
                 .id_salt("rep_tree_right_scroll")
                 .auto_shrink([false, false])
@@ -261,29 +291,49 @@ pub(crate) fn render_target_pane(
                                 .dnd_drag_source(
                                     egui::Id::new(("tree_target_drag", &target_pl.id, idx)),
                                     payload,
-                                    |ui| ui.small("::"),
+                                    |ui| {
+                                        ui.label(
+                                            egui::RichText::new("::")
+                                                .size(tokens::FONT_CAPTION)
+                                                .color(pal.text_subtle),
+                                        )
+                                    },
                                 )
                                 .response;
                             if drag_resp.hovered() {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                             }
-                            if icon_button(ui, Icon::Play, 12.0, true, "Play now").clicked() {
+                            if buttons::icon_button(
+                                ui,
+                                pal,
+                                Icon::Play,
+                                txt(lang, "Şarkıyı çal", "Play track"),
+                                false,
+                                true,
+                            )
+                            .clicked()
+                            {
                                 actions.push(PlayAction::PlayFromList {
                                     tracks: target_pl.tracks.clone(),
                                     start_idx: idx,
                                 });
                             }
                             ui.add(
-                                egui::Label::new(format!(
-                                    "{}. {} — {}",
-                                    idx + 1,
-                                    t.primary_artist_name().unwrap_or("-"),
-                                    t.title
-                                ))
+                                egui::Label::new(
+                                    egui::RichText::new(format!(
+                                        "{}. {} — {}",
+                                        idx + 1,
+                                        t.primary_artist_name().unwrap_or("-"),
+                                        t.title
+                                    ))
+                                    .size(tokens::FONT_SMALL)
+                                    .color(pal.text_primary),
+                                )
                                 .truncate(),
                             );
                         });
                     }
+                    ui.add_space(tokens::PLAYER_CLEARANCE);
                 });
         })
         .response;
@@ -299,15 +349,20 @@ pub(crate) fn render_target_pane(
         if hovered {
             ui.painter().rect_stroke(
                 pane_resp.rect,
-                4.0,
-                egui::Stroke::new(2.5_f32, egui::Color32::from_rgb(70, 195, 130)),
+                tokens::RADIUS_CARD,
+                egui::Stroke::new(2.0_f32, pal.selection_border),
                 egui::StrokeKind::Inside,
             );
         }
         if let Some(payload) = pane_resp.dnd_release_payload::<DragTrackPayload>()
             && payload.source_playlist_id != *tid
         {
-            let prompt = build_drop_prompt(pointer_pos, &payload, tid, playlists);
+            let prompt = crate::views::repertoire_tree::build_drop_prompt(
+                pointer_pos,
+                &payload,
+                tid,
+                playlists,
+            );
             handle_cross_playlist_drop(
                 ui.ctx(),
                 prompt,
@@ -322,30 +377,6 @@ pub(crate) fn render_target_pane(
     }
 
     actions
-}
-
-pub(crate) fn build_drop_prompt(
-    pos: egui::Pos2,
-    payload: &DragTrackPayload,
-    target_id: &str,
-    playlists: &[PlaylistSummary],
-) -> DropPrompt {
-    let src_title = playlists
-        .iter()
-        .find(|p| p.id == payload.source_playlist_id)
-        .map_or_else(|| payload.source_playlist_id.clone(), |p| p.title.clone());
-    let tgt_title = playlists
-        .iter()
-        .find(|p| p.id == target_id)
-        .map_or_else(|| target_id.to_string(), |p| p.title.clone());
-    DropPrompt {
-        pos,
-        source_playlist_id: payload.source_playlist_id.clone(),
-        source_playlist_title: src_title,
-        target_playlist_id: target_id.to_string(),
-        target_playlist_title: tgt_title,
-        tracks: payload.tracks.clone(),
-    }
 }
 
 #[cfg(test)]

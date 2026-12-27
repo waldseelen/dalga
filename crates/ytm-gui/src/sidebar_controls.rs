@@ -18,7 +18,6 @@ pub(crate) fn render_filter_controls(ui: &mut egui::Ui, ctx: &mut SidebarCtx<'_>
         SidebarSearchMode::Playlists => tr(lang, Key::SidebarFilterHint),
         SidebarSearchMode::AllTracks => tr(lang, Key::SidebarTrackFilterHint),
     };
-    let prev_filter = ctx.sidebar_filter.clone();
     let box_w = (ui.available_width() - 32.0).clamp(80.0, 220.0);
     search_box_with_clear(
         ui,
@@ -28,29 +27,36 @@ pub(crate) fn render_filter_controls(ui: &mut egui::Ui, ctx: &mut SidebarCtx<'_>
         box_w,
         ctx.focus_filter,
     );
-    if *ctx.search_mode == SidebarSearchMode::AllTracks
-        && *ctx.sidebar_filter != prev_filter
-        && !ctx.sidebar_filter.trim().is_empty()
-    {
-        *ctx.active_tab = GuiTab::Inspector;
-    }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.selectable_value(
             ctx.search_mode,
             SidebarSearchMode::Playlists,
             tr(lang, Key::SidebarLists),
         );
-        if ui
-            .selectable_value(
-                ctx.search_mode,
-                SidebarSearchMode::AllTracks,
-                tr(lang, Key::SidebarAllTracks),
-            )
-            .clicked()
-        {
-            *ctx.active_tab = GuiTab::Inspector;
-        }
+        ui.selectable_value(
+            ctx.search_mode,
+            SidebarSearchMode::AllTracks,
+            tr(lang, Key::SidebarAllTracks),
+        );
     });
+    if buttons::quiet(
+        ui,
+        ctx.palette,
+        Some(Icon::ListMusic),
+        txt(lang, "Düzenleyici", "Organizer"),
+        true,
+    )
+    .on_hover_text(txt(
+        lang,
+        "İki panelli liste düzenleyiciyi aç",
+        "Open the two-pane playlist Organizer",
+    ))
+    .clicked()
+    {
+        crate::views::repertoire_tree::request_open(ui.ctx());
+        *ctx.search_mode = SidebarSearchMode::AllTracks;
+        *ctx.active_tab = GuiTab::Inspector;
+    }
     if *ctx.search_mode == SidebarSearchMode::AllTracks {
         let total_pl = ctx.library.data().map_or(0, Vec::len);
         let cached_pl = ctx.library.data().map_or(0, |list| {

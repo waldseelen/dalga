@@ -89,24 +89,6 @@ impl RowListContext {
         );
     }
 
-    /// Stash context (including one-shot reveal resolution) for the active Search results page.
-    pub(crate) fn stash_for_search(ctx: &egui::Context, app: &mut crate::app::YtmGuiApp) {
-        let query = app.catalog_query.clone();
-        let now = std::time::Instant::now();
-        let tracks: &[Track] = app
-            .catalog_results
-            .data()
-            .map_or(&[], |p| p.tracks.as_slice());
-        let (scroll_to, hl_row) = resolve_reveal_for(
-            &mut app.reveal,
-            tracks,
-            now,
-            ctx,
-            |o| matches!(o, ListOrigin::Search { query: q } if q == &query),
-        );
-        Self::stash_common(ctx, app, ListOrigin::Search { query }, scroll_to, hl_row);
-    }
-
     fn stash_common(
         ctx: &egui::Context,
         app: &crate::app::YtmGuiApp,

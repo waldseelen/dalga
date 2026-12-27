@@ -20,6 +20,8 @@ use crate::views::local_library_detail::LocalDetail;
 pub enum Scene {
     BrowseList(usize),
     SearchResults(usize),
+    /// Unified Search page filtering over `n` local tracks.
+    SearchLocal(usize),
     Inspector(usize),
     /// Sorted by title with half of the rows selected.
     InspectorSorted(usize),
@@ -152,6 +154,13 @@ fn apply(app: &mut YtmGuiApp, scene: Scene) {
                 cards: Vec::new(),
                 continuation: None,
             });
+        }
+        Scene::SearchLocal(n) => {
+            app.active_tab = GuiTab::Search;
+            app.gui_config.app_mode = Some(crate::state::AppMode::LocalMusic);
+            app.local_lib.tracks = local_tracks(n).into();
+            app.search_controller.query = "album 4".to_string();
+            app.catalog_query = "album 4".to_string();
         }
         Scene::Inspector(n) | Scene::InspectorSorted(n) => {
             app.active_tab = GuiTab::Inspector;

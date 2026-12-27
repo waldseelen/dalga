@@ -1,36 +1,65 @@
+//! Explicit two-pane "Organizer" / "Düzenleyici" tool (V8).
+//!
+//! Never opens from typing in search; reachable only from the sidebar filter controls or the
+//! Studio menu. All playlist/album search, drag-drop, grouping, and staged batch actions stay.
+
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
 use ytm_core::{Playlist, PlaylistSummary, Track};
 
-use crate::icons::{Icon, icon_text_button};
-use crate::interaction::{paint_drag_ghost, search_box_with_clear};
+use crate::i18n::{ResolvedLang, txt};
+use crate::interaction::paint_drag_ghost;
 use crate::navigation::ToastState;
-use crate::overlays::handle_cross_playlist_drop;
 use crate::playback_ops::PlayAction;
 use crate::state::{
     AsyncState, DragDropMode, DragTrackPayload, DropPrompt, GuiTab, PendingMutation,
-    RepertoireGroupMode, RepertoireMatchScope, RepertoireTreeState, SidebarSearchMode, WorkerCmd,
+    RepertoireTreeState, SidebarSearchMode, WorkerCmd,
 };
 use crate::sync_queue::SyncQueue;
+use crate::theme::Palette;
+use crate::tokens;
 use crate::views::repertoire_batch::{TreeSelectionCtx, show_tree_selection_bar};
+use crate::views::repertoire_target::render_target_pane;
 pub use crate::views::repertoire_target::{
     PlaylistMatches, collect_repertoire_matches, collect_repertoire_matches_scoped,
     is_indexed_album_id,
 };
-use crate::views::repertoire_target::{build_drop_prompt, render_target_pane};
 
+#[path = "repertoire_left.rs"]
+mod left;
 #[path = "repertoire_rows.rs"]
 mod rows;
-use rows::render_track_row;
+pub(crate) use left::build_drop_prompt;
+use left::render_left_rows;
+use rows::render_toolbar;
+
+const ORGANIZER_OPEN_ID: &str = "dalga_organizer_open";
+
+/// Explicitly open the two-pane Organizer tool.
+pub fn request_open(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(ORGANIZER_OPEN_ID), true));
+}
+
+/// Close the Organizer tool and return to normal playlist inspection.
+pub fn close(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(ORGANIZER_OPEN_ID), false));
+}
+
+/// True only when the user explicitly opened the Organizer tool.
+#[must_use]
+pub fn is_open(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::new(ORGANIZER_OPEN_ID)))
+        .unwrap_or(false)
+}
 
 pub(crate) fn selection_key(playlist_id: &str, track: &Track) -> String {
     format!("{playlist_id}::{}::{}", track.position, track.video_id)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TreeRow {
+pub(super) enum TreeRow {
     BranchHeader { group_idx: usize },
     TrackRow { group_idx: usize, track_idx: usize },
 }
@@ -52,6 +81,8 @@ fn flatten_visible_rows(matches: &[PlaylistMatches], collapsed: &HashSet<String>
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
     query: &mut String,
     search_mode: &mut SidebarSearchMode,
     playlists: &[PlaylistSummary],
@@ -89,65 +120,30 @@ pub fn show(
 
     if let Some(p) = egui::DragAndDrop::payload::<DragTrackPayload>(ui.ctx()) {
         let lbl = if p.tracks.len() > 1 {
-            format!("{} tracks", p.tracks.len())
+            format!("{} {}", p.tracks.len(), txt(lang, "şarkı", "tracks"))
         } else {
             p.tracks
                 .first()
-                .map_or_else(|| "Track".into(), |f| f.title.clone())
+                .map_or_else(|| txt(lang, "Şarkı", "Track").into(), |f| f.title.clone())
         };
         paint_drag_ghost(ui.ctx(), &lbl);
     }
 
-    ui.horizontal_wrapped(|ui| {
-        ui.heading("Library Search:");
-        search_box_with_clear(
-            ui,
-            "rep_tree_main_search",
-            query,
-            "Search artist, track, album...",
-            200.0,
-            false,
-        );
-        ui.label(format!(
-            "{total_hits} track(s) in {} group(s) | Playlists: {cached_pl_cnt}/{}, Albums: {cached_album_cnt}",
-            matches.len(),
-            playlists.len()
-        ));
-        if ui
-            .button("Index Missing (Playlists + Albums)")
-            .on_hover_text("Scan uncached playlists and saved albums into local search index")
-            .clicked()
-        {
-            let _ = cmd_tx.send(WorkerCmd::IndexAllPlaylists { missing_only: true });
-        }
-        if ui.small_button("Expand All").clicked() {
-            tree_state.collapsed_playlists.clear();
-        }
-        if ui.small_button("Collapse All").clicked() {
-            tree_state
-                .collapsed_playlists
-                .extend(matches.iter().map(|m| m.playlist.id.clone()));
-        }
-        if icon_text_button(ui, Icon::Close, "Exit Library Search", 13.0, true).clicked() {
-            *search_mode = SidebarSearchMode::Playlists;
-        }
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.small("Field:");
-        for scope in RepertoireMatchScope::ALL {
-            ui.selectable_value(&mut tree_state.match_scope, scope, scope.label());
-        }
-        ui.separator();
-        ui.small("Group:");
-        for mode in RepertoireGroupMode::ALL {
-            ui.selectable_value(&mut tree_state.group_mode, mode, mode.label());
-        }
-        ui.separator();
-        ui.small("Drag:");
-        for mode in DragDropMode::ALL {
-            ui.selectable_value(drag_mode, mode, mode.label());
-        }
-    });
+    render_toolbar(
+        ui,
+        lang,
+        pal,
+        query,
+        search_mode,
+        &matches,
+        total_hits,
+        cached_pl_cnt,
+        playlists.len(),
+        cached_album_cnt,
+        tree_state,
+        drag_mode,
+        cmd_tx,
+    );
     ui.separator();
 
     let is_editable = |id: &str| {
@@ -174,6 +170,8 @@ pub fn show(
 
     show_tree_selection_bar(
         ui,
+        lang,
+        pal,
         TreeSelectionCtx {
             query,
             matches: &matches,
@@ -191,106 +189,88 @@ pub fn show(
     let left_w = (total_w * tree_state.split_ratio).max(100.0);
     let right_w = (total_w - left_w).max(100.0);
     let pane_h = avail.y.max(180.0);
-    let mut selected_counts = Vec::with_capacity(matches.len());
-    for g in &matches {
-        let mut cnt = 0usize;
-        for tr in &g.tracks {
-            if tree_state
-                .selected_keys
-                .contains(&selection_key(&g.playlist.id, tr))
-            {
-                cnt += 1;
-            }
-        }
-        selected_counts.push(cnt);
-    }
+    let selected_counts: Vec<usize> = matches
+        .iter()
+        .map(|g| {
+            g.tracks
+                .iter()
+                .filter(|tr| {
+                    tree_state
+                        .selected_keys
+                        .contains(&selection_key(&g.playlist.id, tr))
+                })
+                .count()
+        })
+        .collect();
     let visible_rows = flatten_visible_rows(&matches, &tree_state.collapsed_playlists);
 
     ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(egui::vec2(left_w, pane_h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-            ui.set_max_width(left_w);
-            ui.group(|ui| {
-                ui.strong("Matching Playlists (File-Tree)");
-                ui.separator();
-                if matches.is_empty() {
-                    ui.weak("No cached tracks match. Click 'Index Missing Playlists' above to scan uncached lists.");
-                    return;
-                }
-                egui::ScrollArea::vertical()
-                    .id_salt("rep_tree_left_scroll")
-                    .auto_shrink([false, false])
-                    .show_rows(ui, 22.0, visible_rows.len(), |ui, row_range| {
-                        for row in &visible_rows[row_range] {
-                            match *row {
-                                TreeRow::BranchHeader { group_idx } => {
-                                    let group = &matches[group_idx];
-                                    let pl = &group.playlist;
-                                    let collapsed = tree_state.collapsed_playlists.contains(&pl.id);
-                                    let arrow = if collapsed { ">" } else { "v" };
-                                    let kind_tag = if is_indexed_album_id(&pl.id) { "[Album] " } else { "" };
-                                    let all_grp_sel = !group.tracks.is_empty() && selected_counts[group_idx] == group.tracks.len();
-                                    let header_resp = ui
-                                        .horizontal(|ui| {
-                                            let lbl = format!("{arrow} {kind_tag}{} ({} / {})", pl.title, group.tracks.len(), pl.tracks.len());
-                                            if ui.selectable_label(false, egui::RichText::new(lbl).strong()).clicked() {
-                                                if collapsed { tree_state.collapsed_playlists.remove(&pl.id); }
-                                                else { tree_state.collapsed_playlists.insert(pl.id.clone()); }
-                                            }
-                                            let sel_lbl = if all_grp_sel { "Unselect" } else { "Select Group" };
-                                            if ui.small_button(sel_lbl).clicked() {
-                                                for tr in &group.tracks {
-                                                    let key = selection_key(&pl.id, tr);
-                                                    if all_grp_sel { tree_state.selected_keys.remove(&key); }
-                                                    else { tree_state.selected_keys.insert(key); }
-                                                }
-                                            }
-                                            if pl.id.starts_with("MPRE_GROUP::") {
-                                                // Virtual album grouping synthesized across playlists
-                                            } else if is_indexed_album_id(&pl.id) {
-                                                if ui.small_button("Open ↗").clicked() {
-                                                    actions.push(PlayAction::OpenBrowse(pl.id.clone()));
-                                                }
-                                            } else if ui.small_button("Open ↗").clicked() {
-                                                *selected_playlist_id = Some(pl.id.clone());
-                                                *search_mode = SidebarSearchMode::Playlists;
-                                                *active_tab = GuiTab::Inspector;
-                                            }
-                                        })
-                                        .response;
-                                    let can_drop = pl.owned && !pl.id.eq_ignore_ascii_case("LM");
-                                    if can_drop && let Some(p) = header_resp.dnd_hover_payload::<DragTrackPayload>() && p.source_playlist_id != pl.id {
-                                        ui.painter().rect_stroke(header_resp.rect, 3.0, egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(90, 175, 240)), egui::StrokeKind::Inside);
-                                    }
-                                    if can_drop && let Some(p) = header_resp.dnd_release_payload::<DragTrackPayload>() && p.source_playlist_id != pl.id {
-                                        let prompt = build_drop_prompt(pointer_pos, &p, &pl.id, playlists);
-                                        handle_cross_playlist_drop(ui.ctx(), prompt, *drag_mode, drop_prompt, playlist_cache, library, sync_queue, toast);
-                                    }
-                                }
-                                TreeRow::TrackRow { group_idx, track_idx } => {
-                                    if let Some(act) = render_track_row(ui, &matches[group_idx], track_idx, selected_counts[group_idx], tree_state) {
-                                        actions.push(act);
-                                    }
-                                }
-                            }
+        ui.allocate_ui_with_layout(
+            egui::vec2(left_w, pane_h),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                ui.set_max_width(left_w);
+                egui::Frame::NONE
+                    .fill(pal.bg_panel)
+                    .stroke(egui::Stroke::new(1.0_f32, pal.border_subtle))
+                    .corner_radius(tokens::RADIUS_CARD)
+                    .inner_margin(tokens::SPACE_MD)
+                    .show(ui, |ui| {
+                        ui.label(
+                            crate::fonts::semibold(txt(lang, "Eşleşen Listeler", "Matching Lists"))
+                                .size(tokens::FONT_BODY)
+                                .color(pal.text_primary),
+                        );
+                        ui.separator();
+                        if matches.is_empty() {
+                            ui.label(
+                                egui::RichText::new(txt(
+                                    lang,
+                                    "Önbellekte eşleşen şarkı yok. Listeleri taramak için yukarıdaki 'Eksikleri Tara' düğmesini kullan.",
+                                    "No cached tracks match. Use 'Index Missing' above to scan uncached lists.",
+                                ))
+                                .size(tokens::FONT_SMALL)
+                                .color(pal.text_muted),
+                            );
+                            return;
                         }
+                        render_left_rows(
+                            ui, lang, pal, &matches, &visible_rows, &selected_counts, playlists,
+                            library, playlist_cache, sync_queue, tree_state, *drag_mode,
+                            selected_playlist_id, search_mode, active_tab, drop_prompt, toast,
+                            pointer_pos, &mut actions,
+                        );
                     });
-            });
-        });
+            },
+        );
 
-        let (sep_rect, sep_resp) = ui.allocate_exact_size(egui::vec2(8.0, pane_h), egui::Sense::click_and_drag());
-        if sep_resp.hovered() || sep_resp.dragged() { ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal); }
-        if sep_resp.dragged() {
-            tree_state.split_ratio = (tree_state.split_ratio + ui.input(|i| i.pointer.delta().x) / total_w).clamp(0.30, 0.72);
+        let (sep_rect, sep_resp) =
+            ui.allocate_exact_size(egui::vec2(8.0, pane_h), egui::Sense::click_and_drag());
+        if sep_resp.hovered() || sep_resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         }
-        ui.painter().vline(sep_rect.center().x, sep_rect.y_range(), egui::Stroke::new(1.5_f32, ui.visuals().widgets.noninteractive.bg_stroke.color));
+        if sep_resp.dragged() {
+            tree_state.split_ratio = (tree_state.split_ratio
+                + ui.input(|i| i.pointer.delta().x) / total_w)
+                .clamp(0.30, 0.72);
+        }
+        ui.painter().vline(
+            sep_rect.center().x,
+            sep_rect.y_range(),
+            egui::Stroke::new(1.0_f32, pal.border_subtle),
+        );
 
-        ui.allocate_ui_with_layout(egui::vec2(right_w, pane_h), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-            ui.set_max_width(right_w);
-            actions.extend(render_target_pane(
-                ui, playlists, library, loading_playlists, playlist_cache, sync_queue,
-                tree_state, *drag_mode, drop_prompt, toast, pointer_pos, cmd_tx,
-            ));
-        });
+        ui.allocate_ui_with_layout(
+            egui::vec2(right_w, pane_h),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                ui.set_max_width(right_w);
+                actions.extend(render_target_pane(
+                    ui, lang, pal, playlists, library, loading_playlists, playlist_cache,
+                    sync_queue, tree_state, *drag_mode, drop_prompt, toast, pointer_pos, cmd_tx,
+                ));
+            },
+        );
     });
 
     actions
