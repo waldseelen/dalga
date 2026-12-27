@@ -36,7 +36,7 @@ pub(crate) fn captions_transport() -> Option<Arc<ReqwestLyricsTransport>> {
     static CLIENT: OnceLock<Option<Arc<ReqwestLyricsTransport>>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
-            ReqwestLyricsTransport::new(CAPTIONS_USER_AGENT)
+            ReqwestLyricsTransport::new_no_redirect(CAPTIONS_USER_AGENT)
                 .map(Arc::new)
                 .ok()
         })
@@ -79,10 +79,13 @@ pub(crate) async fn run_captions_lookup<T: HttpTransport>(
     if !ctx.coord.is_current(ctx.video_id, ctx.req_gen) {
         return false;
     }
-    let result = tokio::time::timeout(
-        PROVIDER_TIMEOUT,
-        client.get_manual_captions(http, ctx.video_id, ctx.ui_lang),
-    )
+    let result = tokio::time::timeout(PROVIDER_TIMEOUT, async {
+        let player = client.get_player_response(ctx.video_id).await?;
+        if !ctx.coord.is_current(ctx.video_id, ctx.req_gen) {
+            return Ok(None);
+        }
+        ytm_core::lyrics::fetch_captions_from_player(&player, http, ctx.ui_lang).await
+    })
     .await
     .map_or_else(
         |_| Err("captions request timed out".to_string()),
@@ -111,19 +114,20 @@ pub(crate) async fn run_captions_lookup<T: HttpTransport>(
     }
 }
 
-/// Fetch YouTube Music native lyrics under a hard timeout, dropping stale answers and retiming
-/// only on a display copy (cache keeps the raw payload).
+/// Fetch YouTube Music native lyrics under a hard timeout using a pre-allocated generation
+/// token, dropping stale answers and retiming only on a display copy (cache keeps the raw payload).
 pub(crate) fn spawn_ytm_lyrics_lookup<T: HttpTransport + 'static>(
     client: Arc<InnerTubeClient<T>>,
     store: Arc<SqliteStore>,
     video_id: String,
     browse_id: String,
+    req_gen: u64,
     tx: Sender<WorkerEvent>,
     ctx: egui::Context,
 ) {
     let coord = coordinator();
-    let req_gen = coord.begin_track(&video_id, None, false);
-    tokio::spawn(async move {
+    let vid_for_task = video_id.clone();
+    let handle = tokio::spawn(async move {
         if let Ok(Some(cached)) = store.load_cached_lyrics(&video_id)
             && emit_if_current(
                 coord,
@@ -161,4 +165,5 @@ pub(crate) fn spawn_ytm_lyrics_lookup<T: HttpTransport + 'static>(
             ctx.request_repaint();
         }
     });
+    coord.track_task(&vid_for_task, req_gen, handle.abort_handle());
 }

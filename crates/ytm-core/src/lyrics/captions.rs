@@ -131,24 +131,40 @@ pub fn manual_caption_tracks(player: &Value, preferred: &[&str]) -> Vec<CaptionT
     tracks
 }
 
-/// `https://*.youtube.com/...` only; returns the URL with `fmt=json3` forced.
+/// `https://*.youtube.com/...` only (parsed via `reqwest::Url`, no userinfo, no custom port, no
+/// backslash smuggling); returns the URL with `fmt=json3` forced and fragments stripped.
 #[must_use]
 pub fn json3_url(base_url: &str) -> Option<String> {
-    let no_frag = base_url.split('#').next().unwrap_or(base_url);
-    let rest = no_frag.strip_prefix("https://")?;
-    let host = rest.split(['/', '?']).next()?;
-    let host_lower = host.to_ascii_lowercase();
-    let host_ok = host_lower == "youtube.com" || host_lower.ends_with(".youtube.com");
-    if !host_ok || host.contains(['@', ':']) {
+    if base_url.contains('\\') {
         return None;
     }
-    let (path, query) = no_frag.split_once('?').unwrap_or((no_frag, ""));
-    let mut kept: Vec<&str> = query
-        .split('&')
-        .filter(|kv| !kv.is_empty() && !kv.starts_with("fmt="))
+    let mut parsed = reqwest::Url::parse(base_url).ok()?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return None;
+    }
+    let host_lower = parsed.host_str()?.to_ascii_lowercase();
+    if host_lower != "youtube.com" && !host_lower.ends_with(".youtube.com") {
+        return None;
+    }
+    parsed.set_fragment(None);
+    let kept: Vec<(String, String)> = parsed
+        .query_pairs()
+        .filter(|(k, _)| k != "fmt")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect();
-    kept.push("fmt=json3");
-    Some(format!("{path}?{}", kept.join("&")))
+    {
+        let mut qp = parsed.query_pairs_mut();
+        qp.clear();
+        for (k, v) in kept {
+            qp.append_pair(&k, &v);
+        }
+        qp.append_pair("fmt", "json3");
+    }
+    Some(parsed.to_string())
 }
 
 /// Fetch and parse manual captions from a `player` response using `transport` (no credentials).

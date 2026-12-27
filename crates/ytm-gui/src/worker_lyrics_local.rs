@@ -72,10 +72,12 @@ pub(crate) fn read_local_lyrics(
 
 /// Read a `.ttml`/`.lrc` sidecar sitting next to `audio_path` with the same base name.
 /// Checks both lowercase and uppercase extensions so case-sensitive filesystems work too.
+/// If an earlier format is corrupt or oversized, logs it and keeps trying the remaining formats.
 pub(crate) fn read_sidecar_lyrics(
     audio_path: &Path,
     duration_ms: Option<u64>,
 ) -> Result<Option<LyricsPayload>, String> {
+    let mut last_err: Option<String> = None;
     for ext in LOCAL_EXTENSIONS {
         for variant in [ext, &ext.to_ascii_uppercase()] {
             let candidate = audio_path.with_extension(variant);
@@ -84,11 +86,18 @@ pub(crate) fn read_sidecar_lyrics(
             }
             match read_bounded_lyrics_file(&candidate, ext, duration_ms) {
                 Ok(None) => continue,
-                other => return other,
+                Ok(Some(payload)) => return Ok(Some(payload)),
+                Err(err) => {
+                    tracing::debug!(error = %err, "skipping unreadable sidecar lyrics file");
+                    last_err = Some(err);
+                }
             }
         }
     }
-    Ok(None)
+    match last_err {
+        Some(err) => Err(err),
+        None => Ok(None),
+    }
 }
 
 /// Convert raw embedded lyrics tag text into a `LyricsPayload` (Enhanced/plain LRC if timed,
@@ -213,7 +222,8 @@ pub(crate) fn spawn_local_file_lookup(
     let store = Arc::clone(&state.store);
     let tx = tx.clone();
     let ctx = ctx.clone();
-    tokio::spawn(async move {
+    let key_for_task = track_key.clone();
+    let handle = tokio::spawn(async move {
         let http = lrclib_transport();
         let sent = run_local_file_lookup(
             LocalFileLookup {
@@ -232,4 +242,5 @@ pub(crate) fn spawn_local_file_lookup(
             ctx.request_repaint();
         }
     });
+    coord.track_task(&key_for_task, req_gen, handle.abort_handle());
 }

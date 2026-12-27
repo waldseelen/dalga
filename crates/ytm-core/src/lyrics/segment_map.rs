@@ -41,19 +41,28 @@ fn ms(v: Option<&Value>) -> Option<u64> {
 
 fn parse_segment_map_value(raw: &Value) -> Option<SegmentMap> {
     let segs = raw.get("segment").and_then(Value::as_array)?;
-    let mut segments: Vec<Segment> = segs
-        .iter()
-        .filter_map(|s| {
-            Some(Segment {
-                primary_start_ms: ms(s.get("primaryVideoStartTimeMilliseconds"))?,
-                counterpart_start_ms: ms(s.get("counterpartVideoStartTimeMilliseconds"))?,
-                duration_ms: ms(s.get("durationMilliseconds")).unwrap_or(0),
-            })
-        })
-        .take(MAX_SEGMENTS)
-        .collect();
-    segments.sort_by_key(|s| s.counterpart_start_ms);
-    (!segments.is_empty()).then_some(SegmentMap { segments })
+    if segs.is_empty() || segs.len() > MAX_SEGMENTS {
+        return None;
+    }
+    let mut segments = Vec::with_capacity(segs.len());
+    for s in segs {
+        segments.push(Segment {
+            primary_start_ms: ms(s.get("primaryVideoStartTimeMilliseconds"))?,
+            counterpart_start_ms: ms(s.get("counterpartVideoStartTimeMilliseconds"))?,
+            duration_ms: match s.get("durationMilliseconds") {
+                Some(v) => ms(Some(v))?,
+                None => 0,
+            },
+        });
+    }
+    // Require raw segments to be ordered by counterpart start; reject unsorted/corrupt maps.
+    if segments
+        .windows(2)
+        .any(|w| w[1].counterpart_start_ms < w[0].counterpart_start_ms)
+    {
+        return None;
+    }
+    Some(SegmentMap { segments })
 }
 
 /// Extract `segmentMap.segment[]` from a watch-next (`next`) response, if present.
@@ -92,16 +101,16 @@ pub fn parse_segment_map_for_video(response: &Value, playing_video_id: &str) -> 
 
 impl SegmentMap {
     /// Check that the map is safe and sensible to apply to a playing track:
-    /// non-empty, bounded, monotonic, finite shifts, and within the playing duration when known.
+    /// non-empty, bounded, monotonic in both timelines, finite shifts, and within the playing
+    /// duration when known.
     #[must_use]
     pub fn is_plausible(&self, track_duration_ms: Option<u64>) -> bool {
         if self.segments.is_empty() || self.segments.len() > MAX_SEGMENTS {
             return false;
         }
-        let mut sorted: Vec<&Segment> = self.segments.iter().collect();
-        sorted.sort_by_key(|s| s.counterpart_start_ms);
         let mut prev_primary = 0u64;
-        for (i, s) in sorted.iter().enumerate() {
+        let mut prev_counterpart = 0u64;
+        for (i, s) in self.segments.iter().enumerate() {
             if s.primary_start_ms > MAX_TIMESTAMP_MS
                 || s.counterpart_start_ms > MAX_TIMESTAMP_MS
                 || s.duration_ms > MAX_TIMESTAMP_MS
@@ -117,10 +126,13 @@ impl SegmentMap {
             {
                 return false;
             }
-            if i > 0 && s.primary_start_ms < prev_primary {
+            if i > 0
+                && (s.primary_start_ms < prev_primary || s.counterpart_start_ms < prev_counterpart)
+            {
                 return false;
             }
             prev_primary = s.primary_start_ms;
+            prev_counterpart = s.counterpart_start_ms;
         }
         true
     }

@@ -54,12 +54,15 @@ pub(crate) fn is_upgrade(old: Option<&LyricsPayload>, new: &LyricsPayload) -> bo
 }
 
 /// Cache raw `payload` unless a better one is already stored for `video_id`.
+/// Serialized in-process so parallel providers can never overwrite a higher-quality result.
 pub(crate) fn save_if_better(
     store: &SqliteStore,
     video_id: &str,
     browse_id: Option<&str>,
     payload: &LyricsPayload,
 ) {
+    static CACHE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = CACHE_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let cached = store.load_cached_lyrics(video_id).ok().flatten();
     if cached.as_ref() == Some(payload) || !is_upgrade(cached.as_ref(), payload) {
         return;
@@ -114,9 +117,10 @@ pub(crate) fn emit_if_current(
     true
 }
 
-/// Called when `LoadWatchNext` begins (cancels stale lyrics when switching tracks).
-pub(crate) fn note_watch_next_started(video_id: &str) {
-    coordinator().note_track_if_new(video_id);
+/// Called synchronously when `LoadWatchNext` is dispatched (cancels stale lyrics when switching
+/// tracks and returns the generation token to pass into the async task).
+pub(crate) fn note_watch_next_started(video_id: &str) -> u64 {
+    coordinator().note_track_if_new(video_id)
 }
 
 /// Cancel any in-flight lyrics lookup for the previous track.
@@ -125,13 +129,17 @@ pub(crate) fn cancel_active() {
 }
 
 /// Store a `segmentMap` from watch-next and re-emit retimed copies for any already-arrived
-/// counterpart lyrics of the active track.
+/// counterpart lyrics of the active track (only when `watch_gen` is still current).
 pub(crate) fn record_segment_map(
     video_id: &str,
+    watch_gen: u64,
     map: Option<SegmentMap>,
     tx: &Sender<WorkerEvent>,
     ctx: &egui::Context,
 ) {
+    if !coordinator().is_current(video_id, watch_gen) {
+        return;
+    }
     let Some(batch) = coordinator().store_segment_map(video_id, map.clone()) else {
         return;
     };
@@ -188,7 +196,7 @@ pub(crate) fn spawn_account_free_lookup(
             tx.clone(),
             ctx.clone(),
         );
-        tokio::spawn(async move {
+        let cap_handle = tokio::spawn(async move {
             let Some(http) = captions_transport() else {
                 return;
             };
@@ -209,10 +217,12 @@ pub(crate) fn spawn_account_free_lookup(
                 ctx_c.request_repaint();
             }
         });
+        coord.track_task(&video_id, req_gen, cap_handle.abort_handle());
     }
 
+    let vid_for_task = video_id.clone();
     let (tx, ctx) = (tx.clone(), ctx.clone());
-    tokio::spawn(async move {
+    let lrc_handle = tokio::spawn(async move {
         if !coord.is_current(&video_id, req_gen) {
             return;
         }
@@ -271,6 +281,7 @@ pub(crate) fn spawn_account_free_lookup(
             ctx.request_repaint();
         }
     });
+    coord.track_task(&vid_for_task, req_gen, lrc_handle.abort_handle());
 }
 
 fn report(tx: &Sender<WorkerEvent>, what: &str, err: &dyn std::fmt::Display) {

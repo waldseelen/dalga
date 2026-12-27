@@ -176,6 +176,15 @@ pub(crate) fn handle_interactive_cmd(
         });
         return;
     }
+    let watch_gen = match &cmd {
+        WorkerCmd::LoadWatchNext { video_id, .. } => {
+            Some(crate::worker_lyrics::note_watch_next_started(video_id))
+        }
+        WorkerCmd::LoadLyricsPayload { video_id, .. } => {
+            Some(crate::worker_lyrics::coordinator().begin_track(video_id, None, false))
+        }
+        _ => None,
+    };
     tokio::spawn(async move {
         match cmd {
             WorkerCmd::SetLikeStatus { video_id, liked } => {
@@ -225,14 +234,14 @@ pub(crate) fn handle_interactive_cmd(
                 playlist_id,
                 seed_radio,
             } => {
-                crate::worker_lyrics::note_watch_next_started(&video_id);
                 let res = client
                     .get_watch_next(&video_id, playlist_id.as_deref())
                     .await
                     .map_err(|e| e.to_string());
-                if let Ok(wn) = &res {
+                if let (Ok(wn), Some(req_gen)) = (&res, watch_gen) {
                     crate::worker_lyrics::record_segment_map(
                         &video_id,
+                        req_gen,
                         wn.segment_map.clone(),
                         &tx,
                         &ctx,
@@ -255,9 +264,11 @@ pub(crate) fn handle_interactive_cmd(
                 video_id,
                 browse_id,
             } => {
-                crate::worker_lyrics::spawn_ytm_lyrics_lookup(
-                    client, store, video_id, browse_id, tx, ctx,
-                );
+                if let Some(req_gen) = watch_gen {
+                    crate::worker_lyrics::spawn_ytm_lyrics_lookup(
+                        client, store, video_id, browse_id, req_gen, tx, ctx,
+                    );
+                }
                 return;
             }
             _ => {}

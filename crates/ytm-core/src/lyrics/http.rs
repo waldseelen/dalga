@@ -40,12 +40,24 @@ pub struct ReqwestLyricsTransport {
 }
 
 impl ReqwestLyricsTransport {
-    /// Build the single client for one service with its own User-Agent.
+    /// Build the single client for one service with its own User-Agent (up to 3 redirects).
     pub fn new(user_agent: &str) -> Result<Self, LyricsHttpError> {
+        Self::with_redirect(user_agent, reqwest::redirect::Policy::limited(3))
+    }
+
+    /// Build a client that refuses HTTP redirects (used for host-validated caption URLs).
+    pub fn new_no_redirect(user_agent: &str) -> Result<Self, LyricsHttpError> {
+        Self::with_redirect(user_agent, reqwest::redirect::Policy::none())
+    }
+
+    fn with_redirect(
+        user_agent: &str,
+        policy: reqwest::redirect::Policy,
+    ) -> Result<Self, LyricsHttpError> {
         let client = reqwest::Client::builder()
             .user_agent(user_agent)
             .timeout(REQUEST_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::limited(3))
+            .redirect(policy)
             .build()
             .map_err(|e| LyricsHttpError::Network(e.to_string()))?;
         Ok(Self { client })

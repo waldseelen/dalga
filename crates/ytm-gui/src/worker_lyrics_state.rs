@@ -4,12 +4,14 @@
 use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 
+use tokio::task::AbortHandle;
 use ytm_core::lyrics::{SegmentMap, prepare_for_display};
 use ytm_core::{LyricsPayload, LyricsProvider};
 
 /// Bounded cache caps (CLAUDE.md 2.6).
 pub(crate) const MAX_SEGMENT_MAPS: usize = 64;
 pub(crate) const MAX_CACHED_TRACKS: usize = 32;
+const MAX_ACTIVE_TASKS: usize = 8;
 
 struct CachedTrackLyrics {
     key: String,
@@ -21,11 +23,13 @@ struct CachedTrackLyrics {
 struct CoordinatorInner {
     active_key: Option<String>,
     generation: u64,
+    active_tasks: Vec<AbortHandle>,
     segment_maps: VecDeque<(String, SegmentMap)>,
     raw_tracks: VecDeque<CachedTrackLyrics>,
 }
 
-/// Thread-safe, bounded state coordinating stale-answer dropping and `segmentMap` retiming.
+/// Thread-safe, bounded state coordinating stale-answer dropping, task cancellation, and
+/// `segmentMap` retiming.
 #[derive(Default)]
 pub(crate) struct LyricsCoordinator {
     inner: Mutex<CoordinatorInner>,
@@ -43,9 +47,16 @@ impl LyricsCoordinator {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn abort_all(tasks: &mut Vec<AbortHandle>) {
+        for handle in tasks.drain(..) {
+            handle.abort();
+        }
+    }
+
     pub(crate) fn begin_track(&self, key: &str, duration_ms: Option<u64>, force: bool) -> u64 {
         let mut g = self.lock();
         if g.active_key.as_deref() != Some(key) || force {
+            Self::abort_all(&mut g.active_tasks);
             g.generation = g.generation.wrapping_add(1);
             g.active_key = Some(key.to_string());
         }
@@ -58,18 +69,36 @@ impl LyricsCoordinator {
         g.generation
     }
 
-    /// Record that watch-next started for `video_id`; cancels stale lyrics only if the track changed.
-    pub(crate) fn note_track_if_new(&self, video_id: &str) {
+    /// Record that watch-next started for `video_id`; cancels stale lyrics only if the track
+    /// changed. Returns the track's generation token to pass into the async task.
+    pub(crate) fn note_track_if_new(&self, video_id: &str) -> u64 {
         let mut g = self.lock();
         if g.active_key.as_deref() != Some(video_id) {
+            Self::abort_all(&mut g.active_tasks);
             g.generation = g.generation.wrapping_add(1);
             g.active_key = Some(video_id.to_string());
         }
+        g.generation
     }
 
-    /// Cancel any in-flight lyrics requests for the previous track (e.g. switching to Radio).
+    /// Register a spawned task handle so track changes / `CancelLyrics` abort it immediately.
+    pub(crate) fn track_task(&self, key: &str, req_gen: u64, handle: AbortHandle) {
+        let mut g = self.lock();
+        if g.active_key.as_deref() != Some(key) || g.generation != req_gen {
+            handle.abort();
+            return;
+        }
+        g.active_tasks.retain(|h| !h.is_finished());
+        if g.active_tasks.len() >= MAX_ACTIVE_TASKS {
+            g.active_tasks.remove(0).abort();
+        }
+        g.active_tasks.push(handle);
+    }
+
+    /// Cancel and abort any in-flight lyrics requests for the previous track.
     pub(crate) fn cancel_active(&self) {
         let mut g = self.lock();
+        Self::abort_all(&mut g.active_tasks);
         g.generation = g.generation.wrapping_add(1);
         g.active_key = None;
     }

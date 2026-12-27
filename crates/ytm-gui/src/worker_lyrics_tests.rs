@@ -384,4 +384,13 @@ async fn local_file_pipeline_checks_sidecar_then_embedded_then_lrclib_and_drops_
     assert!(
         matches!(parse_embedded_lyrics("line one\nline two", None), Some(LyricsPayload::Plain(t)) if t == "line one\nline two")
     );
+    // Corrupt TTML sidecar must not block a valid LRC sidecar beside it.
+    let audio2 = dir.path().join("fallback.mp3");
+    std::fs::write(&audio2, b"").expect("mp3");
+    std::fs::write(dir.path().join("fallback.ttml"), "<tt>broken").expect("ttml");
+    std::fs::write(dir.path().join("fallback.lrc"), "[00:01.00]lrc ok\n").expect("lrc");
+    let fb = super::local::read_sidecar_lyrics(&audio2, Some(10_000))
+        .expect("fallback")
+        .expect("found");
+    assert!(matches!(fb, LyricsPayload::Rich(r) if r.lines.iter().any(|l| l.text == "lrc ok")));
 }

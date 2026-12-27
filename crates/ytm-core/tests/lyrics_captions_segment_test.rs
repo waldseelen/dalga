@@ -235,3 +235,32 @@ fn prepare_for_display_retimes_copy_injects_interludes_and_ignores_implausible_m
         matches!(synced_out, LyricsPayload::Rich(ref r) if r.lines.iter().any(|l| l.text == "hello" && l.start_ms == 13_000))
     );
 }
+
+#[test]
+fn caption_url_validator_rejects_smuggling_userinfo_and_ports() {
+    use ytm_core::lyrics::captions::json3_url;
+    assert!(json3_url("https://www.youtube.com/api/timedtext?v=abc&fmt=srv3").is_some());
+    assert!(json3_url("https://evil.com\\@www.youtube.com/api/timedtext?v=abc").is_none());
+    assert!(json3_url("https://user:pass@www.youtube.com/api/timedtext?v=abc").is_none());
+    assert!(json3_url("https://www.youtube.com:8443/api/timedtext?v=abc").is_none());
+    assert!(json3_url("http://www.youtube.com/api/timedtext?v=abc").is_none());
+}
+
+#[test]
+fn parse_segment_map_rejects_corrupt_unsorted_and_oversized_raw_arrays() {
+    use ytm_core::lyrics::parse_segment_map;
+    let corrupt = json!({"segmentMap":{"segment":[
+        {"primaryVideoStartTimeMilliseconds":"0","counterpartVideoStartTimeMilliseconds":"0"},
+        {"bad":"entry"}
+    ]}});
+    assert!(parse_segment_map(&corrupt).is_none());
+    let unsorted = json!({"segmentMap":{"segment":[
+        {"primaryVideoStartTimeMilliseconds":"10000","counterpartVideoStartTimeMilliseconds":"5000"},
+        {"primaryVideoStartTimeMilliseconds":"0","counterpartVideoStartTimeMilliseconds":"0"}
+    ]}});
+    assert!(parse_segment_map(&unsorted).is_none());
+    let too_many: Vec<_> = (0..260u64)
+        .map(|i| json!({"primaryVideoStartTimeMilliseconds": i * 1000, "counterpartVideoStartTimeMilliseconds": i * 1000}))
+        .collect();
+    assert!(parse_segment_map(&json!({"segmentMap":{"segment": too_many}})).is_none());
+}
