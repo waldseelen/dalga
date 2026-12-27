@@ -68,6 +68,7 @@ pub mod split_pane;
 pub mod staged_bar;
 pub mod sync;
 pub mod system_check;
+pub(crate) mod tool_frame;
 pub mod track_row;
 pub mod track_row_scroll;
 pub mod watch;

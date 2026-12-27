@@ -179,19 +179,13 @@ pub fn show_bulk_route_card(
                     txt(lang, "Tümünü Kopyala", "Copy All")
                 )
             };
-            let accent = ui.visuals().selection.stroke.color;
-            let ink = crate::theme_accent::best_contrast_bw(accent);
-            if ui
-                .add_enabled(
-                    source_editable,
-                    egui::Button::new(egui::RichText::new(move_lbl).color(ink).strong())
-                        .fill(accent),
-                )
+            let pal = crate::views::tool_frame::current_palette(ui);
+            if crate::views::buttons::secondary(ui, &pal, None, &move_lbl, source_editable)
                 .clicked()
             {
                 *pending_bulk = Some((buckets.clone(), RouteActionKind::Move));
             }
-            if ui.button(copy_lbl).clicked() {
+            if crate::views::buttons::quiet(ui, &pal, None, &copy_lbl, true).clicked() {
                 *pending_bulk = Some((buckets, RouteActionKind::Copy));
             }
         });

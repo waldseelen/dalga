@@ -1,14 +1,16 @@
-use eframe::egui::{self, Color32, RichText, Stroke, StrokeKind, Vec2};
+//! First-run mode picker: calm neutral 2×2 card grid that fits narrow viewports.
+
+use eframe::egui::{self, CornerRadius, RichText, Stroke, StrokeKind, Vec2};
 
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, paint_icon};
 use crate::state::{AppMode, AsyncState, WorkerCmd};
+use crate::theme::Palette;
+use crate::tokens;
+use crate::views::buttons;
+use crate::views::tool_frame::title_font;
 
-const CARD: Vec2 = Vec2::new(228.0, 108.0);
-
-/// First-run mode picker: four cards, Watch & Download disabled until Phase 5.6.
-///
 /// Shown whenever `gui_config.app_mode` is `None`; picking a card persists the choice and
 /// switches to the mode's initial tab. Escape closes the dialog only when a mode already
 /// exists (re-opened from Settings), so first run always ends with a choice.
@@ -17,9 +19,18 @@ pub fn show(ctx: &egui::Context, app: &mut YtmGuiApp) {
         return;
     }
     let lang = app.lang();
+    let pal = app.theme_state.palette;
     let current = app.gui_config.app_mode;
     let mut picked: Option<AppMode> = None;
     let mut close = false;
+    let max_w = (ctx.screen_rect().width() - 32.0).clamp(260.0, 480.0);
+    let cols = if max_w >= 420.0 { 2 } else { 1 };
+    let card_w = if cols == 2 {
+        (max_w - tokens::SPACE_LG) * 0.5
+    } else {
+        max_w
+    };
+    let card_size = Vec2::new(card_w, 104.0);
 
     egui::Window::new("dalga_mode_picker")
         .title_bar(false)
@@ -28,44 +39,61 @@ pub fn show(ctx: &egui::Context, app: &mut YtmGuiApp) {
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .frame(
             egui::Frame::window(&ctx.style())
-                .inner_margin(egui::Margin::symmetric(20, 18))
-                .corner_radius(12.0),
+                .fill(pal.bg_floating)
+                .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+                .inner_margin(egui::Margin::symmetric(
+                    tokens::SPACE_2XL as i8,
+                    tokens::SPACE_XL as i8,
+                ))
+                .corner_radius(CornerRadius::same(tokens::RADIUS_OVERLAY)),
         )
         .show(ctx, |ui| {
-            ui.set_width(468.0);
-            ui.label(RichText::new(tr(lang, Key::ModePickerTitle)).heading());
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new(tr(lang, Key::ModePickerBody))
-                    .small()
-                    .color(ui.visuals().weak_text_color()),
+            ui.set_width(max_w);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tr(lang, Key::ModePickerTitle))
+                        .font(title_font(tokens::FONT_SECTION, ui))
+                        .color(pal.text_primary),
+                )
+                .wrap(),
             );
-            ui.add_space(14.0);
+            ui.add_space(tokens::SPACE_XS);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tr(lang, Key::ModePickerBody))
+                        .small()
+                        .color(pal.text_muted),
+                )
+                .wrap(),
+            );
+            ui.add_space(tokens::SPACE_LG);
             egui::Grid::new("mode_picker_grid")
-                .num_columns(2)
-                .spacing([12.0, 12.0])
+                .num_columns(cols)
+                .spacing([tokens::SPACE_LG, tokens::SPACE_LG])
                 .show(ui, |ui| {
                     for (idx, mode) in AppMode::ALL.iter().enumerate() {
-                        let enabled = true;
-                        if mode_card(ui, lang, *mode, enabled, current == Some(*mode)).clicked()
-                            && enabled
+                        if mode_card(ui, lang, &pal, *mode, current == Some(*mode), card_size)
+                            .clicked()
                         {
                             picked = Some(*mode);
                         }
-                        if idx % 2 == 1 {
+                        if cols == 1 || idx % 2 == 1 {
                             ui.end_row();
                         }
                     }
                 });
-            if current.is_some()
-                && (ctx.input(|i| i.key_pressed(egui::Key::Escape))
-                    || ui
-                        .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.small_button(tr(lang, Key::ModePickerClose)).clicked()
-                        })
-                        .inner)
-            {
-                close = true;
+            if current.is_some() {
+                ui.add_space(tokens::SPACE_MD);
+                if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    close = true;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if buttons::quiet(ui, &pal, None, tr(lang, Key::ModePickerClose), true)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
             }
         });
 
@@ -76,8 +104,6 @@ pub fn show(ctx: &egui::Context, app: &mut YtmGuiApp) {
         let _ = app
             .cmd_tx
             .send(WorkerCmd::UpdateGuiConfig(app.gui_config.clone()));
-        // Switching to a YouTube mode after a Radio/Local start needs a session load;
-        // bootstrap already ran and skipped it.
         if mode.yt_enabled() && matches!(app.session, AsyncState::Idle) {
             let _ = app.cmd_tx.send(WorkerCmd::Bootstrap);
         }
@@ -89,71 +115,75 @@ pub fn show(ctx: &egui::Context, app: &mut YtmGuiApp) {
 fn mode_card(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
+    pal: &Palette,
     mode: AppMode,
-    enabled: bool,
     selected: bool,
+    size: Vec2,
 ) -> egui::Response {
-    let sense = if enabled {
-        egui::Sense::click()
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let hovered = resp.hovered();
+    let fill = if selected {
+        pal.selection_bg
+    } else if hovered {
+        pal.bg_hover
     } else {
-        egui::Sense::hover()
-    };
-    let (rect, resp) = ui.allocate_exact_size(CARD, sense);
-    let hovered = enabled && resp.hovered();
-    let accent = ui.visuals().selection.stroke.color;
-    let fill = if hovered {
-        ui.visuals().widgets.hovered.bg_fill
-    } else {
-        ui.visuals().extreme_bg_color
+        pal.bg_elevated
     };
     let stroke = if selected {
-        Stroke::new(1.5_f32, accent)
-    } else if hovered {
-        Stroke::new(1.0_f32, accent)
+        Stroke::new(1.5_f32, pal.selection_border)
     } else {
-        Stroke::new(1.0_f32, ui.visuals().widgets.noninteractive.bg_stroke.color)
+        Stroke::new(1.0_f32, pal.border_subtle)
     };
-    ui.painter()
-        .rect(rect, 10.0, fill, stroke, StrokeKind::Inside);
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(tokens::RADIUS_CARD),
+        fill,
+        stroke,
+        StrokeKind::Inside,
+    );
 
     let (icon, title, desc) = labels(lang, mode);
-    let text_color = if enabled {
-        ui.visuals().text_color()
-    } else {
-        ui.visuals().weak_text_color()
-    };
-    let icon_color = if enabled {
-        accent
-    } else {
-        Color32::from_gray(110)
-    };
     ui.scope_builder(
         egui::UiBuilder::new()
-            .max_rect(rect.shrink(14.0))
+            .max_rect(rect.shrink(tokens::SPACE_LG))
             .layout(egui::Layout::top_down(egui::Align::Min)),
         |ui| {
             ui.horizontal(|ui| {
-                paint_icon(ui, icon, 16.0, icon_color);
-                ui.add_space(2.0);
-                ui.label(RichText::new(title).strong().color(text_color));
-                if !enabled {
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(tr(lang, Key::ModeComingNext))
-                            .small()
-                            .color(icon_color),
-                    );
-                }
+                paint_icon(
+                    ui,
+                    icon,
+                    tokens::ICON_MD,
+                    if selected {
+                        pal.text_primary
+                    } else {
+                        pal.text_muted
+                    },
+                );
+                ui.add_space(tokens::SPACE_XS);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(title)
+                            .font(egui::FontId::new(
+                                tokens::FONT_BODY,
+                                crate::fonts::semibold_family(),
+                            ))
+                            .color(pal.text_primary),
+                    )
+                    .truncate(),
+                );
             });
-            ui.add_space(6.0);
-            ui.set_max_width(CARD.x - 28.0);
+            ui.add_space(tokens::SPACE_SM);
+            ui.set_max_width(size.x - tokens::SPACE_LG * 2.0);
             ui.add(
-                egui::Label::new(RichText::new(desc).small().color(text_color))
+                egui::Label::new(RichText::new(desc).small().color(pal.text_muted))
                     .wrap()
                     .selectable(false),
             );
         },
     );
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     resp
 }
 

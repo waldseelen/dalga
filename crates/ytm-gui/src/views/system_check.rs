@@ -1,4 +1,6 @@
-use eframe::egui::{self, RichText};
+//! Calm System Check modal with managed `<data_dir>/bin` auto-installer (clamped for 560×480).
+
+use eframe::egui::{self, CornerRadius, RichText, Stroke};
 
 use crate::app::YtmGuiApp;
 use crate::dep_check::{DepKind, DepStatus, managed_bin_dir};
@@ -6,8 +8,11 @@ use crate::i18n::{Key, ResolvedLang, tr};
 use crate::icons::{Icon, paint_icon};
 use crate::state::WorkerCmd;
 use crate::theme::Palette;
+use crate::tokens;
+use crate::views::buttons;
+use crate::views::tool_frame::{loading_state, title_font};
 
-/// Render the System Check modal window with managed `<data_dir>/bin` auto-installer (Task 30.2).
+/// Render the System Check modal window.
 pub fn show_modal(ctx: &egui::Context, app: &mut YtmGuiApp) {
     if !app.system_check_open {
         return;
@@ -28,58 +33,105 @@ pub fn show_modal(ctx: &egui::Context, app: &mut YtmGuiApp) {
         .dep_statuses
         .iter()
         .any(|d| !d.found && supports_in_app_install(d.kind));
+    let max_w = (ctx.screen_rect().width() - 32.0).clamp(260.0, 560.0);
 
     egui::Window::new(tr(lang, Key::SysTitle))
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .min_width(560.0)
+        .frame(
+            egui::Frame::window(&ctx.style())
+                .fill(pal.bg_floating)
+                .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+                .corner_radius(CornerRadius::same(tokens::RADIUS_OVERLAY))
+                .inner_margin(egui::Margin::symmetric(
+                    tokens::SPACE_XL as i8,
+                    tokens::SPACE_XL as i8,
+                )),
+        )
         .show(ctx, |ui| {
-            ui.label(tr(lang, Key::SysIntro));
+            ui.set_width(max_w);
+            ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tr(lang, Key::SysTitle))
+                        .font(title_font(tokens::FONT_SECTION, ui))
+                        .color(pal.text_primary),
+                )
+                .wrap(),
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(tr(lang, Key::SysIntro))
+                        .small()
+                        .color(pal.text_muted),
+                )
+                .wrap(),
+            );
             if let Some(dir) = managed_bin_dir() {
-                ui.small(format!(
-                    "{} {}",
-                    tr(lang, Key::SysManagedFolder),
-                    dir.display()
-                ));
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "{} {}",
+                            tr(lang, Key::SysManagedFolder),
+                            dir.display()
+                        ))
+                        .small()
+                        .color(pal.text_subtle),
+                    )
+                    .wrap(),
+                );
             }
-            ui.add_space(8.0);
 
             if app.dep_statuses.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tr(lang, Key::SysChecking));
+                loading_state(ui, &pal, tr(lang, Key::SysChecking));
+            }
+            egui::ScrollArea::vertical()
+                .id_salt("sys_check_deps_scroll")
+                .max_height((ctx.screen_rect().height() - 210.0).max(120.0))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = tokens::SPACE_SM;
+                    for dep in &app.dep_statuses {
+                        render_dep_row(
+                            ui,
+                            dep,
+                            (lang, &pal),
+                            busy,
+                            &mut copy_cmd,
+                            &mut install_req,
+                        );
+                    }
                 });
-            }
-            for dep in &app.dep_statuses {
-                render_dep_row(ui, dep, (lang, &pal), busy, &mut copy_cmd, &mut install_req);
-                ui.add_space(crate::tokens::SPACE_SM);
-            }
 
             if let Some(kind) = busy {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tr(lang, Key::SysDownloading).replace("{}", kind.binary_name()));
-                });
+                loading_state(
+                    ui,
+                    &pal,
+                    &tr(lang, Key::SysDownloading).replace("{}", kind.binary_name()),
+                );
             }
 
             ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tr(lang, Key::SysRecheck)).clicked() {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
+                if buttons::secondary(ui, &pal, None, tr(lang, Key::SysRecheck), true).clicked() {
                     recheck = true;
                 }
                 if has_missing_installable
-                    && ui
-                        .add_enabled(
-                            busy.is_none(),
-                            egui::Button::new(tr(lang, Key::SysInstallAll)),
-                        )
-                        .clicked()
+                    && buttons::secondary(
+                        ui,
+                        &pal,
+                        None,
+                        tr(lang, Key::SysInstallAll),
+                        busy.is_none(),
+                    )
+                    .clicked()
                 {
                     install_all = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(tr(lang, Key::SysContinue)).clicked() {
+                    if buttons::primary(ui, &pal, None, tr(lang, Key::SysContinue), true).clicked()
+                    {
                         close_now = true;
                     }
                 });
@@ -136,11 +188,13 @@ fn render_dep_row(
     install_req: &mut Option<DepKind>,
 ) {
     egui::Frame::NONE
-        .fill(ui.visuals().faint_bg_color)
-        .corner_radius(egui::CornerRadius::same(crate::tokens::RADIUS_CONTROL))
-        .inner_margin(egui::Margin::symmetric(10, 8))
+        .fill(pal.bg_elevated)
+        .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+        .corner_radius(CornerRadius::same(tokens::RADIUS_CONTROL))
+        .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
                 let (icon, badge, color) = if dep.found {
                     (Icon::Check, tr(lang, Key::SysFound), pal.status_ok)
                 } else if dep.kind.required() {
@@ -148,8 +202,9 @@ fn render_dep_row(
                 } else {
                     (Icon::Warn, tr(lang, Key::SysOptional), pal.status_warn)
                 };
-                paint_icon(ui, icon, crate::tokens::ICON_INLINE, color);
-                ui.strong(dep.kind.display_name());
+                paint_icon(ui, icon, tokens::ICON_INLINE, color);
+                ui.label(RichText::new(dep.kind.display_name()).color(pal.text_primary));
+                ui.label(RichText::new(badge).small().color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if supports_in_app_install(dep.kind) {
                         let btn_lbl = tr(
@@ -160,28 +215,33 @@ fn render_dep_row(
                                 Key::SysAutoInstall
                             },
                         );
-                        if ui
-                            .add_enabled(busy.is_none(), egui::Button::new(btn_lbl).small())
-                            .clicked()
-                        {
+                        if buttons::quiet(ui, pal, None, btn_lbl, busy.is_none()).clicked() {
                             *install_req = Some(dep.kind);
                         }
                     }
-                    ui.label(RichText::new(badge).small().strong().color(color));
                 });
             });
             if dep.found {
                 let ver = dep.version.as_deref().unwrap_or(tr(lang, Key::SysUnknown));
                 let path = dep.path.as_deref().unwrap_or("-");
-                ui.small(format!(
-                    "{} {ver}  |  {} {path}",
-                    tr(lang, Key::SysVersion),
-                    tr(lang, Key::SysPath)
-                ));
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "{} {ver}  |  {} {path}",
+                            tr(lang, Key::SysVersion),
+                            tr(lang, Key::SysPath)
+                        ))
+                        .small()
+                        .color(pal.text_subtle),
+                    )
+                    .wrap(),
+                );
             } else {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(dep.install_cmd).small().monospace());
-                    if ui.small_button(tr(lang, Key::SysCopy)).clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(dep.install_cmd).small().monospace()).wrap(),
+                    );
+                    if buttons::quiet(ui, pal, None, tr(lang, Key::SysCopy), true).clicked() {
                         *copy_cmd = Some(dep.install_cmd.to_string());
                     }
                 });

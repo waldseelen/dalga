@@ -29,6 +29,7 @@ pub(crate) fn sync_theme_and_input(
     ) {
         ctx.request_repaint();
     }
+    crate::views::tool_frame::stash_context(ctx, app.lang(), &app.theme_state.palette);
     // egui's own hover/collapse/scroll easing follows the same Reduced Motion switch.
     let anim = if app.gui_config.reduced_motion {
         0.0

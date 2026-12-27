@@ -84,10 +84,11 @@ pub fn render_split_pane(
             if let Some(payload) = pane_resp.dnd_hover_payload::<DragTrackPayload>()
                 && payload.source_playlist_id != p.pl.id
             {
+                let pal = crate::views::tool_frame::current_palette(ui);
                 ui.painter().rect_stroke(
                     pane_resp.rect,
                     3.0,
-                    egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(90, 175, 240)),
+                    egui::Stroke::new(2.0_f32, pal.selection_border),
                     egui::StrokeKind::Inside,
                 );
             }
@@ -213,12 +214,13 @@ fn diff_table(
                     }
                 });
                 row.col(|ui| {
+                    let pal = crate::views::tool_frame::current_palette(ui);
                     let (tag, color) = if in_other {
-                        ("=B", egui::Color32::GRAY)
+                        ("=B", pal.text_subtle)
                     } else if is_b {
-                        ("+B", egui::Color32::from_rgb(235, 165, 70))
+                        ("+B", pal.status_warn)
                     } else {
-                        ("+A", egui::Color32::from_rgb(90, 200, 120))
+                        ("+A", pal.status_ok)
                     };
                     ui.colored_label(color, tag);
                 });

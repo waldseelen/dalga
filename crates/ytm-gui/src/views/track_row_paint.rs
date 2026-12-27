@@ -150,8 +150,12 @@ fn paint_inline_meta(
         if leading_sep {
             x += paint_sep(ui, Pos2::new(x, cy), &link_style.font_id, pal.text_subtle);
         }
+        let has_opt_fields =
+            input.fields.media_type || input.fields.availability || input.fields.track_id;
         let max_artist_w = if show_inline_album {
             artists_width(ui, input.artists, &link_style.font_id).min((rect.right() - x) * 0.58)
+        } else if has_opt_fields {
+            artists_width(ui, input.artists, &link_style.font_id).min((rect.right() - x).max(0.0))
         } else {
             (rect.right() - x).max(0.0)
         };
