@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, FontId, RichText};
 use ytm_store::LocalTrack;
 
 #[path = "local_group_row.rs"]
@@ -13,24 +13,33 @@ mod group_row;
 use group_row::{GROUP_ROW_H, render_group_row};
 
 use crate::app::YtmGuiApp;
-use crate::i18n::{Key, ResolvedLang, tr};
-use crate::local_state::{AlbumRow, ArtistRow, favorite_tracks, play_local_items as play_from};
+use crate::i18n::{Key, ResolvedLang, tr, txt};
+use crate::interaction::search_box_with_clear;
+use crate::local_state::{
+    AlbumRow, ArtistRow, LocalSubView, favorite_tracks, play_local_items as play_from,
+};
 use crate::media_source::PlayableItem;
 use crate::play_intent::{ClickIntent, click_intent, is_current_group};
 use crate::play_origin::ListOrigin;
+use crate::reveal::REVEAL_TARGET_TTL;
 use crate::tokens;
-use crate::views::local_library_detail::{LocalDetail, show_detail, show_local_track_rows};
+use crate::views::buttons;
+use crate::views::local_library_detail::{
+    LocalDetail, RowSource, cached_detail_indices, names_match, show_detail, show_local_track_rows,
+};
 use crate::views::track_row_scroll::scroll_rows_with_clearance;
 
 pub(crate) fn show_songs_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
     let pal = app.theme_state.palette;
-    ui.horizontal(|ui| {
-        ui.add(
-            egui::TextEdit::singleline(&mut app.local_lib.filter)
-                .hint_text(tr(lang, Key::LocalFilterHint))
-                .desired_width(300.0),
-        );
-    });
+    let field_w = (ui.available_width() - 8.0).clamp(140.0, 320.0);
+    search_box_with_clear(
+        ui,
+        "local_songs_filter",
+        &mut app.local_lib.filter,
+        tr(lang, Key::LocalFilterHint),
+        field_w,
+        false,
+    );
     ui.add_space(tokens::SPACE_SM);
 
     let all_tracks = Arc::clone(&app.local_lib.tracks);
@@ -39,18 +48,39 @@ pub(crate) fn show_songs_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut Y
         .song_rows
         .rows(&all_tracks, &app.local_lib.filter);
     if filtered.is_empty() {
-        ui.label(RichText::new(tr(lang, Key::LocalNoTracks)).color(pal.text_muted));
+        ui.add_space(tokens::SPACE_XL);
+        ui.label(
+            RichText::new(tr(lang, Key::LocalNoTracks))
+                .font(FontId::proportional(tokens::FONT_BODY))
+                .color(pal.text_muted),
+        );
+        if !app.local_lib.filter.trim().is_empty() {
+            ui.add_space(tokens::SPACE_SM);
+            if buttons::secondary(
+                ui,
+                &pal,
+                None,
+                txt(lang, "Filtreyi temizle", "Clear filter"),
+                true,
+            )
+            .clicked()
+            {
+                app.local_lib.filter.clear();
+            }
+        }
         return;
     }
 
-    let tracks: Vec<&LocalTrack> = filtered.iter().map(|&i| &all_tracks[i]).collect();
     let fields = app.gui_config.inspect_columns.to_track_row_fields();
     show_local_track_rows(
         ui,
         lang,
         &pal,
         "local_songs_rows",
-        &tracks,
+        RowSource::Indexed {
+            all: &all_tracks,
+            indices: &filtered,
+        },
         fields,
         ListOrigin::LocalSongs,
         app,
@@ -62,7 +92,16 @@ pub(crate) fn show_favorites_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &m
     let all_tracks = Arc::clone(&app.local_lib.tracks);
     let favorites = favorite_tracks(&all_tracks, &app.favorite_ids);
     if favorites.is_empty() {
-        ui.label(RichText::new(tr(lang, Key::LocalNoFavorites)).color(pal.text_muted));
+        ui.add_space(tokens::SPACE_XL);
+        ui.label(
+            RichText::new(tr(lang, Key::LocalNoFavorites))
+                .font(FontId::proportional(tokens::FONT_BODY))
+                .color(pal.text_muted),
+        );
+        ui.add_space(tokens::SPACE_SM);
+        if buttons::secondary(ui, &pal, None, tr(lang, Key::LocalSongs), true).clicked() {
+            app.local_lib.sub_view = LocalSubView::Songs;
+        }
         return;
     }
 
@@ -72,7 +111,7 @@ pub(crate) fn show_favorites_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &m
         lang,
         &pal,
         "local_favorites_rows",
-        &favorites,
+        RowSource::Refs(&favorites),
         fields,
         ListOrigin::LocalFavorites,
         app,
@@ -83,37 +122,61 @@ pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut 
     let pal = app.theme_state.palette;
     let all_tracks = Arc::clone(&app.local_lib.tracks);
 
-    // Auto-open album detail when a reveal target targets a local album.
     if let Some(target) = app.reveal.target.as_ref()
         && let ListOrigin::LocalAlbum { album, artist } = &target.list
         && !target.awaiting_load
+        && Instant::now().saturating_duration_since(target.requested_at) < REVEAL_TARGET_TTL
     {
+        let (canon_album, canon_artist) = all_tracks
+            .iter()
+            .find(|t| {
+                names_match(&t.album, album)
+                    && (artist.is_empty() || names_match(&t.artist, artist))
+            })
+            .or_else(|| all_tracks.iter().find(|t| names_match(&t.album, album)))
+            .map_or_else(
+                || (album.clone(), artist.clone()),
+                |t| (t.album.clone(), t.artist.clone()),
+            );
         LocalDetail::open(
             ui.ctx(),
             LocalDetail::Album {
-                album: album.clone(),
-                artist: artist.clone(),
+                album: canon_album,
+                artist: canon_artist,
             },
         );
+        if target.entry.item_id.is_empty() {
+            app.reveal.target = None;
+        }
     }
 
     if let Some(LocalDetail::Album { album, artist }) = LocalDetail::load(ui.ctx()) {
-        let subset: Vec<&LocalTrack> = all_tracks
-            .iter()
-            .filter(|t| t.album == album && (artist.is_empty() || t.artist == artist))
-            .collect();
+        let detail = LocalDetail::Album { album, artist };
+        let indices = cached_detail_indices(ui.ctx(), &all_tracks, &detail);
         show_detail(
             ui,
             lang,
             &pal,
-            &LocalDetail::Album { album, artist },
-            &subset,
+            &detail,
+            RowSource::Indexed {
+                all: &all_tracks,
+                indices: &indices,
+            },
             app,
         );
         return;
     }
 
     let rows = app.local_lib.album_rows.rows(&all_tracks);
+    if rows.is_empty() {
+        ui.add_space(tokens::SPACE_XL);
+        ui.label(
+            RichText::new(txt(lang, "Henüz albüm yok.", "No albums yet."))
+                .font(FontId::proportional(tokens::FONT_BODY))
+                .color(pal.text_muted),
+        );
+        return;
+    }
     let suffix = tr(lang, Key::LocalTracksSuffix);
     let snap = app.player.snapshot();
     let is_playing_state = matches!(snap.state, crate::player::PlayerState::Playing { .. });
@@ -198,31 +261,50 @@ pub(crate) fn show_artists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut
     if let Some(target) = app.reveal.target.as_ref()
         && let ListOrigin::LocalArtist { artist } = &target.list
         && !target.awaiting_load
-        && Instant::now().saturating_duration_since(target.requested_at)
-            < crate::reveal::REVEAL_TARGET_TTL
+        && Instant::now().saturating_duration_since(target.requested_at) < REVEAL_TARGET_TTL
     {
+        let canon_artist = all_tracks
+            .iter()
+            .find(|t| names_match(&t.artist, artist))
+            .map_or_else(|| artist.clone(), |t| t.artist.clone());
         LocalDetail::open(
             ui.ctx(),
             LocalDetail::Artist {
-                artist: artist.clone(),
+                artist: canon_artist,
             },
         );
+        if target.entry.item_id.is_empty() {
+            app.reveal.target = None;
+        }
     }
 
     if let Some(LocalDetail::Artist { artist }) = LocalDetail::load(ui.ctx()) {
-        let subset: Vec<&LocalTrack> = all_tracks.iter().filter(|t| t.artist == artist).collect();
+        let detail = LocalDetail::Artist { artist };
+        let indices = cached_detail_indices(ui.ctx(), &all_tracks, &detail);
         show_detail(
             ui,
             lang,
             &pal,
-            &LocalDetail::Artist { artist },
-            &subset,
+            &detail,
+            RowSource::Indexed {
+                all: &all_tracks,
+                indices: &indices,
+            },
             app,
         );
         return;
     }
 
     let rows = app.local_lib.artist_rows.rows(&all_tracks);
+    if rows.is_empty() {
+        ui.add_space(tokens::SPACE_XL);
+        ui.label(
+            RichText::new(txt(lang, "Henüz sanatçı yok.", "No artists yet."))
+                .font(FontId::proportional(tokens::FONT_BODY))
+                .color(pal.text_muted),
+        );
+        return;
+    }
     let suffix = tr(lang, Key::LocalTracksSuffix);
     let snap = app.player.snapshot();
     let is_playing_state = matches!(snap.state, crate::player::PlayerState::Playing { .. });

@@ -7,9 +7,10 @@ use crate::icons::Icon;
 use crate::theme::Palette;
 use crate::tokens;
 use crate::views::buttons::{IconBtn, icon_button_at};
+use crate::views::layout_helpers::paint_focus_ring;
 
-pub(super) const GROUP_ROW_H: f32 = 48.0;
-const GROUP_COVER_SIZE: f32 = 36.0;
+pub(super) const GROUP_ROW_H: f32 = tokens::ROW_HEIGHT;
+const GROUP_COVER_SIZE: f32 = tokens::ROW_ART_SIZE;
 
 /// Returns `(opened, play_clicked)`.
 #[allow(clippy::too_many_arguments)]
@@ -29,8 +30,13 @@ pub(super) fn render_group_row(
         Vec2::new(ui.available_width(), GROUP_ROW_H),
         egui::Sense::hover(),
     );
+    if !ui.is_rect_visible(rect) {
+        return (false, false);
+    }
     let row_resp = ui.interact(rect, id, egui::Sense::click());
+    let play_id = id.with("play");
     let hovered = row_resp.hovered() || ui.rect_contains_pointer(rect);
+    let focused = row_resp.has_focus() || ui.ctx().memory(|m| m.has_focus(play_id));
     if hovered {
         ui.painter().rect_filled(
             rect,
@@ -38,6 +44,7 @@ pub(super) fn render_group_row(
             pal.bg_hover,
         );
     }
+    paint_focus_ring(ui, &row_resp, pal.focus_ring());
 
     let cover_rect = Rect::from_center_size(
         egui::pos2(
@@ -63,21 +70,25 @@ pub(super) fn render_group_row(
     }
 
     let mut play_clicked = false;
-    if hovered || current {
+    if hovered || focused || current {
         ui.painter()
             .rect_filled(cover_rect, radius, Color32::from_black_alpha(150));
-        if hovered {
+        if hovered || focused {
             let btn = IconBtn {
                 icon: if current && is_playing {
                     Icon::Pause
                 } else {
                     Icon::Play
                 },
-                tooltip: tr(lang, Key::PlayerPlay),
+                tooltip: if current && is_playing {
+                    tr(lang, Key::PlayerPause)
+                } else {
+                    tr(lang, Key::PlayerPlay)
+                },
                 active: false,
                 enabled: true,
             };
-            play_clicked = icon_button_at(ui, cover_rect, id.with("play"), pal, btn).clicked();
+            play_clicked = icon_button_at(ui, cover_rect, play_id, pal, btn).clicked();
         } else {
             let ic = Rect::from_center_size(cover_rect.center(), Vec2::splat(tokens::ICON_MD));
             Icon::Wave
@@ -122,7 +133,8 @@ pub(super) fn render_group_row(
         .selectable(false),
     );
 
-    let opened = !play_clicked && row_resp.clicked();
+    let enter = row_resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let opened = !play_clicked && (row_resp.clicked() || enter);
     if hovered && !play_clicked {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

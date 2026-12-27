@@ -51,7 +51,7 @@ pub fn is_selected_destination(active_tab: GuiTab, browse_target: &str, id: &str
     active_tab == GuiTab::Browse && browse_target == id
 }
 
-/// Show the quiet `Home / Explore / History` tab row inside Home.
+/// Show the quiet `Home / Explore / History` tab row inside Home, centred to `CONTENT_MAX_PAGE`.
 pub fn show(
     ui: &mut egui::Ui,
     pal: &Palette,
@@ -60,18 +60,50 @@ pub fn show(
     browse_target: &str,
 ) -> Option<NavPick> {
     let mut pick = None;
+    let avail_w = ui.available_width();
+    let target_w = avail_w.clamp(160.0, crate::tokens::CONTENT_MAX_PAGE);
+    let pad_left = ((avail_w - target_w) * 0.5).max(0.0);
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = crate::tokens::SPACE_XS;
-        for (id, key) in HOME_TABS {
-            let selected = is_selected_destination(active_tab, browse_target, id);
-            let label = tr(lang, key);
-            if crate::studio_menu::neutral_tab_button(ui, pal, label, selected, label).clicked() {
-                pick = Some(NavPick::Browse(id));
-            }
+        if pad_left > 0.0 {
+            ui.add_space(pad_left);
         }
+        ui.allocate_ui_with_layout(
+            egui::vec2(target_w, crate::tokens::CONTROL_H),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                egui::ScrollArea::horizontal()
+                    .id_salt("home_sub_tabs_scroll")
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = crate::tokens::SPACE_XS;
+                            for (id, key) in HOME_TABS {
+                                let selected =
+                                    is_selected_destination(active_tab, browse_target, id);
+                                let label = tr(lang, key);
+                                if crate::studio_menu::neutral_tab_button(
+                                    ui, pal, label, selected, label,
+                                )
+                                .clicked()
+                                {
+                                    pick = Some(NavPick::Browse(id));
+                                }
+                            }
+                        });
+                    });
+            },
+        );
     });
-    ui.add_space(crate::tokens::SPACE_XS);
-    ui.separator();
+    let sep_y = ui.cursor().top() + crate::tokens::SPACE_XS;
+    let sep_left = ui.max_rect().left() + pad_left;
+    ui.painter().line_segment(
+        [
+            egui::pos2(sep_left, sep_y),
+            egui::pos2(sep_left + target_w, sep_y),
+        ],
+        egui::Stroke::new(1.0_f32, pal.border_subtle),
+    );
+    ui.add_space(crate::tokens::SPACE_MD);
     pick
 }
 

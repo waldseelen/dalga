@@ -2,28 +2,23 @@
 //! with origin-preserving playback, one-shot reveal highlight, and `PLAYER_CLEARANCE`.
 
 use std::path::PathBuf;
-use std::time::Instant;
 
-use eframe::egui::{self, CornerRadius, FontId, Rect, Stroke, Vec2};
-use ytm_store::LocalTrack;
+use eframe::egui::{self, CornerRadius, FontId, Margin, Rect, Stroke, Vec2};
 
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::Icon;
 use crate::local_state::play_local_items;
-use crate::media_source::PlayableItem;
-use crate::play_intent::{ClickIntent, click_intent, is_current_file};
 use crate::play_origin::ListOrigin;
-use crate::reveal::{MetadataLinkTarget, open_track_link};
 use crate::state::WorkerCmd;
 use crate::theme::Palette;
 use crate::tokens;
 use crate::views::buttons;
-use crate::views::inspect_helpers::{fmt_duration_buf, format_duration};
-use crate::views::track_row::{
-    RowPlayState, TrackRowAction, TrackRowFields, TrackRowInput, track_row, track_row_header,
-};
-use crate::views::track_row_scroll::{paint_reveal_highlight, scroll_rows_with_clearance};
+use crate::views::inspect_helpers::format_duration;
+
+#[path = "local_library_rows.rs"]
+mod rows;
+pub(crate) use rows::{RowSource, cached_detail_indices, names_match, show_local_track_rows};
 
 /// Active local detail page stored in `egui::Context` temp data (zero changes to `LocalLibraryState`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,13 +44,13 @@ impl LocalDetail {
     }
 }
 
-/// Render a local Album, Artist, or Playlist track list using [`track_row`].
+/// Render a local Album, Artist, or Playlist track list using [`crate::views::track_row::track_row`].
 pub(crate) fn show_detail(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
     pal: &Palette,
     detail: &LocalDetail,
-    tracks: &[&LocalTrack],
+    tracks: RowSource<'_>,
     app: &mut YtmGuiApp,
 ) {
     let (title, subtitle, origin, can_export) = match detail {
@@ -89,8 +84,14 @@ pub(crate) fn show_detail(
         .filter_map(|t| t.duration_sec.map(u64::from))
         .sum();
     let cover_path = tracks.iter().find_map(|t| t.cover_path.as_deref());
+    let cover_size = if ui.available_width() < 480.0 {
+        64.0
+    } else {
+        88.0
+    };
 
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = tokens::SPACE_MD;
         if buttons::icon_button(
             ui,
             pal,
@@ -102,86 +103,106 @@ pub(crate) fn show_detail(
         .clicked()
         {
             LocalDetail::clear(ui.ctx());
-        }
-        paint_local_cover(ui, cover_path, Vec2::splat(64.0), pal, &mut app.artwork);
-        ui.add_space(tokens::SPACE_SM);
-        ui.vertical(|ui| {
-            ui.label(
-                egui::RichText::new(title)
-                    .font(FontId::new(
-                        tokens::FONT_PAGE_TITLE,
-                        crate::fonts::semibold_family(),
-                    ))
-                    .color(pal.text_primary),
-            );
-            ui.label(
-                egui::RichText::new(format!(
-                    "{subtitle} · {} {} · {}",
-                    tracks.len(),
-                    tr(lang, Key::LocalTracksSuffix),
-                    format_duration(total_secs)
-                ))
-                .font(FontId::proportional(tokens::FONT_SMALL))
-                .color(pal.text_muted),
-            );
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
-                let has = !tracks.is_empty();
-                if buttons::primary(ui, pal, Some(Icon::Play), txt(lang, "Çal", "Play"), has)
-                    .clicked()
-                {
-                    let items: Vec<PlayableItem> = tracks
-                        .iter()
-                        .map(|t| PlayableItem::from_local_track(t))
-                        .collect();
-                    play_local_items(app, items, origin.clone(), 0);
-                }
-                if buttons::secondary(
-                    ui,
-                    pal,
-                    Some(Icon::Shuffle),
-                    txt(lang, "Karıştır", "Shuffle"),
-                    has,
+            if let Some(t) = app.reveal.target.as_ref()
+                && matches!(
+                    t.list,
+                    ListOrigin::LocalAlbum { .. }
+                        | ListOrigin::LocalArtist { .. }
+                        | ListOrigin::LocalPlaylist { .. }
                 )
-                .clicked()
-                {
-                    let items: Vec<PlayableItem> = tracks
-                        .iter()
-                        .map(|t| PlayableItem::from_local_track(t))
-                        .collect();
-                    let seed = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(7, |d| d.as_secs());
-                    if let Some(cur) = app
-                        .play_queue
-                        .start_with_items_from(items, origin.clone(), 0, 1)
-                        .cloned()
-                    {
-                        app.play_queue.toggle_shuffle(seed);
-                        crate::playback_ops::start_playing_item(&cur, app);
-                    }
-                }
-                if can_export {
-                    let out = app.local_lib.export_path.trim().to_string();
-                    if buttons::quiet(
-                        ui,
-                        pal,
-                        Some(Icon::Download),
-                        tr(lang, Key::LocalExportM3u8),
-                        !out.is_empty(),
+            {
+                app.reveal.target = None;
+            }
+        }
+        paint_local_cover(
+            ui,
+            cover_path,
+            Vec2::splat(cover_size),
+            pal,
+            &mut app.artwork,
+        );
+        let info_w = (ui.available_width() - tokens::SPACE_SM).max(120.0);
+        ui.allocate_ui_with_layout(
+            Vec2::new(info_w, cover_size),
+            egui::Layout::bottom_up(egui::Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = tokens::SPACE_XS;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(ui.available_width(), tokens::PRIMARY_BTN_H),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
+                        let has = tracks.len() > 0;
+                        if buttons::primary(
+                            ui,
+                            pal,
+                            Some(Icon::Play),
+                            txt(lang, "Çal", "Play"),
+                            has,
+                        )
+                        .clicked()
+                        {
+                            play_local_items(app, tracks.to_playable_vec(), origin.clone(), 0);
+                        }
+                        if buttons::secondary(
+                            ui,
+                            pal,
+                            Some(Icon::Shuffle),
+                            txt(lang, "Karıştır", "Shuffle"),
+                            has,
+                        )
+                        .clicked()
+                        {
+                            let seed = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map_or(7, |d| d.as_secs());
+                            if let Some(cur) = app
+                                .play_queue
+                                .start_with_items_from(
+                                    tracks.to_playable_vec(),
+                                    origin.clone(),
+                                    0,
+                                    1,
+                                )
+                                .cloned()
+                            {
+                                app.play_queue.toggle_shuffle(seed);
+                                crate::playback_ops::start_playing_item(&cur, app);
+                            }
+                        }
+                        if can_export {
+                            show_playlist_export_menu(ui, lang, pal, &tracks, app);
+                        }
+                    },
+                );
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!(
+                            "{subtitle} · {} {} · {}",
+                            tracks.len(),
+                            tr(lang, Key::LocalTracksSuffix),
+                            format_duration(total_secs)
+                        ))
+                        .font(FontId::proportional(tokens::FONT_SMALL))
+                        .color(pal.text_muted),
                     )
-                    .clicked()
-                    {
-                        let _ = app.cmd_tx.send(WorkerCmd::LocalExportPlaylistM3u8 {
-                            path: PathBuf::from(out),
-                            track_paths: tracks.iter().map(|t| t.path.clone()).collect(),
-                        });
-                    }
-                }
-            });
-        });
+                    .truncate(),
+                );
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(title)
+                            .font(FontId::new(
+                                tokens::FONT_PAGE_TITLE,
+                                crate::fonts::semibold_family(),
+                            ))
+                            .color(pal.text_primary),
+                    )
+                    .truncate(),
+                );
+            },
+        );
     });
-    ui.add_space(tokens::SPACE_SM);
+    ui.add_space(tokens::SPACE_MD);
 
     let fields = app.gui_config.inspect_columns.to_track_row_fields();
     show_local_track_rows(
@@ -196,139 +217,61 @@ pub(crate) fn show_detail(
     );
 }
 
-/// Shared V4 track row renderer for local songs, favorites, album/artist details, and playlists.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn show_local_track_rows(
+fn show_playlist_export_menu(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
     pal: &Palette,
-    id_salt: impl std::hash::Hash,
-    tracks: &[&LocalTrack],
-    fields: TrackRowFields,
-    origin: ListOrigin,
+    tracks: &RowSource<'_>,
     app: &mut YtmGuiApp,
 ) {
-    let now = Instant::now();
-    let mut scroll_to = None;
-    let mut highlight_row = None;
-    // Only built while a reveal is active, never on an ordinary frame.
-    let path_ids = || -> Vec<&str> { tracks.iter().map(|t| t.path.as_str()).collect() };
-
-    if let Some(target) = app.reveal.consume_matching(now, |o| o == &origin)
-        && let Some(idx) = target.entry.find_in_ids(&path_ids())
-    {
-        scroll_to = Some(idx);
-        highlight_row = Some(idx);
-        ui.ctx()
-            .request_repaint_after(crate::reveal::REVEAL_HIGHLIGHT_DURATION);
-    } else if let Some((entry, remaining)) = app.reveal.active_highlight(now, |o| o == &origin) {
-        highlight_row = entry.find_in_ids(&path_ids());
-        ui.ctx().request_repaint_after(remaining);
+    let resp = buttons::icon_button(ui, pal, Icon::More, txt(lang, "Diğer", "More"), false, true);
+    let popup_id = ui.make_persistent_id("local_detail_more_menu");
+    if resp.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(popup_id));
     }
-
-    let snap = app.player.snapshot();
-    let is_playing_state = matches!(snap.state, crate::player::PlayerState::Playing { .. });
-    let current_src = snap.current_source.clone();
-
-    track_row_header(ui, pal, lang, fields, true);
-
-    let mut play_idx: Option<usize> = None;
-    let mut toggle_pause = false;
-    let mut open_link: Option<(PlayableItem, MetadataLinkTarget)> = None;
-
-    scroll_rows_with_clearance(
+    egui::popup_below_widget(
         ui,
-        id_salt,
-        fields.row_height(),
-        tracks.len(),
-        scroll_to,
-        tokens::PLAYER_CLEARANCE,
-        |ui, range| {
-            let mut dur_buf = [0u8; 16];
-            for idx in range {
-                let t = &tracks[idx];
-                let current = is_current_file(current_src.as_ref(), &t.path);
-                let play_state = if !current {
-                    RowPlayState::Idle
-                } else if is_playing_state {
-                    RowPlayState::Playing
-                } else {
-                    RowPlayState::Paused
-                };
-                let artwork_id = if fields.cover {
-                    t.cover_path
-                        .as_deref()
-                        .and_then(|p| app.artwork.texture_for(ui.ctx(), p))
-                        .map(egui::TextureHandle::id)
-                } else {
-                    None
-                };
-                let artists = [t.artist.as_str()];
-                let row_in = TrackRowInput {
-                    id: egui::Id::new(("local_v4_row", idx, &t.path)),
-                    number: Some(idx + 1),
-                    artwork: artwork_id,
-                    title: &t.title,
-                    artists: &artists,
-                    album: (!t.album.is_empty()).then_some(t.album.as_str()),
-                    duration: t
-                        .duration_sec
-                        .map(|d| fmt_duration_buf(u64::from(d), &mut dur_buf)),
-                    media_type: Some("Local"),
-                    track_id: Some(t.path.as_str()),
-                    play_state,
-                    unavailable: false,
-                    selected: false,
-                    fields,
-                };
-                let out = track_row(ui, pal, lang, &row_in);
-                if highlight_row == Some(idx) {
-                    paint_reveal_highlight(ui, out.response.rect, pal);
-                }
-                match out.action {
-                    TrackRowAction::None
-                    | TrackRowAction::RowClicked { .. }
-                    | TrackRowAction::MenuRequested => {}
-                    TrackRowAction::PlayPause => {
-                        if current {
-                            toggle_pause = true;
-                        } else {
-                            play_idx = Some(idx);
-                        }
-                    }
-                    TrackRowAction::RowDoubleClicked => {
-                        play_idx = Some(idx);
-                    }
-                    TrackRowAction::ArtistClicked(i) => {
-                        open_link = Some((
-                            PlayableItem::from_local_track(t),
-                            MetadataLinkTarget::Artist(i),
-                        ));
-                    }
-                    TrackRowAction::AlbumClicked => {
-                        open_link =
-                            Some((PlayableItem::from_local_track(t), MetadataLinkTarget::Album));
-                    }
-                }
+        popup_id,
+        &resp,
+        egui::PopupCloseBehavior::CloseOnClickOutside,
+        |ui| {
+            ui.set_min_width(220.0);
+            ui.label(
+                egui::RichText::new(tr(lang, Key::LocalExportM3u8))
+                    .font(FontId::proportional(tokens::FONT_SMALL))
+                    .color(pal.text_muted),
+            );
+            ui.add_space(tokens::SPACE_XS);
+            ui.add(
+                egui::TextEdit::singleline(&mut app.local_lib.export_path)
+                    .hint_text("/path/to/local.m3u8")
+                    .margin(Margin {
+                        left: 8,
+                        right: 8,
+                        top: 4,
+                        bottom: 4,
+                    })
+                    .desired_width(196.0),
+            );
+            ui.add_space(tokens::SPACE_SM);
+            let out = app.local_lib.export_path.trim().to_string();
+            if buttons::secondary(
+                ui,
+                pal,
+                Some(Icon::Download),
+                tr(lang, Key::LocalExportM3u8),
+                !out.is_empty(),
+            )
+            .clicked()
+            {
+                let _ = app.cmd_tx.send(WorkerCmd::LocalExportPlaylistM3u8 {
+                    path: PathBuf::from(out),
+                    track_paths: tracks.iter().map(|t| t.path.clone()).collect(),
+                });
+                ui.memory_mut(|m| m.close_popup());
             }
         },
     );
-
-    if toggle_pause {
-        crate::transport::play_pause(app);
-    } else if let Some(idx) = play_idx {
-        let current = is_current_file(snap.current_source.as_ref(), &tracks[idx].path);
-        if click_intent(current, &snap.state) == ClickIntent::Play || !current {
-            let items: Vec<PlayableItem> = tracks
-                .iter()
-                .map(|t| PlayableItem::from_local_track(t))
-                .collect();
-            play_local_items(app, items, origin, idx);
-        }
-    }
-    if let Some((item, target)) = open_link {
-        open_track_link(&item, target, app);
-    }
 }
 
 pub(crate) fn paint_local_cover(
