@@ -360,4 +360,31 @@ fn nav_history_search_cache_is_bounded() {
         )
         .is_some()
     );
+
+    // Oversized single page is never retained in cache.
+    let huge_tracks: Vec<ytm_core::Track> = (0..=SEARCH_CACHE_MAX_ITEMS_PER_PAGE)
+        .map(|i| ytm_core::Track {
+            video_id: format!("v-{i}"),
+            set_video_id: None,
+            position: i,
+            title: "t".into(),
+            artists: Vec::new(),
+            album: None,
+            duration_sec: None,
+            release_year: None,
+            music_video_type: ytm_core::MusicVideoType::AudioTrack,
+            availability: ytm_core::TrackAvailability::Available,
+            thumbnail_url: None,
+        })
+        .collect();
+    nav.cache_search(
+        "huge",
+        SearchFilter::Top,
+        SearchPage {
+            tracks: huge_tracks,
+            cards: Vec::new(),
+            continuation: None,
+        },
+    );
+    assert!(nav.cached_search("huge", SearchFilter::Top).is_none());
 }

@@ -194,3 +194,79 @@ fn library_search_rows_keep_each_tracks_own_playlist_origin() {
     let second_pl = app.play_queue.current_origin().unwrap().list.clone();
     assert_ne!(first_pl, second_pl);
 }
+
+#[test]
+fn clicking_local_album_in_search_sets_albums_subview_and_local_detail() {
+    let ctx = setup_ctx(1.0);
+    ctx.enable_accesskit();
+    let (tx, _rx) = mpsc::channel();
+    let (_evt_tx, evt_rx) = mpsc::channel();
+    let mut app =
+        crate::app::YtmGuiApp::init_with_channels(tx, evt_rx, "./backups".to_string(), None);
+    app.gui_config.app_mode = Some(crate::state::AppMode::LocalMusic);
+    app.local_lib.sub_view = crate::local_state::LocalSubView::Songs;
+    app.local_lib.tracks = vec![LocalTrack {
+        path: "/m/night.flac".into(),
+        mtime: 1,
+        title: "Track One".into(),
+        artist: "Nora".into(),
+        album: "Night Album".into(),
+        duration_sec: Some(180),
+        track_number: Some(1),
+        cover_path: None,
+    }]
+    .into();
+    app.search_controller.query = "night".into();
+    app.catalog_query = "night".into();
+    app.catalog_filter = SearchFilter::Albums;
+
+    let first = ctx.run(raw(1000.0, 800.0, Vec::new()), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = crate::views::search::show_tab(ui, &mut app);
+        });
+    });
+    let pos_opt = first
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .and_then(|u| {
+            u.nodes.iter().find_map(|(_, n)| {
+                let lbl = n.label().or_else(|| n.value())?;
+                (lbl == "Night Album")
+                    .then(|| n.bounds().map(|r| (r.x0 + 80.0, (r.y0 + r.y1) * 0.5)))
+                    .flatten()
+            })
+        })
+        .expect("local album row bounds");
+    let pos = egui::pos2(pos_opt.0 as f32, pos_opt.1 as f32);
+    let click = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let _ = ctx.run(
+        raw(
+            1000.0,
+            800.0,
+            vec![egui::Event::PointerMoved(pos), click(true), click(false)],
+        ),
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let _ = crate::views::search::show_tab(ui, &mut app);
+            });
+        },
+    );
+    assert_eq!(app.active_tab, crate::state::GuiTab::LocalLibrary);
+    assert_eq!(
+        app.local_lib.sub_view,
+        crate::local_state::LocalSubView::Albums
+    );
+    assert_eq!(
+        crate::views::local_library_detail::LocalDetail::load(&ctx),
+        Some(crate::views::local_library_detail::LocalDetail::Album {
+            album: "Night Album".into(),
+            artist: "Nora".into(),
+        })
+    );
+}

@@ -160,8 +160,10 @@ pub(crate) fn catalog_search_loaded(
                 existing.tracks.extend(page.tracks);
                 existing.cards.extend(page.cards);
                 existing.continuation = page.continuation;
-                app.nav_history
-                    .cache_search(&query, filter, existing.clone());
+                if crate::nav_history::search_page_within_item_cap(existing) {
+                    app.nav_history
+                        .cache_search(&query, filter, existing.clone());
+                }
             } else {
                 app.nav_history.cache_search(&query, filter, page.clone());
                 app.catalog_results = AsyncState::Ready(page);

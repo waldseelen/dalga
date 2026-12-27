@@ -254,13 +254,13 @@ pub fn reveal_entry(item: &PlayableItem, origin: &PlayOrigin, app: &mut YtmGuiAp
             if is_ready && let Some(page) = app.catalog_results.data() {
                 if origin.entry.find_in_track_slice(&page.tracks).is_some() {
                     app.catalog_query = trimmed.to_string();
+                    app.search_controller.restore_query(trimmed);
                     app.active_tab = GuiTab::Search;
                     app.reveal.target = Some(mk_target(item, origin, now, false));
                 } else {
                     open_track_link(item, MetadataLinkTarget::Artist(0), app);
                 }
-            } else {
-                search_catalog_for(trimmed, app);
+            } else if search_catalog_for(trimmed, app) {
                 app.reveal.target = Some(mk_target(item, origin, now, true));
             }
         }

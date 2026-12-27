@@ -128,13 +128,16 @@ pub struct SearchPageCtx<'a> {
 
 /// Render the unified Search page (no second search field; results follow the top bar query).
 pub fn show(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> Vec<PlayAction> {
-    show_with_origins(ui, ctx).0
+    show_with_origins(ui, ctx).actions
 }
 
-pub(crate) fn show_with_origins(
-    ui: &mut egui::Ui,
-    ctx: SearchPageCtx<'_>,
-) -> (Vec<PlayAction>, Option<PlayWithOrigins>) {
+pub(crate) struct SearchPageOutput {
+    pub actions: Vec<PlayAction>,
+    pub mixed_play: Option<PlayWithOrigins>,
+    pub open_local: Option<LocalDetail>,
+}
+
+pub(crate) fn show_with_origins(ui: &mut egui::Ui, ctx: SearchPageCtx<'_>) -> SearchPageOutput {
     let mut actions = Vec::new();
     let mut play_with_origins = None;
     let active_query = ctx.search.query.trim().to_string();
@@ -309,11 +312,16 @@ pub(crate) fn show_with_origins(
             let _ = ctx.cmd_tx.send(WorkerCmd::LoadPlaylist(pid));
         }
     }
+    let open_local_out = open_local.clone();
     if let Some(detail) = open_local {
         LocalDetail::open(ui.ctx(), detail);
         *ctx.active_tab = GuiTab::LocalLibrary;
     }
-    (actions, play_with_origins)
+    SearchPageOutput {
+        actions,
+        mixed_play: play_with_origins,
+        open_local: open_local_out,
+    }
 }
 
 /// Render the unified Search tab directly from `YtmGuiApp` (keeps `tab_router.rs` concise).
@@ -334,7 +342,7 @@ pub fn show_tab(ui: &mut egui::Ui, app: &mut crate::app::YtmGuiApp) -> Vec<PlayA
         _ => None,
     });
     let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
-    let (actions, mixed_play) = show_with_origins(
+    let out = show_with_origins(
         ui,
         SearchPageCtx {
             lang,
@@ -364,7 +372,14 @@ pub fn show_tab(ui: &mut egui::Ui, app: &mut crate::app::YtmGuiApp) -> Vec<PlayA
             cmd_tx: &app.cmd_tx,
         },
     );
-    if let Some(req) = mixed_play {
+    if let Some(detail) = out.open_local {
+        app.local_lib.sub_view = match detail {
+            LocalDetail::Album { .. } => crate::local_state::LocalSubView::Albums,
+            LocalDetail::Artist { .. } => crate::local_state::LocalSubView::Artists,
+            LocalDetail::Playlist { .. } => crate::local_state::LocalSubView::Playlists,
+        };
+    }
+    if let Some(req) = out.mixed_play {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(7, |d| d.as_secs());
@@ -376,7 +391,7 @@ pub fn show_tab(ui: &mut egui::Ui, app: &mut crate::app::YtmGuiApp) -> Vec<PlayA
             crate::playback_ops::start_playing_item(&item, app);
         }
     }
-    actions
+    out.actions
 }
 
 #[cfg(test)]

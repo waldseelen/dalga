@@ -14,6 +14,46 @@ pub(crate) use crate::views::local_library_detail::LocalDetail;
 
 /// Maximum number of recently fetched search result pages kept for instant Back/Forward.
 pub const SEARCH_HISTORY_CACHE_CAP: usize = 8;
+/// Maximum combined tracks + cards stored in a single cached search page.
+pub const SEARCH_CACHE_MAX_ITEMS_PER_PAGE: usize = 200;
+/// Maximum combined tracks + cards retained across the entire search history cache.
+pub const SEARCH_CACHE_MAX_TOTAL_ITEMS: usize = 600;
+/// Approximate byte ceiling across the entire search history cache (1 MiB).
+pub const SEARCH_CACHE_MAX_TOTAL_BYTES: usize = 1_048_576;
+
+pub(crate) fn search_page_within_item_cap(page: &SearchPage) -> bool {
+    page.tracks.len().saturating_add(page.cards.len()) <= SEARCH_CACHE_MAX_ITEMS_PER_PAGE
+}
+
+fn approx_search_page_bytes(page: &SearchPage) -> usize {
+    let tracks_b: usize = page
+        .tracks
+        .iter()
+        .map(|t| {
+            64 + t.video_id.len()
+                + t.title.len()
+                + t.artists
+                    .iter()
+                    .map(|a| a.name.len() + a.browse_id.as_ref().map_or(0, String::len))
+                    .sum::<usize>()
+                + t.album.as_ref().map_or(0, |a| a.name.len())
+                + t.thumbnail_url.as_ref().map_or(0, String::len)
+        })
+        .sum();
+    let cards_b: usize = page
+        .cards
+        .iter()
+        .map(|c| {
+            64 + c.title.len()
+                + c.subtitle.len()
+                + c.browse_id.as_ref().map_or(0, String::len)
+                + c.thumbnail_url.as_ref().map_or(0, String::len)
+        })
+        .sum();
+    tracks_b
+        .saturating_add(cards_b)
+        .saturating_add(page.continuation.as_ref().map_or(0, String::len))
+}
 
 /// Snapshot of current navigation target for Back/Forward mouse and keyboard gestures.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,14 +151,35 @@ impl NavHistory {
 
     pub fn cache_search(&mut self, query: &str, filter: SearchFilter, page: SearchPage) {
         let key = (query.trim().to_string(), filter);
-        if key.0.is_empty() {
+        if key.0.is_empty()
+            || !search_page_within_item_cap(&page)
+            || approx_search_page_bytes(&page) > SEARCH_CACHE_MAX_TOTAL_BYTES
+        {
+            self.search_cache.retain(|(k, _)| *k != key);
             return;
         }
         self.search_cache.retain(|(k, _)| *k != key);
         self.search_cache.push_back((key, page));
-        while self.search_cache.len() > SEARCH_HISTORY_CACHE_CAP {
-            self.search_cache.pop_front();
+        while self.search_cache.len() > SEARCH_HISTORY_CACHE_CAP
+            || self.search_cache_totals().0 > SEARCH_CACHE_MAX_TOTAL_ITEMS
+            || self.search_cache_totals().1 > SEARCH_CACHE_MAX_TOTAL_BYTES
+        {
+            if self.search_cache.pop_front().is_none() {
+                break;
+            }
         }
+    }
+
+    fn search_cache_totals(&self) -> (usize, usize) {
+        self.search_cache
+            .iter()
+            .fold((0usize, 0usize), |(i, b), (_, p)| {
+                (
+                    i.saturating_add(p.tracks.len())
+                        .saturating_add(p.cards.len()),
+                    b.saturating_add(approx_search_page_bytes(p)),
+                )
+            })
     }
 
     #[must_use]

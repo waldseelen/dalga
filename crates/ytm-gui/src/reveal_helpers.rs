@@ -62,15 +62,25 @@ pub(super) fn browse_contains_entry(page: &BrowsePage, entry: &EntryKey) -> bool
         .any(|s| entry.find_in_track_slice(&s.tracks).is_some())
 }
 
-pub(super) fn search_catalog_for(query: &str, app: &mut YtmGuiApp) {
+pub(super) fn search_catalog_for(query: &str, app: &mut YtmGuiApp) -> bool {
     let q = query.trim();
     if q.is_empty() {
-        return;
+        return false;
     }
+    let uses_youtube =
+        crate::sidebar_mode::SourceScope::from_app_mode(app.gui_config.app_mode).uses_youtube();
     app.catalog_query = q.to_string();
+    app.search_controller.restore_query(q);
     app.active_tab = GuiTab::Search;
+    if !uses_youtube || app.no_account {
+        app.search_controller.clear_catalog();
+        app.catalog_results = crate::state::AsyncState::Idle;
+        return false;
+    }
     app.search_controller.start_catalog(q, app.catalog_filter);
+    app.open_youtube_if_shown();
     app.search_controller.send_catalog(&app.cmd_tx);
+    true
 }
 
 pub(super) fn open_artist_or_title_fallback(
