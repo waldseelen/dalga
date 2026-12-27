@@ -33,11 +33,14 @@ pub enum Scene {
     LocalArtists(usize),
     /// An open local playlist holding every tenth library track.
     LocalPlaylist(usize),
+    /// Lyrics panel displaying `n` word-timed lines.
+    LyricsWordTimed(usize),
 }
 
 pub struct BenchApp {
     app: YtmGuiApp,
     ctx: egui::Context,
+    scene: Scene,
     // Keeps both worker channels open, as in the running app.
     _worker: (Receiver<WorkerCmd>, Sender<WorkerEvent>),
 }
@@ -103,6 +106,7 @@ impl BenchApp {
         Self {
             app,
             ctx,
+            scene,
             _worker: (cmd_rx, evt_tx),
         }
     }
@@ -117,9 +121,14 @@ impl BenchApp {
             ..Default::default()
         };
         let app = &mut self.app;
+        let scene = self.scene;
         let _ = self.ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                crate::tab_router::show_central_panel(ui, app);
+                if matches!(scene, Scene::LyricsWordTimed(_)) {
+                    crate::views::lyrics_panel::show_lyrics_section(ui, app);
+                } else {
+                    crate::tab_router::show_central_panel(ui, app);
+                }
             });
         });
     }
@@ -212,6 +221,42 @@ fn apply(app: &mut YtmGuiApp, scene: Scene) {
                     .map(|i| format!("/music/{i}.flac"))
                     .collect(),
             }];
+        }
+        Scene::LyricsWordTimed(n) => {
+            app.active_tab = GuiTab::QueueLyrics;
+            let t = track(0);
+            app.play_queue.start_with(vec![t], 0, 1);
+            let lines: Vec<ytm_core::RichLine> = (0..n)
+                .map(|i| {
+                    let start = (i as u64) * 3_000;
+                    let words = (0..6)
+                        .map(|w| ytm_core::TimedWord {
+                            start_ms: start + w * 400,
+                            end_ms: start + w * 400 + 380,
+                            text: format!("word{w} "),
+                        })
+                        .collect();
+                    ytm_core::RichLine {
+                        start_ms: start,
+                        end_ms: start + 2_800,
+                        text: format!("Line {i} word0 word1 word2 word3 word4 word5"),
+                        words,
+                        kind: ytm_core::LineKind::Lyric,
+                    }
+                })
+                .collect();
+            let payload = ytm_core::LyricsPayload::Rich(ytm_core::RichLyrics {
+                lines,
+                is_instrumental: false,
+                source_provider: Some(ytm_core::LyricsProvider::Lrclib),
+            });
+            app.lyrics_ui.seed_loaded(
+                "video000000",
+                ytm_core::LyricsProvider::Lrclib,
+                payload.clone(),
+            );
+            app.lyrics_payload = AsyncState::Ready(Some(payload));
+            app.player.seek_absolute(300.0);
         }
     }
 }

@@ -1,26 +1,99 @@
-//! Pure state and row maths of the lyrics panel (no egui).
+//! Per-track UI state and candidate selection for the V2 lyrics panel.
 
 use ytm_core::lyrics::selection::payload_quality;
-use ytm_core::{LineKind, LyricsPayload, LyricsProvider, TimedWord, cycle_pin};
+use ytm_core::{LyricsPayload, LyricsProvider};
 
-use crate::i18n::Key;
+#[path = "lyrics_model_math.rs"]
+mod math;
+
+pub(in crate::views) use math::{
+    Row, TimedView, active_line_target_offset, detect_external_seek, interlude_text_and_tick,
+    is_offline_error, is_radio_source, ms_until_next_word, plain_copy_text, repaint_delay_ms,
+    scroll_anim_offset, seek_target_sec, source_key, sung_prefix_len,
+};
+#[cfg(test)]
+pub(in crate::views) use math::{active_row, rows};
+
+/// Animation and scroll-tracking state owned by [`LyricsUi`].
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct ScrollState {
+    pub(super) offset_y: Option<f32>,
+    pub(super) anim_from_y: f32,
+    pub(super) anim_target_y: f32,
+    pub(super) anim_start_t: f64,
+    pub(super) anim_active: bool,
+    pub(super) last_max_offset: f32,
+    pub(super) last_playback_ms: Option<u64>,
+    pub(super) last_frame_t: Option<f64>,
+}
+
+impl ScrollState {
+    pub(super) const fn stop_anim(&mut self) {
+        self.anim_active = false;
+    }
+
+    pub(super) fn start_or_snap(&mut self, target_y: f32, now_t: f64, reduced_motion: bool) -> f32 {
+        let current = self.offset_y.unwrap_or(target_y);
+        if reduced_motion || (target_y - current).abs() <= 1.0 {
+            self.offset_y = Some(target_y);
+            self.anim_from_y = target_y;
+            self.anim_target_y = target_y;
+            self.anim_active = false;
+            return target_y;
+        }
+        if self.anim_active && (self.anim_target_y - target_y).abs() <= 1.0 {
+            let (y, running) = scroll_anim_offset(
+                self.anim_from_y,
+                self.anim_target_y,
+                now_t - self.anim_start_t,
+                false,
+            );
+            self.offset_y = Some(y);
+            self.anim_active = running;
+            return y;
+        }
+        self.anim_from_y = current;
+        self.anim_target_y = target_y;
+        self.anim_start_t = now_t;
+        self.anim_active = true;
+        current
+    }
+
+    pub(super) fn tick(&mut self, now_t: f64, reduced_motion: bool) -> Option<f32> {
+        if !self.anim_active {
+            return None;
+        }
+        let (y, running) = scroll_anim_offset(
+            self.anim_from_y,
+            self.anim_target_y,
+            now_t - self.anim_start_t,
+            reduced_motion,
+        );
+        self.offset_y = Some(y);
+        self.anim_active = running;
+        Some(y)
+    }
+}
 
 /// Per-track UI state of the lyrics panel.
 #[derive(Debug, Default)]
 pub struct LyricsUi {
-    /// Track this state belongs to; a different current track resets everything.
     pub(super) video_id: Option<String>,
     pub(crate) offset_ms: i64,
     pub(super) account_free_requested: bool,
     pub(super) ytm_requested: bool,
-    /// Next account-free request asks LRCLIB even when synced lyrics are cached (Reload).
     pub(super) force_lookup: bool,
     pub(super) scroll_paused: bool,
     pub(super) last_active: Option<usize>,
+    /// Bumped whenever the displayed payload changes so layout caches stay exact.
+    pub(super) payload_rev: u64,
     /// One payload per source that answered for this track (at most one per provider).
     pub(super) candidates: Vec<(LyricsProvider, LyricsPayload)>,
+    /// Every source that has returned an answer (found, empty, or error) for this track.
+    pub(super) tried: Vec<LyricsProvider>,
     /// Source the user pinned for this track; `None` = automatic.
     pub(super) pin: Option<LyricsProvider>,
+    pub(super) scroll: ScrollState,
 }
 
 /// What happened to the lyrics scroll position this frame.
@@ -42,19 +115,36 @@ impl LyricsUi {
         }
     }
 
+    /// Seed an already-loaded payload (used by `bench_scenes` and headless tests).
+    pub(crate) fn seed_loaded(
+        &mut self,
+        video_id: &str,
+        provider: LyricsProvider,
+        payload: LyricsPayload,
+    ) {
+        self.reset_for(Some(video_id));
+        self.account_free_requested = true;
+        self.ytm_requested = true;
+        self.offer(provider, payload);
+    }
+
     pub(super) fn reset_for(&mut self, video_id: Option<&str>) {
+        let next_rev = self.payload_rev.wrapping_add(1);
         *self = Self {
             video_id: video_id.map(str::to_string),
+            payload_rev: next_rev,
             ..Self::default()
         };
     }
 
     pub(crate) const fn on_scroll(&mut self, event: ScrollEvent) {
         match event {
-            ScrollEvent::UserScrolled => self.scroll_paused = true,
+            ScrollEvent::UserScrolled => {
+                self.scroll_paused = true;
+                self.scroll.stop_anim();
+            }
             ScrollEvent::Resume => {
                 self.scroll_paused = false;
-                // Forces one scroll-to-active on the next frame.
                 self.last_active = None;
             }
         }
@@ -67,14 +157,21 @@ impl LyricsUi {
             && !matches!((self.last_active, active), (Some(a), Some(b)) if a == b)
     }
 
+    pub(super) fn record_tried(&mut self, provider: LyricsProvider) {
+        if !self.tried.contains(&provider) {
+            self.tried.push(provider);
+        }
+    }
+
     /// Record a source's answer, replacing an earlier answer from the same source.
     pub(super) fn offer(&mut self, provider: LyricsProvider, payload: LyricsPayload) {
+        self.record_tried(provider);
         self.candidates.retain(|(p, _)| *p != provider);
         self.candidates.push((provider, payload));
     }
 
     /// Automatic order, best first: a user file always wins, then timing quality, then rank.
-    fn ordered(&self) -> Vec<&(LyricsProvider, LyricsPayload)> {
+    pub(super) fn ordered(&self) -> Vec<&(LyricsProvider, LyricsPayload)> {
         let mut all: Vec<_> = self.candidates.iter().collect();
         all.sort_by_key(|(p, payload)| {
             std::cmp::Reverse((
@@ -94,114 +191,30 @@ impl LyricsUi {
             .or_else(|| ordered.first().copied())
     }
 
-    /// `true` when more than one source answered (the cycler has somewhere to go).
+    #[cfg(test)]
     pub(super) fn can_cycle(&self) -> bool {
         self.candidates.len() > 1
     }
 
-    /// Pin after one press of the source cycler (`Auto -> next best -> ... -> Auto`).
+    #[cfg(test)]
     pub(super) fn next_pin(&self) -> Option<LyricsProvider> {
         let available: Vec<LyricsProvider> = self.ordered().iter().map(|(p, _)| *p).collect();
-        cycle_pin(self.pin, self.selected().map(|(p, _)| *p), &available)
+        ytm_core::cycle_pin(self.pin, self.selected().map(|(p, _)| *p), &available)
     }
-}
 
-/// One renderable row, borrowed from either timed payload shape.
-pub(super) struct Row<'a> {
-    pub(super) start_ms: u64,
-    pub(super) text: &'a str,
-    pub(super) words: &'a [TimedWord],
-    pub(super) interlude: bool,
-}
-
-pub(super) fn rows(payload: &LyricsPayload) -> Vec<Row<'_>> {
-    match payload {
-        LyricsPayload::Synced(lines) => lines
-            .iter()
-            .map(|l| Row {
-                start_ms: l.start_ms,
-                text: &l.text,
-                words: &[],
-                interlude: false,
-            })
-            .collect(),
-        LyricsPayload::Rich(rich) => rich
-            .lines
-            .iter()
-            .map(|l| Row {
-                start_ms: l.start_ms,
-                text: &l.text,
-                words: &l.words,
-                interlude: l.kind == LineKind::Interlude,
-            })
-            .collect(),
-        LyricsPayload::Plain(_) => Vec::new(),
-    }
-}
-
-/// Index of the last row that has started at `pos_ms`, and ms until the next row starts.
-pub(super) fn active_row(rows: &[Row<'_>], pos_ms: u64) -> (Option<usize>, Option<u64>) {
-    let next = rows.partition_point(|r| r.start_ms <= pos_ms);
-    let until = rows.get(next).map(|r| r.start_ms.saturating_sub(pos_ms));
-    (next.checked_sub(1), until)
-}
-
-/// Byte length of the part of `text` already sung at `pos_ms`, on a char boundary. Words are
-/// located in `text` in order, so provider whitespace differences never shift the split; a word
-/// that cannot be found ends the sweep where it stands.
-pub(super) fn sung_prefix_len(text: &str, words: &[TimedWord], pos_ms: u64) -> usize {
-    let mut cursor = 0;
-    for word in words {
-        if word.start_ms > pos_ms {
-            break;
+    /// Providers that were tried or requested when reporting "no lyrics found".
+    pub(super) fn tried_providers(&self) -> Vec<LyricsProvider> {
+        let mut list = self.tried.clone();
+        if self.account_free_requested {
+            for p in [LyricsProvider::LocalFile, LyricsProvider::Lrclib] {
+                if !list.contains(&p) {
+                    list.push(p);
+                }
+            }
         }
-        let needle = word.text.trim();
-        if needle.is_empty() {
-            continue;
+        if self.ytm_requested && !list.contains(&LyricsProvider::YouTubeMusic) {
+            list.push(LyricsProvider::YouTubeMusic);
         }
-        let Some(found) = text[cursor..].find(needle) else {
-            break;
-        };
-        cursor += found + needle.len();
+        list
     }
-    cursor
-}
-
-/// Ms until the sung prefix grows (next word start), if the row has word timing.
-pub(super) fn ms_until_next_word(words: &[TimedWord], pos_ms: u64) -> Option<u64> {
-    words
-        .get(words.partition_point(|w| w.start_ms <= pos_ms))
-        .map(|w| w.start_ms.saturating_sub(pos_ms))
-}
-
-/// Playback position (seconds) that puts lyric time `start_ms` on screen given the offset.
-pub(super) fn seek_target_sec(start_ms: u64, offset_ms: i64) -> f64 {
-    let ms = i128::from(start_ms) + i128::from(offset_ms);
-    ms.max(0) as f64 / 1000.0
-}
-
-pub(super) const fn source_key(provider: LyricsProvider) -> Key {
-    match provider {
-        LyricsProvider::Lrclib => Key::LyricsSourceLrclib,
-        LyricsProvider::YouTubeCaptions => Key::LyricsSourceCaptions,
-        LyricsProvider::LocalFile => Key::LyricsSourceLocal,
-        LyricsProvider::YouTubeMusic => Key::LyricsSourceYtm,
-    }
-}
-
-/// Longest wait between repaints while a timed line is pending (matches the playback tick).
-const MAX_REPAINT_MS: u64 = 500;
-
-/// Delay until the next timed-lyrics repaint, or `None` when no repaint should be scheduled:
-/// nothing pending, playback not running, or the window is minimized / in the background (the
-/// frame loop's own >= 1500 ms background tick still catches up the highlight).
-pub(super) fn repaint_delay_ms(
-    until_next_change_ms: Option<u64>,
-    playing: bool,
-    window_active: bool,
-) -> Option<u64> {
-    (playing && window_active)
-        .then_some(until_next_change_ms)
-        .flatten()
-        .map(|ms| ms.clamp(16, MAX_REPAINT_MS))
 }
