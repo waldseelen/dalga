@@ -58,7 +58,7 @@ impl YtmGuiApp {
             && matches!(self.library, AsyncState::Idle)
             && !self.no_account;
         if skipped
-            && self.active_tab.requires_account()
+            && (self.active_tab.requires_account() || self.search_controller.has_unsent_catalog())
             && self.cmd_tx.send(WorkerCmd::OpenYouTube).is_ok()
         {
             let loading = tr(self.lang(), Key::BrowseLoading).to_string();
@@ -77,6 +77,9 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
             if app.gui_config.app_mode.is_none()
                 && let Some(mode) = cfg.app_mode
             {
+                if !mode.yt_enabled() {
+                    app.catalog_filter = ytm_core::SearchFilter::Top;
+                }
                 crate::last_view::open(app, mode, cfg.last_view.as_deref());
             }
             app.mutation_policy = cfg.mutation_policy;

@@ -345,3 +345,6 @@ fn browse_history_cache_is_bounded() {
             .is_some()
     );
 }
+
+#[path = "reveal_search_tests.rs"]
+mod search_tests;

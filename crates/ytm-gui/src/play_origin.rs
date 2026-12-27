@@ -233,6 +233,23 @@ pub(crate) fn origins_for_tracks(tracks: &[Track], list: &ListOrigin) -> Vec<Pla
         .collect()
 }
 
+/// Build per-entry origins for tracks gathered from different YouTube playlists.
+#[must_use]
+pub(crate) fn origins_for_playlist_tracks(entries: &[(String, Track)]) -> Vec<PlayOrigin> {
+    entries
+        .iter()
+        .map(|(playlist_id, track)| {
+            PlayOrigin::for_track(
+                ListOrigin::YouTubePlaylist {
+                    playlist_id: playlist_id.clone(),
+                },
+                track,
+                track.position,
+            )
+        })
+        .collect()
+}
+
 /// Build per-entry origins for a list of multi-source items played from `list`.
 #[must_use]
 pub(crate) fn origins_for_items(items: &[PlayableItem], list: &ListOrigin) -> Vec<PlayOrigin> {

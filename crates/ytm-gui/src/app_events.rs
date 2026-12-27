@@ -327,31 +327,12 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                 app.batch_progress = None;
             }
         }
-        WorkerEvent::CatalogSearchResults { query, filter, .. }
-            if !app.search_controller.is_current_catalog(&query, filter) => {}
-        WorkerEvent::CatalogSearchResults { append, result, .. } => match result {
-            Ok(page) => {
-                app.search_controller.catalog_started = false;
-                app.search_controller.catalog_more = false;
-                app.search_controller.catalog_more_error = None;
-                if append && let AsyncState::Ready(existing) = &mut app.catalog_results {
-                    existing.tracks.extend(page.tracks);
-                    existing.cards.extend(page.cards);
-                    existing.continuation = page.continuation;
-                } else {
-                    app.catalog_results = AsyncState::Ready(page);
-                }
-            }
-            // The page on screen stays; error stays inside the YouTube section with Retry (V8).
-            Err(e) if append => {
-                app.search_controller.catalog_more = false;
-                app.search_controller.catalog_more_error = Some(e);
-            }
-            Err(e) => {
-                app.search_controller.catalog_started = false;
-                app.catalog_results = AsyncState::Failed(e);
-            }
-        },
+        WorkerEvent::CatalogSearchResults {
+            query,
+            filter,
+            append,
+            result,
+        } => crate::app_events_browse::catalog_search_loaded(app, query, filter, append, result),
         WorkerEvent::BrowseContinuationLoaded { browse_id, result } => match result {
             Ok(more) => {
                 if let AsyncState::Ready(page) = &mut app.browse_state

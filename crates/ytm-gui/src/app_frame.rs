@@ -81,7 +81,7 @@ pub(crate) fn sync_theme_and_input(
         app.open_current_track_in_youtube(true);
     }
     if let Some(entry) = input_out.nav_entry {
-        crate::navigation::apply_nav_entry(entry, app);
+        crate::nav_history::apply_nav_entry_with_ctx(entry, app, Some(ctx));
     }
     if let Some(url) = app.pending_copy_url.take() {
         ctx.copy_text(url);
@@ -200,7 +200,7 @@ pub(crate) fn finish_frame(
     );
     app.focus_search_once = false;
     if !navigated_via_history {
-        crate::navigation::record_current_view(app);
+        crate::nav_history::record_current_view_with_ctx(app, Some(ctx));
     }
 
     crate::overlays::show_drop_prompt(

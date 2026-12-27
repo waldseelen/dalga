@@ -182,6 +182,7 @@ pub(crate) fn render_youtube_section(ui: &mut egui::Ui, ctx: YoutubeSectionCtx<'
                         now,
                         ui.ctx(),
                     );
+                    let mut unused_mixed = None;
                     let mut env = TrackRowEnv {
                         lang: ctx.lang,
                         pal: ctx.pal,
@@ -194,6 +195,7 @@ pub(crate) fn render_youtube_section(ui: &mut egui::Ui, ctx: YoutubeSectionCtx<'
                         artwork: ctx.artwork,
                         toast: ctx.toast,
                         actions: ctx.actions,
+                        play_with_origins: &mut unused_mixed,
                     };
                     for (idx, t) in page.tracks.iter().enumerate() {
                         let meta = TrackRowMeta {
@@ -244,7 +246,8 @@ fn resolve_search_reveal(
     now: std::time::Instant,
     ctx: &egui::Context,
 ) -> (Option<usize>, Option<usize>) {
-    let matches = |o: &ListOrigin| matches!(o, ListOrigin::Search { query: q } if q == query);
+    let matches =
+        |o: &ListOrigin| matches!(o, ListOrigin::Search { query: q } if q.trim() == query);
     if let Some(target) = reveal.consume_matching(now, matches)
         && let Some(idx) = target.entry.find_in_track_slice(tracks)
     {
