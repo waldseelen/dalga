@@ -5,6 +5,16 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Nothing left to install on Windows:** the archive contains `mpv`, `yt-dlp`, `ffmpeg`, `deno` and `aria2`. A small `-lite` archive without them is there too.
+- **The browser extension** is in every archive (`extension/` folder).
+
+### Changed
+
+- **Tools on the system PATH are used first**, then Dalga's own copies. System Check says which one is in use.
+- **First start:** System Check only opens when a required tool is missing.
+
 ## [v0.10.0] — 2026-12-27
 
 ### Added

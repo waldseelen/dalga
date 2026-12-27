@@ -98,6 +98,7 @@ ytm-cli (`dalga-cli` + Ratatui TUI)                        ──┼──> ytm-
 ## 4. Runtime & Cross-Platform Invariants
 
 - **3-Lane Worker:** UI never blocks on HTTP, `yt-dlp`, `wl-paste`, or SQLite writes; `MutationSerial` enforces `Snapshot -> Pre-flight Drift Check -> Chunked POST -> Read-Back FetchManifest`.
+- **Runtime tools:** `dep_paths.rs` (system `PATH` first, then the newer of the managed and the shipped copy; `PATH` for child processes), `dep_check.rs` (versions), `dep_probe.rs`, `dep_installer.rs`. `packaging/windows-tools.json` pins what `scripts/package-windows.ps1` puts into the Windows archive.
 - **Wayland Safety:** `lib.rs` disables blocking GL `vsync` on Linux Wayland (`WAYLAND_DISPLAY`) so `eglSwapBuffers` never stalls Hyprland `xdg_wm_base.ping` on hidden workspaces; `app_events.rs` & `player_ipc.rs` throttle `time-pos` repaints (`200ms` active -> `1500ms` unfocused/minimized).
 - **Credential Safety:** `auth_store.rs` reads/writes `0600` `auth.json` directly and never spawns `secret-tool` unless `YTM_USE_SECRET_SERVICE=1` is set (avoids GNOME Keyring modal prompts on autologin desktops).
 

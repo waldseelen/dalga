@@ -92,7 +92,7 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
                 app.mode_picker_open = true;
             } else if !cfg.system_check_done {
                 // First-run system check waits until a mode has been chosen.
-                app.system_check_open = true;
+                let _ = app.cmd_tx.send(WorkerCmd::DetectDeps);
             }
             if !cfg.watched_folders.is_empty() {
                 request_local_index_and_favorites(app);
@@ -104,8 +104,9 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
             app.tray_ctrl
                 .set_enabled(app.gui_config.tray_enabled, app.egui_ctx.clone());
             // First run: the system check follows the mode choice.
-            app.system_check_open |=
-                app.gui_config.app_mode.is_some() && !app.gui_config.system_check_done;
+            if app.gui_config.app_mode.is_some() && !app.gui_config.system_check_done {
+                let _ = app.cmd_tx.send(WorkerCmd::DetectDeps);
+            }
             if folders_changed {
                 request_local_index_and_favorites(app);
             }
@@ -196,7 +197,10 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
                 app.favorite_ids.insert(format!("file:{p}"));
             }
         }
-        WorkerEvent::DepStatuses(statuses) => app.dep_statuses = statuses,
+        WorkerEvent::DepStatuses(statuses) => {
+            app.dep_statuses = statuses;
+            finish_first_run_check(app);
+        }
         WorkerEvent::DependencyInstalled { kind, result } => {
             app.dep_installing = None;
             let _ = app.cmd_tx.send(WorkerCmd::DetectDeps);
@@ -272,4 +276,57 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
 pub(crate) fn request_local_index_and_favorites(app: &YtmGuiApp) {
     let _ = app.cmd_tx.send(WorkerCmd::LocalLoadIndex);
     let _ = app.cmd_tx.send(WorkerCmd::LocalLoadFavorites);
+}
+
+/// First run: show the System Check only when a required tool is missing.
+fn finish_first_run_check(app: &mut YtmGuiApp) {
+    if app.gui_config.system_check_done || app.gui_config.app_mode.is_none() {
+        return;
+    }
+    if app
+        .dep_statuses
+        .iter()
+        .any(|d| d.kind.required() && !d.found)
+    {
+        app.system_check_open = true;
+    } else {
+        app.gui_config.system_check_done = true;
+        let _ = app
+            .cmd_tx
+            .send(WorkerCmd::UpdateGuiConfig(app.gui_config.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dep_check::{DepKind, DepStatus};
+
+    #[test]
+    fn first_run_opens_system_check_only_when_a_required_tool_is_missing() {
+        for (missing, opens) in [
+            (None, false),
+            (Some(DepKind::Aria2c), false),
+            (Some(DepKind::Mpv), true),
+        ] {
+            let (tx, _keep_tx) = std::sync::mpsc::channel();
+            let (_keep_rx, rx) = std::sync::mpsc::channel();
+            let mut app = YtmGuiApp::init_with_channels(tx, rx, "./backups".into(), None);
+            app.gui_config.app_mode = Some(crate::state::AppMode::YouTubeMusic);
+            app.dep_statuses = DepKind::ALL
+                .into_iter()
+                .map(|kind| DepStatus {
+                    kind,
+                    found: missing != Some(kind),
+                    path: None,
+                    from_system: false,
+                    version: None,
+                    install_cmd: "",
+                })
+                .collect();
+            finish_first_run_check(&mut app);
+            assert_eq!(app.system_check_open, opens, "{missing:?}");
+            assert_eq!(app.gui_config.system_check_done, !opens, "{missing:?}");
+        }
+    }
 }

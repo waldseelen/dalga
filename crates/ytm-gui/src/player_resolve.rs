@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::auth_store::{AudioQuality, runtime_cookie_dir};
-use crate::dep_check::{DepKind, managed_bin_dir, resolve_tool_binary};
+use crate::dep_check::DepKind;
+use crate::dep_paths::resolve_tool_binary;
 use crate::player_preload::{ANON_AUDIO_CLIENTS, ResolveRequest, SIGNED_IN_CLIENTS};
 use crate::process_util::{BoundedRunError, run_bounded, silent_std_command};
 
@@ -74,16 +75,8 @@ pub(crate) fn resolve_direct_audio_url(
     let args = build_preload_args(video_id, jar_path, request.quality);
     let mut cmd = silent_std_command(&ytdlp_bin);
     cmd.args(&args);
-    if let Some(bin_dir) = managed_bin_dir()
-        && bin_dir.is_dir()
-    {
-        let mut paths = vec![bin_dir];
-        if let Some(existing) = std::env::var_os("PATH") {
-            paths.extend(std::env::split_paths(&existing));
-        }
-        if let Ok(joined) = std::env::join_paths(paths) {
-            cmd.env("PATH", joined);
-        }
+    if let Some(path) = crate::dep_paths::child_path() {
+        cmd.env("PATH", path);
     }
     let output = match run_bounded(cmd, PRELOAD_TIMEOUT, cancel) {
         Ok(output) => output,

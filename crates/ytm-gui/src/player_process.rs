@@ -163,7 +163,7 @@ pub(crate) fn build_mpv_args(
         format!("--log-file={}", log_path.display()),
         format!("--input-ipc-server={ipc_endpoint}"),
     ]);
-    if let Some(ytdlp) = crate::dep_check::resolve_tool_binary(crate::dep_check::DepKind::YtDlp) {
+    if let Some(ytdlp) = crate::dep_paths::resolve_tool_binary(crate::dep_check::DepKind::YtDlp) {
         args.push(format!("--script-opts=ytdl_hook-ytdl_path={ytdlp}"));
     }
     // Anonymous playback must keep yt-dlp's default clients: forcing `player_client=android`
@@ -211,17 +211,8 @@ fn spawn_mpv(
     );
     let mut cmd = silent_std_command(&mpv_bin);
     cmd.args(&args).stdout(Stdio::null()).stderr(Stdio::null());
-    // Prepend Dalga's managed `<data_dir>/bin` to child PATH so mpv discovers managed yt-dlp/ffmpeg.
-    if let Some(bin_dir) = crate::dep_check::managed_bin_dir()
-        && bin_dir.is_dir()
-    {
-        let mut paths = vec![bin_dir];
-        if let Some(existing) = std::env::var_os("PATH") {
-            paths.extend(std::env::split_paths(&existing));
-        }
-        if let Ok(joined) = std::env::join_paths(paths) {
-            cmd.env("PATH", joined);
-        }
+    if let Some(path) = crate::dep_paths::child_path() {
+        cmd.env("PATH", path);
     }
     let mut child = cmd
         .spawn()

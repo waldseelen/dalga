@@ -77,7 +77,7 @@ pub(crate) fn cleanup_ipc_endpoint(endpoint: &str) {
 
 #[must_use]
 pub fn resolve_mpv_binary() -> String {
-    if let Some(found) = crate::dep_check::resolve_tool_binary(crate::dep_check::DepKind::Mpv) {
+    if let Some(found) = crate::dep_paths::resolve_tool_binary(crate::dep_check::DepKind::Mpv) {
         return found;
     }
     #[cfg(unix)]

@@ -1,0 +1,155 @@
+{
+  "tools": [
+    {
+      "name": "mpv",
+      "version": "20261210-git-afd386480c",
+      "date": "2026-12-10",
+      "license": "GPL-2.0-or-later (this build links GPL-3.0 parts)",
+      "home": "https://github.com/shinchiro/mpv-winbuild-cmake",
+      "downloads": [
+        {
+          "url": "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-x86_64-20261210-git-afd386480c.7z",
+          "sha256": "f91b579ecbbf620c7dcd4de100e5a79589fb5ea224e9d2e95c78c792d5eea63a",
+          "take": {
+            "mpv.exe": "bin/mpv.exe",
+            "d3dcompiler_43.dll": "bin/d3dcompiler_43.dll"
+          }
+        },
+        {
+          "url": "https://raw.githubusercontent.com/mpv-player/mpv/afd386480c/LICENSE.GPL",
+          "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+          "take": {
+            ".": "licenses/mpv/LICENSE.GPL"
+          }
+        },
+        {
+          "url": "https://raw.githubusercontent.com/mpv-player/mpv/afd386480c/Copyright",
+          "sha256": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23",
+          "take": {
+            ".": "licenses/mpv/Copyright"
+          }
+        }
+      ],
+      "sources": [
+        {
+          "file": "mpv-afd386480c.tar.gz",
+          "url": "https://github.com/mpv-player/mpv/archive/afd386480c.tar.gz"
+        },
+        {
+          "file": "mpv-winbuild-cmake-20261210.tar.gz",
+          "url": "https://github.com/shinchiro/mpv-winbuild-cmake/archive/refs/tags/20261210.tar.gz"
+        }
+      ]
+    },
+    {
+      "name": "ffmpeg",
+      "version": "9.1",
+      "date": "2026-11-20",
+      "license": "GPL-3.0",
+      "home": "https://www.gyan.dev/ffmpeg/builds/",
+      "downloads": [
+        {
+          "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.7z",
+          "sha256": "835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c",
+          "take": {
+            "ffmpeg-9.1-essentials_build/bin/ffmpeg.exe": "bin/ffmpeg.exe",
+            "ffmpeg-9.1-essentials_build/bin/ffprobe.exe": "bin/ffprobe.exe",
+            "ffmpeg-9.1-essentials_build/LICENSE": "licenses/ffmpeg/LICENSE",
+            "ffmpeg-9.1-essentials_build/README.txt": "licenses/ffmpeg/README.txt"
+          }
+        }
+      ],
+      "sources": [
+        {
+          "file": "ffmpeg-74e4393595.tar.gz",
+          "url": "https://github.com/FFmpeg/FFmpeg/archive/74e4393595.tar.gz"
+        }
+      ]
+    },
+    {
+      "name": "yt-dlp",
+      "version": "2026.12.12",
+      "date": "2026-12-13",
+      "license": "Unlicense (bundled parts: see THIRD_PARTY_LICENSES.txt)",
+      "home": "https://github.com/yt-dlp/yt-dlp",
+      "downloads": [
+        {
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
+          "sha256": "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6",
+          "take": {
+            ".": "bin/yt-dlp.exe"
+          }
+        },
+        {
+          "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.12.12/LICENSE",
+          "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c",
+          "take": {
+            ".": "licenses/yt-dlp/LICENSE"
+          }
+        },
+        {
+          "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.12.12/THIRD_PARTY_LICENSES.txt",
+          "sha256": "510233b06ab5222b087d3384ac82ee3f369fde9991fb71e08175d88b72383584",
+          "take": {
+            ".": "licenses/yt-dlp/THIRD_PARTY_LICENSES.txt"
+          }
+        }
+      ],
+      "sources": [
+        {
+          "file": "yt-dlp-2026.12.12.tar.gz",
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.tar.gz"
+        }
+      ]
+    },
+    {
+      "name": "deno",
+      "version": "2.9.10",
+      "date": "2026-12-22",
+      "license": "MIT",
+      "home": "https://github.com/denoland/deno",
+      "downloads": [
+        {
+          "url": "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip",
+          "sha256": "a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d",
+          "take": {
+            "deno.exe": "bin/deno.exe"
+          }
+        },
+        {
+          "url": "https://raw.githubusercontent.com/denoland/deno/v2.9.10/LICENSE.md",
+          "sha256": "f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588",
+          "take": {
+            ".": "licenses/deno/LICENSE.md"
+          }
+        }
+      ],
+      "sources": []
+    },
+    {
+      "name": "aria2",
+      "version": "1.37.0",
+      "date": "2023-11-15",
+      "license": "GPL-2.0-or-later with OpenSSL exception",
+      "home": "https://github.com/aria2/aria2",
+      "downloads": [
+        {
+          "url": "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip",
+          "sha256": "67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288",
+          "take": {
+            "aria2-1.37.0-win-64bit-build1/aria2c.exe": "bin/aria2c.exe",
+            "aria2-1.37.0-win-64bit-build1/COPYING": "licenses/aria2/COPYING",
+            "aria2-1.37.0-win-64bit-build1/LICENSE.OpenSSL": "licenses/aria2/LICENSE.OpenSSL",
+            "aria2-1.37.0-win-64bit-build1/README.mingw": "licenses/aria2/README.mingw"
+          }
+        }
+      ],
+      "sources": [
+        {
+          "file": "aria2-1.37.0.tar.xz",
+          "url": "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz"
+        }
+      ]
+    }
+  ]
+}

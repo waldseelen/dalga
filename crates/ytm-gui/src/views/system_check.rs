@@ -3,8 +3,9 @@
 use eframe::egui::{self, CornerRadius, RichText, Stroke};
 
 use crate::app::YtmGuiApp;
-use crate::dep_check::{DepKind, DepStatus, managed_bin_dir};
-use crate::i18n::{Key, ResolvedLang, tr};
+use crate::dep_check::{DepKind, DepStatus};
+use crate::dep_paths::managed_bin_dir;
+use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::{Icon, paint_icon};
 use crate::state::WorkerCmd;
 use crate::theme::Palette;
@@ -206,7 +207,7 @@ fn render_dep_row(
                 ui.label(RichText::new(dep.kind.display_name()).color(pal.text_primary));
                 ui.label(RichText::new(badge).small().color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if supports_in_app_install(dep.kind) {
+                    if supports_in_app_install(dep.kind) && !dep.from_system {
                         let btn_lbl = tr(
                             lang,
                             if dep.found {
@@ -236,6 +237,20 @@ fn render_dep_row(
                     )
                     .wrap(),
                 );
+                if dep.from_system {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(txt(
+                                lang,
+                                "Sistemdeki kopya kullanılıyor. Nereden kurduysan oradan güncelle.",
+                                "Using the copy on your system PATH. Update it where you installed it.",
+                            ))
+                            .small()
+                            .color(pal.text_subtle),
+                        )
+                        .wrap(),
+                    );
+                }
             } else {
                 ui.horizontal_wrapped(|ui| {
                     ui.add(

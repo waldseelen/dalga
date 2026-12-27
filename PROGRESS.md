@@ -4,6 +4,14 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-27 — Runtime tools and extension in the archives (local, not released)
+
+- **Pinned:** mpv 20261210 (afd386480c), yt-dlp 2026.12.12, ffmpeg 9.1, deno 2.9.10, aria2 1.37.0. Local package: full 222 MB, lite 27 MB, sources 32 MB.
+- **Gates:** fmt and clippy `--all-targets -D warnings` exit 0; no source file over 400 lines; 784 passed, 1 failed: the single-instance lock test (the owner's Dalga was running).
+- **Checked live:** the unpacked archive with an empty profile, `PATH` reduced to Windows' own folders and the Registry lookup switched off for the test build: all five tools found in `bin/`, no System Check window, an anonymous YouTube track started after 1.4 s and kept playing. yt-dlp reported `JS runtimes: deno-2.9.10`.
+- **Not verified:** a second computer; the packaging step on the GitHub runner (it unpacks with 7z there, with `tar.exe` here); an in-app yt-dlp update over the shipped copy (only the choice between them is tested); a torrent download.
+- **Known limit:** the sources archive has mpv, its build scripts, ffmpeg, yt-dlp and aria2 themselves; libraries linked into the mpv and ffmpeg builds are named by those build scripts and `licenses/`, not copied.
+
 ## 2026-12-27 — `v0.10.0`: lyrics (owner asked for the fixes, push and release)
 
 - **Release:** `master` at `541cc94`, tag `v0.10.0`, run 52112763980 green on Ubuntu and Windows on the first try. Both archives were downloaded and match `SHA256SUMS.txt`.

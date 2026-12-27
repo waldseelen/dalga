@@ -91,6 +91,7 @@ fn failed_statuses() -> Vec<DepStatus> {
             kind,
             found: false,
             path: None,
+            from_system: false,
             version: None,
             install_cmd: install_command_for(kind, is_windows),
         })

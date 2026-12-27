@@ -17,7 +17,7 @@ Legend: `[ ]` open · `[x]` done. Every task ends with `verify:` checks that mus
 | K3 | **Video:** mpv in a separate borderless video window (YT Music video version, local video files, Watch URLs); single mpv instance, no double playback. Embedded libmpv render is deferred. |
 | K4 | **Local library:** watched folders, tags + embedded covers via `lofty` into SQLite, unified search box, drag-and-drop open, "Open with" registration, local playlists with M3U8 export (never mixed with YT Music playlists). |
 | K5 | **Source abstraction first:** `MediaSource` + `PlayableItem` drive player, queue, session restore and MPRIS. `Track` stays YouTube-specific; saved sessions stay backward compatible via serde defaults. |
-| K6 | **Dependencies not bundled:** `mpv`, `yt-dlp`, `ffmpeg` are all required system dependencies, detected by System Check (with pure-Rust in-app portable install on Windows). |
+| K6 | **Runtime tools:** the Windows archive ships pinned `mpv`, `yt-dlp`, `ffmpeg`, `deno`, `aria2c` as separate programs in `bin/`, plus the browser extension (owner decision, replaces "not bundled"). The system `PATH` is used first. A `-lite` archive has no tools. Linux uses its package manager. |
 | G1 | **Inherited gates:** `cargo fmt --check`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, no `.rs` file > 400 lines, zero new `#[allow(...)]`, no emoji in UI strings. |
 | H-D1 | **Source isolation:** likes, add-to-playlist, and `SyncQueue` staging exist only for `MediaSource::YouTube`. Radio and Local never touch YT Music state. |
 | H-D2 | **Schema sequence:** radio tables `v5`, `local_favorites` `v6`, `download_jobs` `v7`, Phase 6 Lyrics v2 `v8`. |
