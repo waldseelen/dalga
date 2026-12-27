@@ -194,3 +194,53 @@ fn mini_player_radio_shows_live_badge_without_seek_duration() {
     shapes.iter().for_each(|s| texts(&s.shape, &mut seen));
     assert!(seen.iter().any(|(t, _)| t == "LIVE"), "{seen:?}");
 }
+
+#[test]
+fn mini_player_lyrics_strip_respects_off_switch_and_keeps_height_stable() {
+    let mut app = app_with(MiniPlayerMode::Compact, "Short Title");
+    load_lyrics(&mut app);
+    app.gui_config.mini_player_lyrics_strip = false;
+    let ctx = egui::Context::default();
+    egui_extras::install_image_loaders(&ctx);
+    crate::fonts::install(&ctx);
+    crate::theme::apply_theme(&ctx, true, 1.0);
+    let mut shapes = Vec::new();
+    for _ in 0..3 {
+        let size = app.mini_player.desired_size(None);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        shapes = ctx.run(input, |ctx| mini_panel(ctx, ctx, &mut app)).shapes;
+    }
+    let mut seen = Vec::new();
+    shapes.iter().for_each(|s| texts(&s.shape, &mut seen));
+    assert!(!seen.iter().any(|(t, _)| t == "Here they come"), "{seen:?}");
+
+    app.gui_config.mini_player_lyrics_strip = true;
+    let mut h1 = 0.0;
+    for _ in 0..3 {
+        let size = app.mini_player.desired_size(None);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| mini_panel(ctx, ctx, &mut app));
+        h1 = app.mini_player.content_height.unwrap_or(0.0);
+    }
+    app.player.seek_absolute(1.5);
+    let mut h2 = 0.0;
+    for _ in 0..3 {
+        let size = app.mini_player.desired_size(None);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| mini_panel(ctx, ctx, &mut app));
+        h2 = app.mini_player.content_height.unwrap_or(0.0);
+    }
+    assert!(
+        (h1 - h2).abs() < 0.5,
+        "lyrics line change must not resize mini player: {h1} vs {h2}"
+    );
+}

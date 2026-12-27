@@ -1,19 +1,14 @@
 use std::time::Instant;
 
 use eframe::egui;
-use ytm_core::{PlaylistPrivacy, Track};
+use ytm_core::Track;
 
 use crate::app::YtmGuiApp;
 use crate::i18n::txt;
-use crate::icons::Icon;
 use crate::interaction::{auto_scroll_on_drag, paint_drag_ghost};
-use crate::navigation::ToastState;
-use crate::play_queue::RepeatMode;
 use crate::playback_ops::{PlayAction, start_playing_item};
 use crate::reveal::MetadataLinkTarget;
-use crate::sync_queue::StagedOp;
 use crate::tokens;
-use crate::views::buttons;
 use crate::views::context_menu::{
     ContextMenuEnv, ContextTarget, QueueContextExtras, attach_context_menu_ex,
 };
@@ -21,28 +16,59 @@ use crate::views::inspect_helpers::fmt_duration_buf;
 use crate::views::track_row::{RowPlayState, TrackRowAction, TrackRowInput, track_row};
 use crate::views::track_row_scroll::{paint_reveal_highlight, scroll_rows_with_clearance};
 
+#[path = "queue_lyrics_header.rs"]
+mod header;
+use header::{NarrowTab, load_narrow_tab, render_queue_header, render_tab_bar, store_narrow_tab};
+
 const LYRICS_MIN_WIDTH: f32 = 240.0;
 const QUEUE_MIN_WIDTH: f32 = 320.0;
+/// Width (pt) below which Queue & Lyrics switches from split columns to two tabs.
+pub(crate) const SPLIT_BELOW_WIDTH: f32 = 700.0;
 
 #[derive(Clone, Copy)]
 struct QueueDragPayload {
     from_idx: usize,
 }
 
-/// Render live Play Queue management alongside InnerTube Lyrics panel.
+/// Render live Play Queue management alongside the V2 Lyrics panel.
+/// Below [`SPLIT_BELOW_WIDTH`], shows Queue and Lyrics as two tabs.
 pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<PlayAction> {
     let mut actions = Vec::new();
     let avail = ui.available_width();
+    if avail < SPLIT_BELOW_WIDTH {
+        let active = load_narrow_tab(ui.ctx());
+        let next = render_tab_bar(ui, app, active);
+        if next != active {
+            store_narrow_tab(ui.ctx(), next);
+        }
+        match next {
+            NarrowTab::Queue => actions.extend(show_queue_section(ui, app)),
+            NarrowTab::Lyrics => crate::views::lyrics_panel::show_lyrics_section(ui, app),
+        }
+        return actions;
+    }
+
+    let panel_bg = app.theme_state.palette.bg_panel;
+    let right_frame = egui::Frame::side_top_panel(ui.style())
+        .fill(panel_bg)
+        .inner_margin(egui::Margin::symmetric(12, 6));
     egui::SidePanel::right("queue_lyrics_split")
+        .frame(right_frame)
         .resizable(true)
         .default_width((avail * 0.45).max(LYRICS_MIN_WIDTH))
         .width_range(LYRICS_MIN_WIDTH..=(avail - QUEUE_MIN_WIDTH).max(LYRICS_MIN_WIDTH))
         .show_inside(ui, |ui| {
-            crate::views::lyrics_panel::show_lyrics_section(ui, app);
+            crate::views::lyrics_panel::show_lyrics_section_with_bg(ui, app, panel_bg);
         });
-    egui::CentralPanel::default().show_inside(ui, |ui| {
-        actions.extend(show_queue_section(ui, app));
-    });
+    egui::CentralPanel::default()
+        .frame(
+            egui::Frame::central_panel(ui.style())
+                .fill(app.theme_state.palette.bg_canvas)
+                .inner_margin(egui::Margin::symmetric(8, 6)),
+        )
+        .show_inside(ui, |ui| {
+            actions.extend(show_queue_section(ui, app));
+        });
     actions
 }
 
@@ -55,99 +81,7 @@ pub(crate) fn show_queue_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) -> Vec<
     let lang = app.lang();
     let pal = app.theme_state.palette;
 
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = tokens::SPACE_SM;
-        let heading = txt(lang, "Çalma Sırası", "Play Queue");
-        ui.label(
-            egui::RichText::new(format!("{heading} ({})", app.play_queue.tracks().len()))
-                .font(egui::FontId::new(
-                    tokens::FONT_SECTION,
-                    crate::fonts::semibold_family(),
-                ))
-                .color(pal.text_primary),
-        );
-        if buttons::icon_button(
-            ui,
-            &pal,
-            Icon::Shuffle,
-            txt(lang, "Karışık", "Shuffle"),
-            app.play_queue.is_shuffle(),
-            true,
-        )
-        .clicked()
-        {
-            let seed = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(7, |d| d.as_secs());
-            app.play_queue.toggle_shuffle(seed);
-        }
-        let rep = app.play_queue.repeat_mode();
-        let rep_label = match rep {
-            RepeatMode::Off => txt(lang, "Tekrar: kapalı", "Repeat: off"),
-            RepeatMode::All => txt(lang, "Tekrar: tümü", "Repeat: all"),
-            RepeatMode::One => txt(lang, "Tekrar: tek", "Repeat: one"),
-        };
-        if buttons::icon_button(
-            ui,
-            &pal,
-            rep.icon_kind(),
-            rep_label,
-            rep != RepeatMode::Off,
-            true,
-        )
-        .clicked()
-        {
-            app.play_queue.cycle_repeat();
-        }
-        if let Some(cur) = app.play_queue.current_track().cloned()
-            && buttons::quiet(
-                ui,
-                &pal,
-                Some(Icon::Radio),
-                txt(lang, "Radyo Başlat", "Start Radio"),
-                true,
-            )
-            .clicked()
-        {
-            actions.push(PlayAction::StartRadio(Track::from(&cur)));
-        }
-        if !app.play_queue.tracks().is_empty()
-            && buttons::quiet(
-                ui,
-                &pal,
-                Some(Icon::Plus),
-                txt(lang, "Liste olarak ekle", "Save as playlist"),
-                true,
-            )
-            .on_hover_text(txt(
-                lang,
-                "Sıradaki şarkılardan yeni özel liste hazırla; Eşitleme'de onaylayınca oluşur",
-                "Stage current play queue as a new private playlist in Sync",
-            ))
-            .clicked()
-        {
-            let tracks: Vec<Track> = app.play_queue.tracks().iter().map(Track::from).collect();
-            let title = format!("Queue Mix ({})", tracks.len());
-            let eid = app.sync_queue.push(StagedOp::CreatePlaylist {
-                title: title.clone(),
-                description: "Saved from Dalga Play Queue".to_string(),
-                privacy: PlaylistPrivacy::Private,
-                tracks,
-            });
-            app.toast = Some(ToastState::staged(
-                format!("Staged '{title}' in Sync."),
-                Some(eid),
-            ));
-        }
-        if !app.play_queue.tracks().is_empty()
-            && buttons::quiet(ui, &pal, None, txt(lang, "Temizle", "Clear"), true).clicked()
-        {
-            app.play_queue.clear();
-            app.player.stop();
-            let done = txt(lang, "Çalma sırası temizlendi.", "Play queue cleared.");
-            app.toast = Some(ToastState::info(true, done));
-        }
-    });
+    render_queue_header(ui, app, &mut actions);
     ui.add_space(tokens::SPACE_XS);
     ui.separator();
 
@@ -205,13 +139,10 @@ fn render_queue_rows(
     let tracks = app.play_queue.tracks();
     let len = tracks.len();
     let mut fields = app.gui_config.inspect_columns.to_track_row_fields();
-    // Queue drawers are narrow; keep album inline only via TrackRow's narrow rule.
     if ui.available_width() < tokens::ROW_NARROW_BELOW {
         fields.album = false;
     }
 
-    // One-shot reveal scroll/highlight inside the queue without stealing pending targets from
-    // origin views when the queue is open as a side drawer.
     let now = Instant::now();
     let mut scroll_to = None;
     let mut highlight_row = None;
@@ -313,7 +244,6 @@ fn render_queue_rows(
                     paint_reveal_highlight(ui, resp.rect, &pal);
                 }
 
-                // Drag to reorder queue entries.
                 if resp.drag_started() {
                     egui::DragAndDrop::set_payload(ui.ctx(), QueueDragPayload { from_idx: idx });
                 }

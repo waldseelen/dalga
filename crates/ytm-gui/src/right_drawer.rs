@@ -14,7 +14,7 @@ use crate::playback_ops::dispatch_play_actions;
 use crate::theme::Palette;
 use crate::tokens;
 use crate::views::buttons;
-use crate::views::lyrics_panel::show_lyrics_section;
+use crate::views::lyrics_panel::show_lyrics_section_with_bg;
 use crate::views::player_bar::layout::floating_shadow;
 use crate::views::player_bar::widgets::neutral_icon_button;
 use crate::views::queue_lyrics::show_queue_section;
@@ -108,7 +108,7 @@ pub fn show_right_drawer(ctx: &egui::Context, app: &mut YtmGuiApp, lang: Resolve
                         area_id.with("bg_shield"),
                         egui::Sense::click_and_drag(),
                     );
-                    render_drawer_body(ui, app, &pal, lang, &mut actions);
+                    render_drawer_body(ui, app, &pal, lang, pal.bg_floating, &mut actions);
                 });
             });
     } else {
@@ -126,7 +126,7 @@ pub fn show_right_drawer(ctx: &egui::Context, app: &mut YtmGuiApp, lang: Resolve
             .min_width(DRAWER_MIN_WIDTH)
             .max_width(DRAWER_MAX_WIDTH)
             .show(ctx, |ui| {
-                render_drawer_body(ui, app, &pal, lang, &mut actions);
+                render_drawer_body(ui, app, &pal, lang, pal.bg_panel, &mut actions);
             });
     }
 
@@ -140,6 +140,7 @@ fn render_drawer_body(
     app: &mut YtmGuiApp,
     pal: &Palette,
     lang: ResolvedLang,
+    lyrics_bg: egui::Color32,
     actions: &mut Vec<crate::playback_ops::PlayAction>,
 ) {
     ui.horizontal(|ui| {
@@ -201,7 +202,7 @@ fn render_drawer_body(
             *actions = show_queue_section(ui, app);
         }
         RightDrawerTab::Lyrics => {
-            show_lyrics_section(ui, app);
+            show_lyrics_section_with_bg(ui, app, lyrics_bg);
         }
     }
 }
