@@ -42,6 +42,15 @@ pub(crate) fn sync_theme_and_input(
     let base_ppp = *app
         .base_pixels_per_point
         .get_or_insert_with(|| ctx.pixels_per_point());
+    let modal_open = crate::overlays::has_blocking_modal(ctx, app);
+    let overlay_blocking = modal_open
+        || app.lightbox.is_open()
+        || ctx.memory(|m| m.any_popup_open())
+        || crate::interaction::context_menu_open_recently(ctx)
+        || (app.search_controller.dropdown_open && app.search_bar_rect.is_positive());
+    let space_reserved =
+        !overlay_blocking && crate::views::inspect_actions::space_claims_inspect_row(ctx, app);
+    crate::overlays::consume_top_escape_layer(ctx, app);
     let input_out = apply_global_input(
         ctx,
         base_ppp,
@@ -65,7 +74,19 @@ pub(crate) fn sync_theme_and_input(
     if input_out.toggle_sync_drawer {
         app.sync_drawer_open = !app.sync_drawer_open;
     }
-    if input_out.toggle_play_pause {
+    if input_out.trigger_sync {
+        crate::navigation::apply_sync_shortcut(
+            overlay_blocking,
+            app.active_tab,
+            &mut app.sync_drawer_open,
+            &app.sync_queue,
+            &mut app.pending_modal,
+        );
+    }
+    if input_out.toggle_play_pause
+        && !space_reserved
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+    {
         crate::transport::play_pause(app);
     }
     if input_out.toggle_mute {

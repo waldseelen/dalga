@@ -1,6 +1,6 @@
 use eframe::egui;
 
-use crate::i18n::{Key, ResolvedLang, tr};
+use crate::i18n::{Key, ResolvedLang, tr, txt};
 
 /// Functional grouping for the Shortcuts registry and Settings shortcuts table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,12 +139,28 @@ pub const SHORTCUTS: &[ShortcutSpec] = &[
     },
 ];
 
+impl ShortcutSpec {
+    /// Localized description for this shortcut, keeping `i18n` key files untouched for updated copy.
+    #[must_use]
+    pub fn description(self, lang: ResolvedLang) -> &'static str {
+        if self.id == "execute_sync" {
+            txt(
+                lang,
+                "İncelemeyi aç veya eşitlemeyi onayla",
+                "Open review or confirm sync",
+            )
+        } else {
+            tr(lang, self.label_key)
+        }
+    }
+}
+
 /// Materialize localized `(category, binding, description)` rows directly from `SHORTCUTS`.
 #[must_use]
 pub fn shortcut_rows(lang: ResolvedLang) -> Vec<(&'static str, &'static str, &'static str)> {
     SHORTCUTS
         .iter()
-        .map(|s| (s.category.label(lang), s.binding, tr(lang, s.label_key)))
+        .map(|s| (s.category.label(lang), s.binding, s.description(lang)))
         .collect()
 }
 
@@ -194,8 +210,24 @@ mod tests {
             for (row, spec) in rows.iter().zip(SHORTCUTS.iter()) {
                 assert_eq!(row.0, spec.category.label(lang));
                 assert_eq!(row.1, spec.binding);
-                assert_eq!(row.2, tr(lang, spec.label_key));
+                assert_eq!(row.2, spec.description(lang));
             }
         }
+    }
+
+    #[test]
+    fn ctrl_enter_description_matches_two_step_review_flow() {
+        let spec = SHORTCUTS
+            .iter()
+            .find(|s| s.id == "execute_sync")
+            .expect("execute_sync spec");
+        assert_eq!(
+            spec.description(ResolvedLang::En),
+            "Open review or confirm sync"
+        );
+        assert_eq!(
+            spec.description(ResolvedLang::Tr),
+            "İncelemeyi aç veya eşitlemeyi onayla"
+        );
     }
 }

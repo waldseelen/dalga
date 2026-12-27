@@ -239,6 +239,9 @@ pub(crate) fn render_sort_header(
     bg_resp.context_menu(|ui| {
         cols_changed |= render_columns_menu_items(ui, lang, columns);
     });
+    if bg_resp.context_menu_opened() {
+        crate::interaction::mark_context_menu_open(ui.ctx());
+    }
 
     let y = rect.bottom() - 0.5;
     ui.painter().line_segment(
@@ -334,6 +337,18 @@ struct VisibleMemo {
     needle: String,
     sort: InspectSortState,
     rows: Arc<[usize]>,
+}
+
+/// Cached row count for `pid` when the visible-row memo matches; `None` if uncached.
+#[must_use]
+pub(crate) fn cached_visible_row_count(ctx: &egui::Context, pl_id: &str) -> Option<usize> {
+    let memo_id = egui::Id::new("inspect_visible_rows");
+    ctx.data(|d| {
+        d.get_temp::<VisibleMemo>(memo_id)
+            .and_then(|memo| memo.playlist.upgrade().map(|p| (p, memo.rows.len())))
+            .filter(|(p, _)| p.id == pl_id)
+            .map(|(_, len)| len)
+    })
 }
 
 /// Indexes into `pl.tracks` after the filter and sort, recomputed only when one of them changes.

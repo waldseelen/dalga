@@ -296,3 +296,102 @@ fn turkish_playlist_page_at_125_percent_stays_inside_viewport() {
         }
     }
 }
+
+#[test]
+fn space_in_inspector_with_focused_row_toggles_selection_not_playback() {
+    use std::sync::mpsc;
+
+    let (cmd_tx, _) = mpsc::channel();
+    let (_, evt_rx) = mpsc::channel();
+    let mut app =
+        crate::app::YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".into(), None);
+    let pl = mk_playlist(5, "Mix", false);
+    let item = crate::media_source::PlayableItem::from(&pl.tracks[0]);
+    app.play_queue.start_with_items(vec![item], 0, 1);
+    assert!(matches!(
+        app.player.snapshot().state,
+        crate::player::PlayerState::Stopped
+    ));
+
+    app.active_tab = crate::state::GuiTab::Inspector;
+    app.selected_playlist_id = Some(pl.id.clone());
+    app.playlist_cache.insert(pl.id.clone(), (*pl).clone());
+    app.inspect_focused_row = Some(1);
+    app.first_frame_logged = true;
+
+    let ctx = setup_ctx(1.0);
+    let space = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 820.0))),
+        events: vec![egui::Event::Key {
+            key: egui::Key::Space,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let mut space_remaining = false;
+    let _ = ctx.run(space.clone(), |ctx| {
+        crate::app_shell::update(&mut app, ctx);
+        space_remaining = ctx.input(|i| i.key_pressed(egui::Key::Space));
+    });
+    assert!(
+        matches!(
+            app.player.snapshot().state,
+            crate::player::PlayerState::Stopped
+        ),
+        "playback must not start when Space selects a focused Inspector row"
+    );
+    assert!(
+        app.inspect_selected.contains(&1),
+        "Space must toggle selection of focused Inspector row"
+    );
+    assert!(
+        !space_remaining,
+        "Space must be consumed once by the focused Inspector row"
+    );
+
+    // Without a focused row, global Space is claimed and consumed for playback toggle.
+    app.inspect_focused_row = None;
+    let mut claimed_without_focus = true;
+    let _ = ctx.run(space, |ctx| {
+        claimed_without_focus = crate::views::inspect_actions::space_claims_inspect_row(ctx, &app);
+    });
+    assert!(!claimed_without_focus);
+}
+
+#[test]
+fn indexed_reveal_matches_duplicate_set_video_id_and_expires_cleanly() {
+    let pl = mk_playlist(10, "DupMix", false);
+    let rows: Vec<usize> = (0..pl.tracks.len()).rev().collect(); // reversed view order
+    let t0 = Instant::now();
+    let target_track = &pl.tracks[3]; // sits at index 6 in reversed `rows`
+    let mut state = RevealState {
+        target: Some(RevealTarget {
+            list: ListOrigin::YouTubePlaylist {
+                playlist_id: pl.id.clone(),
+            },
+            entry: EntryKey::from_track(target_track, 3),
+            requested_at: t0,
+            awaiting_load: false,
+            fallback_artist: None,
+            fallback_title: String::new(),
+        }),
+        ..Default::default()
+    };
+    let eff1 =
+        crate::views::inspect_actions::consume_reveal_for_playlist(&mut state, &pl, &rows, t0);
+    assert_eq!(eff1.scroll_to, Some(6));
+    assert_eq!(eff1.highlight_row, Some(6));
+    assert!(eff1.repaint_after.is_some());
+
+    let eff2 = crate::views::inspect_actions::consume_reveal_for_playlist(
+        &mut state,
+        &pl,
+        &rows,
+        t0 + REVEAL_HIGHLIGHT_DURATION,
+    );
+    assert_eq!(eff2.highlight_row, None);
+    assert_eq!(eff2.repaint_after, None);
+}

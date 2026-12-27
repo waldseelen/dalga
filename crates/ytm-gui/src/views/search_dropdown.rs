@@ -60,7 +60,9 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
         return actions;
     }
 
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if !crate::interaction::escape_reserved_for_menu(ctx)
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
         dd.ctrl.dropdown_open = false;
         dd.ctrl.highlighted_idx = None;
         return actions;

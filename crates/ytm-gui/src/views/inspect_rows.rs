@@ -86,7 +86,7 @@ pub(crate) struct InspectRowsEnv<'a> {
     pub lang: ResolvedLang,
     pub pal: &'a Palette,
     pub pl: &'a Playlist,
-    pub visible: &'a [&'a Track],
+    pub visible: &'a [usize],
     pub fields: TrackRowFields,
     pub show_number: bool,
     pub editable: bool,
@@ -142,7 +142,7 @@ pub(crate) fn render_inspect_rows(
             let mut artist_buf: Vec<&str> = Vec::with_capacity(4);
             let mut dur_buf = [0u8; 16];
             for idx in range {
-                let t = env.visible[idx];
+                let t = &env.pl.tracks[env.visible[idx]];
                 let checked = env.selected_positions.contains(&t.position);
                 let is_focused = *env.focused_row == Some(idx);
                 let whole_selection = checked && env.selected_positions.len() > 1;
@@ -235,7 +235,11 @@ pub(crate) fn render_inspect_rows(
                             out.play_actions.push(PlayAction::TogglePause);
                         } else {
                             out.play_actions.push(PlayAction::PlayFromOrigin {
-                                tracks: env.visible.iter().copied().cloned().collect(),
+                                tracks: env
+                                    .visible
+                                    .iter()
+                                    .map(|&ti| env.pl.tracks[ti].clone())
+                                    .collect(),
                                 origin: ListOrigin::YouTubePlaylist {
                                     playlist_id: env.pl.id.clone(),
                                 },
@@ -245,7 +249,11 @@ pub(crate) fn render_inspect_rows(
                     }
                     TrackRowAction::RowDoubleClicked => {
                         out.play_actions.push(PlayAction::PlayFromOrigin {
-                            tracks: env.visible.iter().copied().cloned().collect(),
+                            tracks: env
+                                .visible
+                                .iter()
+                                .map(|&ti| env.pl.tracks[ti].clone())
+                                .collect(),
                             origin: ListOrigin::YouTubePlaylist {
                                 playlist_id: env.pl.id.clone(),
                             },
@@ -256,6 +264,7 @@ pub(crate) fn render_inspect_rows(
                         *env.focused_row = Some(idx);
                         *env.kb_selection = false;
                         apply_click_selection(
+                            env.pl,
                             env.visible,
                             t.position,
                             modifiers,
@@ -286,7 +295,11 @@ pub(crate) fn render_inspect_rows(
                     open_menu,
                     || ContextTarget::Track {
                         track: t.clone(),
-                        queue_list: env.visible.iter().copied().cloned().collect(),
+                        queue_list: env
+                            .visible
+                            .iter()
+                            .map(|&ti| env.pl.tracks[ti].clone())
+                            .collect(),
                         row_idx: idx,
                     },
                     ContextMenuEnv {
@@ -313,6 +326,9 @@ pub(crate) fn render_inspect_rows(
                     }),
                     None,
                 );
+                if resp.context_menu_opened() {
+                    crate::interaction::mark_context_menu_open(ui.ctx());
+                }
             }
         },
     );
@@ -321,7 +337,8 @@ pub(crate) fn render_inspect_rows(
 }
 
 fn apply_click_selection(
-    visible: &[&Track],
+    pl: &Playlist,
+    visible: &[usize],
     pos: usize,
     modifiers: egui::Modifiers,
     selected: &mut HashSet<usize>,
@@ -331,7 +348,8 @@ fn apply_click_selection(
     if modifiers.shift
         && let Some(anchor) = *last_clicked
     {
-        let visible_positions: Vec<usize> = visible.iter().map(|t| t.position).collect();
+        let visible_positions: Vec<usize> =
+            visible.iter().map(|&ti| pl.tracks[ti].position).collect();
         apply_range_select(&visible_positions, anchor, pos, selected);
     } else if ctrl {
         if !selected.remove(&pos) {
