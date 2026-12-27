@@ -84,6 +84,7 @@ pub fn attach_context_menu_ex(
     }
 
     resp.context_menu(|ui| {
+        crate::interaction::mark_context_menu_open(ui.ctx());
         render_menu_body(
             ui,
             target(),
@@ -101,6 +102,7 @@ pub fn attach_context_menu(
     mut extras: Option<InspectorContextExtras<'_>>,
 ) {
     resp.context_menu(|ui| {
+        crate::interaction::mark_context_menu_open(ui.ctx());
         render_menu_body(ui, target(), &mut env, extras.as_mut(), None);
     });
 }

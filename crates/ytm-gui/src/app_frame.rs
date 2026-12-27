@@ -331,7 +331,7 @@ pub(crate) fn finish_frame(
     let now = std::time::Instant::now();
     let until = |at: std::time::Instant| at.saturating_duration_since(now);
     let search_due = [
-        uses_youtube
+        (uses_youtube && !app.no_account)
             .then(|| app.search_controller.due_in(now_ms))
             .flatten(),
         app.radio.pending_search_at.map(until),

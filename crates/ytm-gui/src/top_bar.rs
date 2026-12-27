@@ -32,6 +32,8 @@ pub struct TopBarCtx<'a> {
     pub sidebar_mode: SidebarMode,
     pub sidebar_drawer_open: &'a mut bool,
     pub uses_youtube: bool,
+    /// YouTube may be asked: the source mode allows it and an account is connected.
+    pub search_youtube: bool,
     pub(crate) account: AccountView,
     pub(crate) account_click: &'a mut Option<AccountClick>,
     pub session: &'a AsyncState<SessionStatus, SessionError>,
@@ -259,7 +261,7 @@ fn render_search_slot(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, search_width: 
     } else if query_buf != ctx.search_controller.query {
         ctx.search_controller
             .on_query_change(&query_buf, ctx.now_ms);
-        if !ctx.uses_youtube {
+        if !ctx.search_youtube {
             ctx.search_controller.live_loading = false;
         }
     }
@@ -276,12 +278,12 @@ fn render_search_slot(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>, search_width: 
         ctx.search_controller.dropdown_open = false;
         *ctx.catalog_query = q.clone();
         *ctx.active_tab = GuiTab::Search;
-        if ctx.uses_youtube {
+        if ctx.search_youtube {
             ctx.search_controller.start_catalog(&q, ctx.catalog_filter);
         }
     }
     ctx.search_controller
-        .send_due(ctx.uses_youtube, ctx.now_ms, ctx.cmd_tx);
+        .send_due(ctx.search_youtube, ctx.now_ms, ctx.cmd_tx);
     search_resp.response.rect
 }
 

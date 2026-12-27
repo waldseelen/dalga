@@ -91,6 +91,7 @@ fn top_bar_settings_gear_visible_and_non_overlapping_across_matrix() {
                                         sidebar_mode,
                                         sidebar_drawer_open: &mut app.sidebar_ui.drawer_open,
                                         uses_youtube: true,
+                                        search_youtube: true,
                                         account,
                                         account_click: &mut account_click,
                                         session: &app.session,

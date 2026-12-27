@@ -226,7 +226,7 @@ pub fn show_search_dropdown(ctx: &egui::Context, dd: SearchDropdownCtx<'_>) -> V
             selected_playlist_id: dd.selected_playlist_id,
             loading_playlists: dd.loading_playlists,
             playlist_cache: dd.playlist_cache,
-            uses_youtube: dd.uses_youtube,
+            uses_youtube: dd.uses_youtube && !dd.no_account,
             cmd_tx: dd.cmd_tx,
             actions: &mut actions,
         };

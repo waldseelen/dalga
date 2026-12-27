@@ -17,6 +17,7 @@ pub(crate) fn render_playlist_context_menu(
     ctx: &mut RowsCtx<'_>,
 ) {
     resp.context_menu(|ui| {
+        crate::interaction::mark_context_menu_open(ui.ctx());
         if ui.button("Open in Main Pane").clicked() {
             *ctx.active_tab = GuiTab::Inspector;
             select_playlist(

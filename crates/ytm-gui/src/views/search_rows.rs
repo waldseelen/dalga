@@ -297,6 +297,7 @@ pub(crate) fn render_local_track_row(
     }
     let play_label = txt(env.lang, "Çal", "Play");
     resp.context_menu(|ui| {
+        crate::interaction::mark_context_menu_open(ui.ctx());
         if ui.button(play_label).clicked() {
             env.actions.push(PlayAction::PlayLocalTrack(lt.clone()));
             ui.close_menu();

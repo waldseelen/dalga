@@ -4,6 +4,15 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-27 — V2 Wave 4: Whole-Branch Review and Fixes on `v2` (not pushed)
+
+- **Review:** Astra, read-only, 14 findings. 11 fixed (two lanes, each reviewed again). Kept on purpose: QuickLike sends a like at once (opt-in setting, off by default); creating a playlist takes no snapshot (there is no earlier state to save); a v0.8.0 column setting with every column on moves to the new default (it cannot be told apart from the old default).
+- **Fixed:** search without an account shows local and radio results and asks YouTube nothing; search results from several playlists keep their own origin; the title link works after an instant search result; Back/Forward restores searches and local detail pages; Space and Escape act on one layer only; `Ctrl+Enter` opens the review first; links in the Mini Player address the main window on Linux.
+- **Perf** (`frame_budget`, release, same session, ms/frame, allocations/frame): `Inspector(2000)` 0.331 / 4,339 → 0.048 / 326. All scenes under 0.16 ms. Budget OK.
+- **Gates:** fmt exit 0, clippy `--all-targets -D warnings` exit 0, `cargo test --workspace` 753 passed / 0 failed; no source file over 400 lines.
+- **Checked live** (release build, scratch profile, silent WAV files): start, playing, next, pause; CPU 62 ms over 5 s while playing visibly (n=1).
+- **Not verified:** YouTube playback, search and sign-in with this build; real mouse and keyboard input; screen reader; volume mixer name; tray menu by hand; Linux build.
+
 ## 2026-12-27 — V2 Wave 3 merged on local branch `v2` (not pushed)
 
 - **Merged:** one search, listening pages, Studio and settings. Each lane was reviewed read-only by Astra (25 findings: 24 accepted, 1 accepted in part), fixed in its lane.

@@ -76,6 +76,7 @@ pub(crate) fn update(app: &mut YtmGuiApp, ctx: &egui::Context) {
                     sidebar_mode,
                     sidebar_drawer_open: &mut app.sidebar_ui.drawer_open,
                     uses_youtube,
+                    search_youtube: scope.uses_youtube() && !app.no_account,
                     account,
                     account_click: &mut account_click,
                     session: &app.session,
