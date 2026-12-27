@@ -109,30 +109,35 @@ pub(super) fn show_folders_panel(
                         .color(pal.text_muted),
                 );
                 ui.add_space(tokens::SPACE_XS);
-                for (idx, folder) in app.gui_config.watched_folders.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(folder)
-                                    .font(FontId::proportional(tokens::FONT_SMALL))
-                                    .color(pal.text_primary),
-                            )
-                            .truncate(),
-                        );
-                        if buttons::icon_button(
-                            ui,
-                            pal,
-                            Icon::Close,
-                            txt(lang, "Klasörü kaldır", "Remove folder"),
-                            false,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            remove_idx = Some(idx);
+                egui::ScrollArea::vertical()
+                    .id_salt("local_watched_folders_scroll")
+                    .max_height(110.0)
+                    .show(ui, |ui| {
+                        for (idx, folder) in app.gui_config.watched_folders.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(folder)
+                                            .font(FontId::proportional(tokens::FONT_SMALL))
+                                            .color(pal.text_primary),
+                                    )
+                                    .truncate(),
+                                );
+                                if buttons::icon_button(
+                                    ui,
+                                    pal,
+                                    Icon::Close,
+                                    txt(lang, "Klasörü kaldır", "Remove folder"),
+                                    false,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    remove_idx = Some(idx);
+                                }
+                            });
                         }
                     });
-                }
             }
             if let Some(idx) = remove_idx {
                 app.gui_config.watched_folders.remove(idx);

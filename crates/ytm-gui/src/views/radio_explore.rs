@@ -23,6 +23,10 @@ pub(crate) fn show_explore_view(
     app: &mut YtmGuiApp,
     select_country_fn: fn(&mut YtmGuiApp, &str, bool),
 ) {
+    let mut picked_tag: Option<String> = None;
+    let mut picked_country: Option<String> = None;
+    let mut retry_tags = false;
+
     ScrollArea::vertical()
         .id_salt("radio_explore_scroll")
         .auto_shrink([false, false])
@@ -38,15 +42,13 @@ pub(crate) fn show_explore_view(
             ui.add_space(tokens::SPACE_SM);
             match &app.radio.top_tags {
                 AsyncState::Ready(tags) => {
-                    let tags = tags.clone();
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing =
                             egui::vec2(tokens::GAP_BUTTONS, tokens::SPACE_XS);
                         for tag in tags.iter().take(24) {
                             let label = format!("{} ({})", tag.name, tag.station_count);
                             if buttons::quiet(ui, pal, None, &label, true).clicked() {
-                                app.radio.tag_filter = Some(tag.name.clone());
-                                app.radio.sub_view = RadioSubView::Country;
+                                picked_tag = Some(tag.name.clone());
                             }
                         }
                     });
@@ -60,20 +62,14 @@ pub(crate) fn show_explore_view(
                 AsyncState::Failed(e) => {
                     ui.label(RichText::new(e).color(pal.status_err));
                     ui.add_space(tokens::SPACE_XS);
-                    if buttons::secondary(
+                    retry_tags = buttons::secondary(
                         ui,
                         pal,
                         Some(Icon::Refresh),
                         txt(lang, "Yeniden dene", "Retry"),
                         true,
                     )
-                    .clicked()
-                    {
-                        app.radio.top_tags = AsyncState::Loading(
-                            txt(lang, "Etiketler yükleniyor...", "Loading top tags...").to_string(),
-                        );
-                        let _ = app.cmd_tx.send(WorkerCmd::RadioLoadTopTags);
-                    }
+                    .clicked();
                 }
                 AsyncState::Idle => {}
             }
@@ -89,7 +85,6 @@ pub(crate) fn show_explore_view(
             );
             ui.add_space(tokens::SPACE_SM);
             if let AsyncState::Ready(countries) = &app.radio.countries {
-                let countries = countries.clone();
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(tokens::SPACE_LG, tokens::SPACE_SM);
                     for c in countries.iter().take(60) {
@@ -105,14 +100,28 @@ pub(crate) fn show_explore_view(
                             )
                         });
                         if resp.inner.clicked() {
-                            app.radio.sub_view = RadioSubView::Country;
-                            select_country_fn(app, &c.code, false);
+                            picked_country = Some(c.code.clone());
                         }
                     }
                 });
             }
             ui.add_space(tokens::PLAYER_CLEARANCE);
         });
+
+    if retry_tags {
+        app.radio.top_tags = AsyncState::Loading(
+            txt(lang, "Etiketler yükleniyor...", "Loading top tags...").to_string(),
+        );
+        let _ = app.cmd_tx.send(WorkerCmd::RadioLoadTopTags);
+    }
+    if let Some(tag) = picked_tag {
+        app.radio.tag_filter = Some(tag);
+        app.radio.sub_view = RadioSubView::Country;
+    }
+    if let Some(code) = picked_country {
+        app.radio.sub_view = RadioSubView::Country;
+        select_country_fn(app, &code, false);
+    }
 }
 
 /// Compact bottom detail strip for the selected station (live ICY `media_title` and status).

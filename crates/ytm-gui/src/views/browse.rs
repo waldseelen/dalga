@@ -110,9 +110,7 @@ pub fn show(ui: &mut egui::Ui, ctx: BrowseCtx<'_>) -> Vec<PlayAction> {
                 ui.add_space(tokens::SPACE_XL);
 
                 if !page.tracks.is_empty() {
-                    for (tidx, track) in page.tracks.iter().enumerate() {
-                        render_track_row(ui, track, &page.tracks, tidx, &mut env);
-                    }
+                    render_track_slice(ui, &page.tracks, &mut env);
                     if !page.sections.is_empty() {
                         ui.add_space(tokens::SPACE_2XL);
                     }
@@ -299,9 +297,25 @@ fn render_section(
         }
     }
     if !section.tracks.is_empty() {
-        for (tidx, track) in section.tracks.iter().enumerate() {
-            render_track_row(ui, track, &section.tracks, tidx, env);
+        render_track_slice(ui, &section.tracks, env);
+    }
+}
+
+/// Skip artwork lookup and row widget work for Browse rows outside the visible clip rect.
+fn render_track_slice(ui: &mut egui::Ui, tracks: &[ytm_core::Track], env: &mut ShelfUiEnv<'_>) {
+    let row_h = crate::views::browse_rows::RowListContext::current_row_height(ui.ctx());
+    let clip = ui.clip_rect();
+    ui.spacing_mut().item_spacing.y = 0.0;
+    for (tidx, track) in tracks.iter().enumerate() {
+        let top = ui.cursor().top();
+        if top > clip.bottom() + row_h || top + row_h < clip.top() - row_h {
+            ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), row_h),
+                egui::Sense::hover(),
+            );
+            continue;
         }
+        render_track_row(ui, track, tracks, tidx, env);
     }
 }
 

@@ -48,6 +48,10 @@ impl RowListContext {
         ctx.data(|d| d.get_temp::<Self>(egui::Id::new(Self::ID)))
     }
 
+    pub(crate) fn current_row_height(ctx: &egui::Context) -> f32 {
+        Self::load(ctx).map_or(crate::tokens::ROW_HEIGHT, |c| c.fields.row_height())
+    }
+
     /// Stash context (including one-shot reveal resolution) for the active Browse page.
     pub(crate) fn stash_for_browse(ctx: &egui::Context, app: &mut crate::app::YtmGuiApp) {
         let bid = app.browse_target.clone();

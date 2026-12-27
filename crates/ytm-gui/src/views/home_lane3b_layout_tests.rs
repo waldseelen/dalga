@@ -12,8 +12,9 @@ use super::{mk_station, mk_track, new_app, raw_input, setup_ctx};
 use crate::contracts::{AccentPalette, UiLang};
 use crate::i18n::ResolvedLang;
 use crate::local_state::LocalSubView;
+use crate::play_origin::ListOrigin;
 use crate::radio_state::RadioSubView;
-use crate::state::{AsyncState, GuiTab};
+use crate::state::{AsyncState, GuiTab, WorkerCmd};
 use crate::theme::Palette;
 use crate::views::{browse, home_explore_nav, local_library, radio, watch};
 
@@ -221,4 +222,124 @@ fn turkish_at_125_percent_in_560x480_stays_inside_window() {
     }
 
     check("watch", &mut |ui| watch::show(ui, &mut app));
+
+    // Narrow Radio with filter panel open: panel is bounded/scrollable so list stays visible.
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("radio_narrow_filters_open"), true));
+    app.radio.sub_view = RadioSubView::Country;
+    app.radio.countries = AsyncState::Ready(
+        (0..20)
+            .map(|i| ytm_core::RadioCountry {
+                name: format!("Country {i}"),
+                code: format!("C{i}"),
+                station_count: 10,
+            })
+            .collect(),
+    );
+    app.radio.top_tags = AsyncState::Ready(
+        (0..20)
+            .map(|i| ytm_core::RadioTag {
+                name: format!("tag{i}"),
+                station_count: 10,
+            })
+            .collect(),
+    );
+    let mut filter_bottom = 0.0_f32;
+    let mut station_y = 0.0_f32;
+    let out = ctx.run(raw_input(logical, 1.25, vec![]), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            radio::show(ui, &mut app);
+            assert!(
+                ui.min_rect().right() <= logical.x + 1.0,
+                "radio open filters overflowed horizontally"
+            );
+            filter_bottom = ui.min_rect().bottom();
+        });
+    });
+    for shape in &out.shapes {
+        if let egui::Shape::Text(t) = &shape.shape
+            && t.galley.text().contains("Radyo İstasyonu")
+        {
+            station_y = t.pos.y;
+        }
+    }
+    assert!(
+        station_y > 0.0 && station_y < logical.y - 24.0,
+        "station row should remain visible with open narrow filters: station_y={station_y}, h={}",
+        logical.y
+    );
+    assert!(filter_bottom <= logical.y + 4.0);
+}
+
+#[test]
+fn regression_checks_for_astra_findings() {
+    let ctx = setup_ctx();
+    let (mut app, rx) = new_app();
+    // 1. Saved radio_country is loaded on first open (not shadowed by default "TR").
+    app.gui_config.radio_country = "DE".to_string();
+    let _ = ctx.run(raw_input(egui::vec2(800.0, 500.0), 1.0, vec![]), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| radio::show(ui, &mut app));
+    });
+    assert_eq!(app.radio.selected_country, "DE");
+
+    // 2. Radio reveal switching to another country loads that country instead of dropping target.
+    app.radio.country_stations = AsyncState::Ready(Arc::from(vec![mk_station(1, "DE One")]));
+    let tr_station = mk_station(9, "TR Nine");
+    let item = crate::radio_state::station_to_playable(&tr_station);
+    app.play_queue.start_with_items_from(
+        vec![item],
+        ListOrigin::RadioStations {
+            country_code: "TR".to_string(),
+        },
+        0,
+        1,
+    );
+    crate::reveal::reveal_playing_entry(&mut app);
+    assert_eq!(app.radio.selected_country, "TR");
+    assert!(rx.try_iter().any(
+        |c| matches!(c, WorkerCmd::RadioSelectCountry { country_code, .. } if country_code == "TR")
+    ));
+    // Render while still holding stale DE list: target must NOT be consumed yet.
+    app.radio.country_stations = AsyncState::Ready(Arc::from(vec![mk_station(1, "DE One")]));
+    let _ = ctx.run(raw_input(egui::vec2(800.0, 500.0), 1.0, vec![]), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| radio::show(ui, &mut app));
+    });
+    assert!(app.reveal.target.is_some());
+
+    // 3. Same-named album with different artist must not open wrong artist's album.
+    app.local_lib.tracks = Arc::from(vec![LocalTrack {
+        path: "/m/other.flac".to_string(),
+        mtime: 1,
+        title: "Hit".to_string(),
+        artist: "Other Artist".to_string(),
+        album: "Greatest Hits".to_string(),
+        duration_sec: Some(200),
+        track_number: Some(1),
+        cover_path: None,
+    }]);
+    let queen_item = crate::media_source::PlayableItem {
+        title: "Bohemian".to_string(),
+        artists: vec![ArtistRef {
+            name: "Queen".to_string(),
+            browse_id: None,
+        }],
+        album: Some(ytm_core::AlbumRef {
+            name: "Greatest Hits".to_string(),
+            browse_id: None,
+        }),
+        duration_sec: Some(300),
+        artwork: None,
+        set_video_id: None,
+        source: crate::media_source::MediaSource::LocalFile {
+            path: "/m/queen.flac".to_string(),
+        },
+    };
+    crate::reveal::open_track_link(
+        &queen_item,
+        crate::reveal::MetadataLinkTarget::Album,
+        &mut app,
+    );
+    assert!(
+        app.reveal.target.is_none(),
+        "must not jump to Other Artist's Greatest Hits"
+    );
 }

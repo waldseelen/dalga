@@ -134,28 +134,27 @@ pub(super) fn open_local_link(
     app: &mut YtmGuiApp,
 ) {
     app.active_tab = GuiTab::LocalLibrary;
+    app.reveal.target = None;
     match target {
         MetadataLinkTarget::Album => {
             if let Some(al) = item.album.as_ref().filter(|a| !a.name.trim().is_empty()) {
                 app.local_lib.sub_view = LocalSubView::Albums;
                 app.local_lib.filter = al.name.clone();
-                let artist_hint = item.artists.first().map(|a| a.name.trim());
-                let matched = app
-                    .local_lib
-                    .tracks
-                    .iter()
-                    .find(|t| {
-                        local_names_match(&t.album, &al.name)
-                            && artist_hint
-                                .filter(|n| !n.is_empty() && *n != "Local File")
-                                .is_some_and(|n| local_names_match(&t.artist, n))
+                let artist_hint = item
+                    .artists
+                    .first()
+                    .map(|a| a.name.trim())
+                    .filter(|n| !n.is_empty() && *n != "Local File");
+                let matched = if let Some(hint) = artist_hint {
+                    app.local_lib.tracks.iter().find(|t| {
+                        local_names_match(&t.album, &al.name) && local_names_match(&t.artist, hint)
                     })
-                    .or_else(|| {
-                        app.local_lib
-                            .tracks
-                            .iter()
-                            .find(|t| local_names_match(&t.album, &al.name))
-                    });
+                } else {
+                    app.local_lib
+                        .tracks
+                        .iter()
+                        .find(|t| local_names_match(&t.album, &al.name))
+                };
                 if let Some(tr) = matched {
                     app.reveal.target = Some(RevealTarget {
                         list: ListOrigin::LocalAlbum {
@@ -238,6 +237,29 @@ pub(super) fn reveal_local(
         app.local_lib.filter.clear();
     }
     app.reveal.target = Some(mk_target(item, origin, now, false));
+}
+
+pub(super) fn trigger_radio_country_for_reveal(app: &mut YtmGuiApp, country_code: &str) {
+    if country_code.is_empty() {
+        return;
+    }
+    let cc = country_code.to_ascii_uppercase();
+    let changed = !app.radio.selected_country.eq_ignore_ascii_case(&cc);
+    app.radio.selected_country = cc.clone();
+    if app.radio.opened_once && changed {
+        let req_id = app.radio.allocate_req_id();
+        app.radio.active_country_req_id = req_id;
+        app.radio.tag_filter = None;
+        app.radio.country_stations =
+            crate::state::AsyncState::Loading(format!("Loading {cc} stations..."));
+        let _ = app
+            .cmd_tx
+            .send(crate::state::WorkerCmd::RadioSelectCountry {
+                req_id,
+                country_code: cc,
+                force_refresh: false,
+            });
+    }
 }
 
 pub(super) fn reveal_radio(

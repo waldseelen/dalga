@@ -64,15 +64,26 @@ pub(super) fn resolve_radio_reveal(
     filtered: &[&RadioStation],
 ) -> (Option<usize>, Option<usize>) {
     let now = Instant::now();
-    if let Some(target) = reveal.consume_matching(now, |o| reveal_matches_subview(o, sub_view)) {
-        if let Some(idx) = filtered
-            .iter()
-            .position(|s| s.stationuuid == target.entry.item_id)
-        {
-            ui.ctx().request_repaint_after(REVEAL_HIGHLIGHT_DURATION);
-            return (Some(idx), Some(idx));
+    let ready_idx = reveal.target.as_ref().and_then(|t| {
+        if now.saturating_duration_since(t.requested_at) >= crate::reveal::REVEAL_TARGET_TTL {
+            return None;
         }
-    } else if let Some((entry, remaining)) =
+        if t.awaiting_load || !reveal_matches_subview(&t.list, sub_view) {
+            return None;
+        }
+        filtered
+            .iter()
+            .position(|s| s.stationuuid == t.entry.item_id)
+    });
+    if let Some(idx) = ready_idx
+        && reveal
+            .consume_matching(now, |o| reveal_matches_subview(o, sub_view))
+            .is_some()
+    {
+        ui.ctx().request_repaint_after(REVEAL_HIGHLIGHT_DURATION);
+        return (Some(idx), Some(idx));
+    }
+    if let Some((entry, remaining)) =
         reveal.active_highlight(now, |o| reveal_matches_subview(o, sub_view))
         && let Some(idx) = filtered.iter().position(|s| s.stationuuid == entry.item_id)
     {
@@ -99,9 +110,7 @@ pub(super) fn visible_stations(app: &YtmGuiApp) -> Vec<&RadioStation> {
             filter_stations_local(&app.radio.recent, &app.radio.local_filter, None)
         }
         RadioSubView::Search => match &app.radio.global_results {
-            AsyncState::Ready(stations) => {
-                filter_stations_local(stations, &app.radio.local_filter, None)
-            }
+            AsyncState::Ready(stations) => stations.iter().collect(),
             _ => Vec::new(),
         },
         RadioSubView::Explore => Vec::new(),

@@ -24,14 +24,10 @@ use crate::play_origin::ListOrigin;
 use crate::reveal::REVEAL_TARGET_TTL;
 use crate::tokens;
 use crate::views::buttons;
-use crate::views::local_library_detail::{LocalDetail, show_detail, show_local_track_rows};
+use crate::views::local_library_detail::{
+    LocalDetail, RowSource, cached_detail_indices, names_match, show_detail, show_local_track_rows,
+};
 use crate::views::track_row_scroll::scroll_rows_with_clearance;
-
-fn names_match(a: &str, b: &str) -> bool {
-    let a = a.trim();
-    let b = b.trim();
-    a.eq_ignore_ascii_case(b) || a.to_lowercase() == b.to_lowercase()
-}
 
 pub(crate) fn show_songs_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut YtmGuiApp) {
     let pal = app.theme_state.palette;
@@ -75,14 +71,16 @@ pub(crate) fn show_songs_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut Y
         return;
     }
 
-    let tracks: Vec<&LocalTrack> = filtered.iter().map(|&i| &all_tracks[i]).collect();
     let fields = app.gui_config.inspect_columns.to_track_row_fields();
     show_local_track_rows(
         ui,
         lang,
         &pal,
         "local_songs_rows",
-        &tracks,
+        RowSource::Indexed {
+            all: &all_tracks,
+            indices: &filtered,
+        },
         fields,
         ListOrigin::LocalSongs,
         app,
@@ -113,7 +111,7 @@ pub(crate) fn show_favorites_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &m
         lang,
         &pal,
         "local_favorites_rows",
-        &favorites,
+        RowSource::Refs(&favorites),
         fields,
         ListOrigin::LocalFavorites,
         app,
@@ -153,19 +151,17 @@ pub(crate) fn show_albums_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut 
     }
 
     if let Some(LocalDetail::Album { album, artist }) = LocalDetail::load(ui.ctx()) {
-        let subset: Vec<&LocalTrack> = all_tracks
-            .iter()
-            .filter(|t| {
-                names_match(&t.album, &album)
-                    && (artist.is_empty() || names_match(&t.artist, &artist))
-            })
-            .collect();
+        let detail = LocalDetail::Album { album, artist };
+        let indices = cached_detail_indices(ui.ctx(), &all_tracks, &detail);
         show_detail(
             ui,
             lang,
             &pal,
-            &LocalDetail::Album { album, artist },
-            &subset,
+            &detail,
+            RowSource::Indexed {
+                all: &all_tracks,
+                indices: &indices,
+            },
             app,
         );
         return;
@@ -283,16 +279,17 @@ pub(crate) fn show_artists_view(ui: &mut egui::Ui, lang: ResolvedLang, app: &mut
     }
 
     if let Some(LocalDetail::Artist { artist }) = LocalDetail::load(ui.ctx()) {
-        let subset: Vec<&LocalTrack> = all_tracks
-            .iter()
-            .filter(|t| names_match(&t.artist, &artist))
-            .collect();
+        let detail = LocalDetail::Artist { artist };
+        let indices = cached_detail_indices(ui.ctx(), &all_tracks, &detail);
         show_detail(
             ui,
             lang,
             &pal,
-            &LocalDetail::Artist { artist },
-            &subset,
+            &detail,
+            RowSource::Indexed {
+                all: &all_tracks,
+                indices: &indices,
+            },
             app,
         );
         return;

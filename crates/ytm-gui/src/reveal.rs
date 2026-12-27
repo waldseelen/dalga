@@ -288,9 +288,7 @@ pub fn reveal_entry(item: &PlayableItem, origin: &PlayOrigin, app: &mut YtmGuiAp
             );
         }
         ListOrigin::RadioStations { country_code } => {
-            if !country_code.is_empty() {
-                app.radio.selected_country = country_code.clone();
-            }
+            helpers::trigger_radio_country_for_reveal(app, country_code);
             reveal_radio(item, origin, RadioSubView::Country, now, app);
         }
         ListOrigin::RadioFavorites => {

@@ -16,7 +16,7 @@ use crate::theme::Palette;
 use crate::tokens;
 use crate::views::buttons::{self, IconBtn, icon_button_at};
 use crate::views::layout_helpers::paint_focus_ring;
-use crate::views::local_library_detail::{LocalDetail, show_detail};
+use crate::views::local_library_detail::{LocalDetail, RowSource, show_detail};
 
 fn new_playlist_open_id() -> egui::Id {
     egui::Id::new("local_new_playlist_open")
@@ -49,13 +49,12 @@ pub(super) fn show_playlists_view(
             .local_lib
             .playlist_rows
             .rows(&app.local_lib.tracks, &pl.track_paths);
-        let tracks: Vec<&ytm_store::LocalTrack> = tracks.iter().collect();
         show_detail(
             ui,
             lang,
             pal,
             &LocalDetail::Playlist { id, name },
-            &tracks,
+            RowSource::Owned(&tracks),
             app,
         );
         return;

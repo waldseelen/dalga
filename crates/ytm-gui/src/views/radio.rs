@@ -47,9 +47,14 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
     let pal = app.theme_state.palette;
     if !app.radio.opened_once {
         app.radio.opened_once = true;
-        if app.radio.selected_country.trim().is_empty() {
-            app.radio.selected_country = app.gui_config.radio_country.clone();
-        }
+        let reveal_cc = app.reveal.target.as_ref().and_then(|t| match &t.list {
+            ListOrigin::RadioStations { country_code } if !country_code.trim().is_empty() => {
+                Some(country_code.trim().to_ascii_uppercase())
+            }
+            _ => None,
+        });
+        app.radio.selected_country =
+            reveal_cc.unwrap_or_else(|| app.gui_config.radio_country.clone());
         app.radio.country_stations =
             AsyncState::Loading(loading_stations(lang, &app.radio.selected_country));
         let req_id = app.radio.allocate_req_id();

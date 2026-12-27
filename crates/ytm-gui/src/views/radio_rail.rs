@@ -40,6 +40,7 @@ pub(super) fn show_collapsible_panel(
     picked_country: &mut Option<String>,
     picked_tag: &mut Option<String>,
 ) {
+    let max_h = (ui.available_height() * 0.42).clamp(96.0, 180.0);
     egui::Frame::NONE
         .fill(pal.bg_elevated)
         .corner_radius(CornerRadius::same(tokens::RADIUS_CARD))
@@ -49,7 +50,12 @@ pub(super) fn show_collapsible_panel(
         ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            render_filter_contents(ui, pal, lang, app, picked_country, picked_tag);
+            ScrollArea::vertical()
+                .id_salt("radio_narrow_filters_scroll")
+                .max_height(max_h)
+                .show(ui, |ui| {
+                    render_filter_contents(ui, pal, lang, app, picked_country, picked_tag);
+                });
         });
     ui.add_space(tokens::SPACE_MD);
 }

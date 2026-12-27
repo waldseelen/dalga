@@ -1,9 +1,67 @@
 //! Shared V4 track row renderer for local songs, favorites, album/artist details, and playlists.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use eframe::egui;
 use ytm_store::LocalTrack;
+
+use super::LocalDetail;
+
+pub(crate) fn names_match(a: &str, b: &str) -> bool {
+    let a = a.trim();
+    let b = b.trim();
+    a.eq_ignore_ascii_case(b) || a.to_lowercase() == b.to_lowercase()
+}
+
+#[derive(Clone)]
+struct CachedDetailIndices {
+    lib_ptr: usize,
+    lib_len: usize,
+    detail: LocalDetail,
+    indices: Arc<[usize]>,
+}
+
+/// Cached subset of track indexes matching a local Album/Artist detail view.
+pub(crate) fn cached_detail_indices(
+    ctx: &egui::Context,
+    all: &Arc<[LocalTrack]>,
+    detail: &LocalDetail,
+) -> Arc<[usize]> {
+    let cache_id = egui::Id::new("local_detail_indices_cache");
+    let lib_ptr = Arc::as_ptr(all) as *const () as usize;
+    let lib_len = all.len();
+    if let Some(hit) = ctx.data(|d| d.get_temp::<CachedDetailIndices>(cache_id))
+        && hit.lib_ptr == lib_ptr
+        && hit.lib_len == lib_len
+        && hit.detail == *detail
+    {
+        return hit.indices;
+    }
+    let indices: Arc<[usize]> = all
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| match detail {
+            LocalDetail::Album { album, artist } => (names_match(&t.album, album)
+                && (artist.is_empty() || names_match(&t.artist, artist)))
+            .then_some(i),
+            LocalDetail::Artist { artist } => names_match(&t.artist, artist).then_some(i),
+            LocalDetail::Playlist { .. } => None,
+        })
+        .collect();
+    ctx.data_mut(|d| {
+        d.insert_temp(
+            cache_id,
+            CachedDetailIndices {
+                lib_ptr,
+                lib_len,
+                detail: detail.clone(),
+                indices: Arc::clone(&indices),
+            },
+        );
+    });
+    indices
+}
 
 use crate::app::YtmGuiApp;
 use crate::i18n::ResolvedLang;
@@ -20,13 +78,51 @@ use crate::views::track_row::{
 };
 use crate::views::track_row_scroll::{paint_reveal_highlight, scroll_rows_with_clearance};
 
+/// Borrowed source of local tracks avoiding per-frame `Vec<&LocalTrack>` allocations.
+pub(crate) enum RowSource<'a> {
+    Refs(&'a [&'a LocalTrack]),
+    Owned(&'a [LocalTrack]),
+    Indexed {
+        all: &'a [LocalTrack],
+        indices: &'a [usize],
+    },
+}
+
+impl<'a> RowSource<'a> {
+    #[inline]
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Self::Refs(s) => s.len(),
+            Self::Owned(s) => s.len(),
+            Self::Indexed { indices, .. } => indices.len(),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn get(&self, idx: usize) -> &'a LocalTrack {
+        match self {
+            Self::Refs(s) => s[idx],
+            Self::Owned(s) => &s[idx],
+            Self::Indexed { all, indices } => &all[indices[idx]],
+        }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &'a LocalTrack> + '_ {
+        (0..self.len()).map(|i| self.get(i))
+    }
+
+    pub(crate) fn to_playable_vec(&self) -> Vec<PlayableItem> {
+        self.iter().map(PlayableItem::from_local_track).collect()
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_local_track_rows(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
     pal: &Palette,
     id_salt: impl std::hash::Hash,
-    tracks: &[&LocalTrack],
+    tracks: RowSource<'_>,
     fields: TrackRowFields,
     origin: ListOrigin,
     app: &mut YtmGuiApp,
@@ -34,18 +130,17 @@ pub(crate) fn show_local_track_rows(
     let now = Instant::now();
     let mut scroll_to = None;
     let mut highlight_row = None;
-    // Only built while a reveal is active, never on an ordinary frame.
-    let path_ids = || -> Vec<&str> { tracks.iter().map(|t| t.path.as_str()).collect() };
+    let find_pos = |item_id: &str| tracks.iter().position(|t| t.path == item_id);
 
     if let Some(target) = app.reveal.consume_matching(now, |o| o == &origin)
-        && let Some(idx) = target.entry.find_in_ids(&path_ids())
+        && let Some(idx) = find_pos(&target.entry.item_id)
     {
         scroll_to = Some(idx);
         highlight_row = Some(idx);
         ui.ctx()
             .request_repaint_after(crate::reveal::REVEAL_HIGHLIGHT_DURATION);
     } else if let Some((entry, remaining)) = app.reveal.active_highlight(now, |o| o == &origin) {
-        highlight_row = entry.find_in_ids(&path_ids());
+        highlight_row = find_pos(&entry.item_id);
         ui.ctx().request_repaint_after(remaining);
     }
 
@@ -69,7 +164,7 @@ pub(crate) fn show_local_track_rows(
         |ui, range| {
             let mut dur_buf = [0u8; 16];
             for idx in range {
-                let t = &tracks[idx];
+                let t = tracks.get(idx);
                 let current = is_current_file(current_src.as_ref(), &t.path);
                 let play_state = if !current {
                     RowPlayState::Idle
@@ -140,13 +235,9 @@ pub(crate) fn show_local_track_rows(
     if toggle_pause {
         crate::transport::play_pause(app);
     } else if let Some(idx) = play_idx {
-        let current = is_current_file(snap.current_source.as_ref(), &tracks[idx].path);
+        let current = is_current_file(snap.current_source.as_ref(), &tracks.get(idx).path);
         if click_intent(current, &snap.state) == ClickIntent::Play || !current {
-            let items: Vec<PlayableItem> = tracks
-                .iter()
-                .map(|t| PlayableItem::from_local_track(t))
-                .collect();
-            play_local_items(app, items, origin, idx);
+            play_local_items(app, tracks.to_playable_vec(), origin, idx);
         }
     }
     if let Some((item, target)) = open_link {

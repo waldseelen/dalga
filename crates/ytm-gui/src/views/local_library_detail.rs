@@ -4,13 +4,11 @@
 use std::path::PathBuf;
 
 use eframe::egui::{self, CornerRadius, FontId, Margin, Rect, Stroke, Vec2};
-use ytm_store::LocalTrack;
 
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::Icon;
 use crate::local_state::play_local_items;
-use crate::media_source::PlayableItem;
 use crate::play_origin::ListOrigin;
 use crate::state::WorkerCmd;
 use crate::theme::Palette;
@@ -20,7 +18,7 @@ use crate::views::inspect_helpers::format_duration;
 
 #[path = "local_library_rows.rs"]
 mod rows;
-pub(crate) use rows::show_local_track_rows;
+pub(crate) use rows::{RowSource, cached_detail_indices, names_match, show_local_track_rows};
 
 /// Active local detail page stored in `egui::Context` temp data (zero changes to `LocalLibraryState`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +50,7 @@ pub(crate) fn show_detail(
     lang: ResolvedLang,
     pal: &Palette,
     detail: &LocalDetail,
-    tracks: &[&LocalTrack],
+    tracks: RowSource<'_>,
     app: &mut YtmGuiApp,
 ) {
     let (title, subtitle, origin, can_export) = match detail {
@@ -134,7 +132,7 @@ pub(crate) fn show_detail(
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
-                        let has = !tracks.is_empty();
+                        let has = tracks.len() > 0;
                         if buttons::primary(
                             ui,
                             pal,
@@ -144,11 +142,7 @@ pub(crate) fn show_detail(
                         )
                         .clicked()
                         {
-                            let items: Vec<PlayableItem> = tracks
-                                .iter()
-                                .map(|t| PlayableItem::from_local_track(t))
-                                .collect();
-                            play_local_items(app, items, origin.clone(), 0);
+                            play_local_items(app, tracks.to_playable_vec(), origin.clone(), 0);
                         }
                         if buttons::secondary(
                             ui,
@@ -159,16 +153,17 @@ pub(crate) fn show_detail(
                         )
                         .clicked()
                         {
-                            let items: Vec<PlayableItem> = tracks
-                                .iter()
-                                .map(|t| PlayableItem::from_local_track(t))
-                                .collect();
                             let seed = std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
                                 .map_or(7, |d| d.as_secs());
                             if let Some(cur) = app
                                 .play_queue
-                                .start_with_items_from(items, origin.clone(), 0, 1)
+                                .start_with_items_from(
+                                    tracks.to_playable_vec(),
+                                    origin.clone(),
+                                    0,
+                                    1,
+                                )
                                 .cloned()
                             {
                                 app.play_queue.toggle_shuffle(seed);
@@ -176,7 +171,7 @@ pub(crate) fn show_detail(
                             }
                         }
                         if can_export {
-                            show_playlist_export_menu(ui, lang, pal, tracks, app);
+                            show_playlist_export_menu(ui, lang, pal, &tracks, app);
                         }
                     },
                 );
@@ -226,7 +221,7 @@ fn show_playlist_export_menu(
     ui: &mut egui::Ui,
     lang: ResolvedLang,
     pal: &Palette,
-    tracks: &[&LocalTrack],
+    tracks: &RowSource<'_>,
     app: &mut YtmGuiApp,
 ) {
     let resp = buttons::icon_button(ui, pal, Icon::More, txt(lang, "Diğer", "More"), false, true);
