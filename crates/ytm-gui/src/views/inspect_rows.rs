@@ -326,6 +326,9 @@ pub(crate) fn render_inspect_rows(
                     }),
                     None,
                 );
+                if resp.context_menu_opened() {
+                    crate::interaction::mark_context_menu_open(ui.ctx());
+                }
             }
         },
     );

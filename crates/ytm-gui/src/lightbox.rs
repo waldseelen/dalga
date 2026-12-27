@@ -58,7 +58,9 @@ pub fn show_lightbox(
         return;
     };
 
-    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+    if !crate::interaction::escape_reserved_for_menu(ctx)
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
         state.close();
         return;
     }

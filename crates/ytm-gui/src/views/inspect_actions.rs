@@ -23,6 +23,7 @@ pub(crate) fn space_claims_inspect_row(ctx: &egui::Context, app: &crate::app::Yt
         || app.split_state.enabled
         || app.focus_search_once
         || ctx.wants_keyboard_input()
+        || crate::views::repertoire_tree::is_open(ctx)
     {
         return false;
     }
@@ -32,7 +33,11 @@ pub(crate) fn space_claims_inspect_row(ctx: &egui::Context, app: &crate::app::Yt
     let Some(pid) = app.selected_playlist_id.as_deref() else {
         return false;
     };
-    let Some(pl) = app.playlist_cache.get(pid) else {
+    let draft = app.draft_cache.get(pid, app.sync_queue.revision());
+    if draft.is_none() && app.draft_cache.preview(pid).is_some() {
+        return false;
+    }
+    let Some(pl) = draft.as_deref().or_else(|| app.playlist_cache.get(pid)) else {
         return false;
     };
     let visible_len = cached_visible_row_count(ctx, pid).unwrap_or(pl.tracks.len());
@@ -132,16 +137,17 @@ pub fn handle_table_keyboard(
     if ctx.wants_keyboard_input() || visible.is_empty() {
         return None;
     }
+    let esc_reserved = crate::interaction::escape_reserved_for_menu(ctx);
     let (ctrl_a, esc, del, up, down, home, end, enter) = ctx.input_mut(|i| {
         (
             (i.modifiers.ctrl || i.modifiers.mac_cmd) && i.key_pressed(egui::Key::A),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+            !esc_reserved && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
             i.key_pressed(egui::Key::ArrowUp),
             i.key_pressed(egui::Key::ArrowDown),
             i.key_pressed(egui::Key::Home),
             i.key_pressed(egui::Key::End),
-            i.key_pressed(egui::Key::Enter),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
         )
     });
     let space = focused_row.is_some_and(|idx| idx < visible.len())
@@ -281,4 +287,111 @@ pub fn apply_row_outcome(
         *search = artist;
     }
     outcome.play_actions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use ytm_core::{MusicVideoType, PlaylistPrivacy, TrackAvailability};
+
+    fn test_playlist(id: &str) -> Playlist {
+        Playlist {
+            id: id.into(),
+            title: "Mix".into(),
+            description: None,
+            privacy: PlaylistPrivacy::Private,
+            owned: true,
+            track_count: 2,
+            tracks: (0..2)
+                .map(|i| Track {
+                    video_id: format!("v{i}"),
+                    set_video_id: Some(format!("s{i}")),
+                    position: i,
+                    title: format!("T{i}"),
+                    artists: Vec::new(),
+                    album: None,
+                    duration_sec: Some(120),
+                    release_year: None,
+                    music_video_type: MusicVideoType::AudioTrack,
+                    availability: TrackAvailability::Available,
+                    thumbnail_url: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn ctrl_enter_does_not_play_focused_inspector_row() {
+        let pl = test_playlist("PL1");
+        let rows = [0, 1];
+        let mut selected = HashSet::new();
+        let mut last = None;
+        let mut focused = Some(0);
+        let mut kb = false;
+        let mut scroll = None;
+        let mut queue = SyncQueue::default();
+        let mut toast = None;
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput {
+            modifiers: egui::Modifiers::CTRL,
+            events: vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::CTRL,
+            }],
+            ..Default::default()
+        };
+        let mut act = None;
+        let _ = ctx.run(raw, |ctx| {
+            act = handle_table_keyboard(
+                ctx,
+                &pl,
+                &rows,
+                true,
+                &mut selected,
+                &mut last,
+                &mut focused,
+                &mut kb,
+                &mut scroll,
+                &mut queue,
+                &mut toast,
+            );
+        });
+        assert!(act.is_none(), "Ctrl+Enter must not play the focused row");
+    }
+
+    #[test]
+    fn space_is_not_claimed_when_organizer_or_preview_is_visible() {
+        let (tx, _) = mpsc::channel();
+        let (_, rx) = mpsc::channel();
+        let mut app = crate::app::YtmGuiApp::init_with_channels(tx, rx, "./backups".into(), None);
+        let pl = test_playlist("PL1");
+        app.active_tab = crate::state::GuiTab::Inspector;
+        app.selected_playlist_id = Some(pl.id.clone());
+        app.playlist_cache.insert(pl.id.clone(), pl.clone());
+        app.inspect_focused_row = Some(0);
+
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            assert!(space_claims_inspect_row(ctx, &app));
+            crate::views::repertoire_tree::request_open(ctx);
+            assert!(
+                !space_claims_inspect_row(ctx, &app),
+                "Organizer must not steal Space"
+            );
+            crate::views::repertoire_tree::close(ctx);
+        });
+
+        app.playlist_cache.clear();
+        app.draft_cache.set_preview("PL1".into(), pl);
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            assert!(
+                !space_claims_inspect_row(ctx, &app),
+                "Playlist preview must not steal Space"
+            );
+        });
+    }
 }

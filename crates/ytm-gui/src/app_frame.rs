@@ -46,6 +46,7 @@ pub(crate) fn sync_theme_and_input(
     let overlay_blocking = modal_open
         || app.lightbox.is_open()
         || ctx.memory(|m| m.any_popup_open())
+        || crate::interaction::context_menu_open_recently(ctx)
         || (app.search_controller.dropdown_open && app.search_bar_rect.is_positive());
     let space_reserved =
         !overlay_blocking && crate::views::inspect_actions::space_claims_inspect_row(ctx, app);

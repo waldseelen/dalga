@@ -96,13 +96,22 @@ fn escape_with_right_drawer_and_search_dropdown_closes_dropdown_first() {
 fn esc_input(size: egui::Vec2) -> egui::RawInput {
     egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-        events: vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
+        events: vec![
+            egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
         ..Default::default()
     }
 }
@@ -195,4 +204,92 @@ fn first_run_mode_picker_consumes_escape_without_closing_lower_layers() {
     });
     assert!(app.mode_picker_open, "first-run mode picker stays open");
     assert!(app.lightbox.is_open(), "lightbox beneath stays open");
+}
+
+#[test]
+fn escape_closes_sync_drawer_before_sidebar_or_selection() {
+    use std::sync::mpsc;
+
+    let (cmd_tx, _) = mpsc::channel();
+    let (_, evt_rx) = mpsc::channel();
+    let mut app =
+        crate::app::YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".into(), None);
+    app.active_tab = crate::state::GuiTab::Inspector;
+    app.sync_drawer_open = true;
+    app.sidebar_ui.drawer_open = true;
+    app.inspect_selected.insert(0);
+
+    let ctx = egui::Context::default();
+    let _ = ctx.run(esc_input(egui::vec2(600.0, 500.0)), |ctx| {
+        assert!(consume_top_escape_layer(ctx, &mut app));
+        assert!(!ctx.input(|i| i.key_pressed(egui::Key::Escape)));
+    });
+    assert!(!app.sync_drawer_open);
+    assert!(app.sidebar_ui.drawer_open);
+    assert!(!app.inspect_selected.is_empty());
+}
+
+#[test]
+fn escape_ignores_auto_repeat_and_reserves_for_recent_context_menu() {
+    use std::sync::mpsc;
+
+    let (cmd_tx, _) = mpsc::channel();
+    let (_, evt_rx) = mpsc::channel();
+    let mut app =
+        crate::app::YtmGuiApp::init_with_channels(cmd_tx, evt_rx, "./backups".into(), None);
+    app.lightbox.open("T", "A", "https://example.com/a.jpg");
+    let ctx = egui::Context::default();
+
+    // First press holds Escape down (no release event), then a held repeat must NOT close lightbox.
+    let hold_esc = |repeat: bool| egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800.0, 600.0),
+        )),
+        events: vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let _ = ctx.run(hold_esc(false), |ctx| {
+        assert!(consume_top_escape_layer(ctx, &mut app));
+    });
+    assert!(!app.lightbox.is_open());
+
+    // Reopen while Escape is still held; the auto-repeat event must NOT close it and must be eaten.
+    app.lightbox.open("T", "A", "https://example.com/a.jpg");
+    let _ = ctx.run(hold_esc(true), |ctx| {
+        assert!(!consume_top_escape_layer(ctx, &mut app));
+        assert!(!ctx.input(|i| i.key_pressed(egui::Key::Escape)));
+    });
+    assert!(app.lightbox.is_open());
+
+    // Release Escape before testing context-menu reservation.
+    let _ = ctx.run(
+        egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        },
+        |_ctx| {},
+    );
+
+    // Recent context menu reserves Escape without closing lightbox beneath it.
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        crate::interaction::mark_context_menu_open(ctx);
+    });
+    let _ = ctx.run(esc_input(egui::vec2(800.0, 600.0)), |ctx| {
+        assert!(consume_top_escape_layer(ctx, &mut app));
+        assert!(crate::interaction::escape_reserved_for_menu(ctx));
+    });
+    assert!(app.lightbox.is_open());
 }

@@ -239,6 +239,9 @@ pub(crate) fn render_sort_header(
     bg_resp.context_menu(|ui| {
         cols_changed |= render_columns_menu_items(ui, lang, columns);
     });
+    if bg_resp.context_menu_opened() {
+        crate::interaction::mark_context_menu_open(ui.ctx());
+    }
 
     let y = rect.bottom() - 0.5;
     ui.painter().line_segment(

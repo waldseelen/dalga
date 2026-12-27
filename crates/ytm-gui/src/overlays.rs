@@ -4,6 +4,8 @@ use std::sync::mpsc::Sender;
 use eframe::egui;
 use ytm_core::{Playlist, PlaylistSummary, Track};
 
+use crate::app::YtmGuiApp;
+use crate::interaction;
 use crate::navigation::ToastState;
 use crate::state::{
     AsyncState, ConfirmedMutation, DragDropMode, DropPrompt, PendingMutation, WorkerCmd,
@@ -275,7 +277,7 @@ pub fn show_confirmation_modal(
 
 /// True when any modal dialog or prompt is open (shared by `Ctrl+Enter` and `Escape` layers).
 #[must_use]
-pub(crate) fn has_blocking_modal(ctx: &egui::Context, app: &crate::app::YtmGuiApp) -> bool {
+pub(crate) fn has_blocking_modal(ctx: &egui::Context, app: &YtmGuiApp) -> bool {
     let inspect_confirm = app.selected_playlist_id.as_deref().is_some_and(|pid| {
         crate::views::inspect_panels::InspectPanels::load(ctx, pid).confirm_delete
     });
@@ -291,18 +293,23 @@ pub(crate) fn has_blocking_modal(ctx: &egui::Context, app: &crate::app::YtmGuiAp
 
 /// Close at most one Escape layer in canonical order:
 /// modal -> open menu/popup -> search dropdown -> lightbox -> drawer overlay -> sidebar drawer -> selection.
-pub(crate) fn consume_top_escape_layer(
-    ctx: &egui::Context,
-    app: &mut crate::app::YtmGuiApp,
-) -> bool {
-    if !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+pub(crate) fn consume_top_escape_layer(ctx: &egui::Context, app: &mut YtmGuiApp) -> bool {
+    let (has_esc, fresh_esc) = ctx.input(|i| {
+        (
+            i.key_pressed(egui::Key::Escape),
+            interaction::has_non_repeat_key(i, egui::Key::Escape),
+        )
+    });
+    if !has_esc {
+        return false;
+    }
+    if !fresh_esc {
+        ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         return false;
     }
     let handled = if app.pending_modal.take().is_some() {
-        ctx.memory_mut(|m| {
-            m.data
-                .remove::<String>(egui::Id::new("delete_confirm_title"))
-        });
+        let id = egui::Id::new("delete_confirm_title");
+        ctx.memory_mut(|m| m.data.remove::<String>(id));
         true
     } else if app.meta_modal.take().is_some() || app.artist_harvest_modal.take().is_some() {
         true
@@ -329,6 +336,10 @@ pub(crate) fn consume_top_escape_layer(
     } else if ctx.memory(|m| m.any_popup_open()) {
         ctx.memory_mut(|m| m.close_popup());
         true
+    } else if interaction::context_menu_open_recently(ctx) {
+        // Leave Escape unconsumed so egui's menu handler closes it; guard lower layers.
+        interaction::reserve_escape_for_menu(ctx);
+        return true;
     } else if app.search_controller.dropdown_open && app.search_bar_rect.is_positive() {
         app.search_controller.dropdown_open = false;
         app.search_controller.highlighted_idx = None;
@@ -336,7 +347,10 @@ pub(crate) fn consume_top_escape_layer(
     } else if app.lightbox.is_open() {
         app.lightbox.close();
         true
-    } else if !app.sync_drawer_open && app.right_drawer.is_open() {
+    } else if app.sync_drawer_open {
+        app.sync_drawer_open = false;
+        true
+    } else if app.right_drawer.is_open() {
         app.right_drawer = crate::right_drawer::RightDrawerTab::Closed;
         true
     } else if crate::sidebar_mode::sidebar_mode_for(
