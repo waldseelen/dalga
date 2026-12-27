@@ -1,0 +1,45 @@
+{
+  "playabilityStatus": {
+    "status": "OK"
+  },
+  "captions": {
+    "playerCaptionsTracklistRenderer": {
+      "captionTracks": [
+        {
+          "baseUrl": "https://www.youtube.com/api/timedtext?v=sanitized_vid&lang=en&fmt=srv3",
+          "name": { "runs": [{ "text": "English" }] },
+          "vssId": ".en",
+          "languageCode": "en"
+        },
+        {
+          "baseUrl": "https://www.youtube.com/api/timedtext?v=sanitized_vid&lang=en&kind=asr&fmt=srv3",
+          "name": { "runs": [{ "text": "English (auto-generated)" }] },
+          "vssId": "a.en",
+          "languageCode": "en",
+          "kind": "asr"
+        },
+        {
+          "baseUrl": "https://www.youtube.com/api/timedtext?v=sanitized_vid&lang=tr&fmt=srv3",
+          "name": { "runs": [{ "text": "Turkish" }] },
+          "vssId": ".tr",
+          "languageCode": "tr"
+        },
+        {
+          "baseUrl": "https://www.youtube.com/api/timedtext?v=sanitized_vid&lang=de-DE&fmt=srv3",
+          "name": { "runs": [{ "text": "German (Germany)" }] },
+          "vssId": ".de-DE",
+          "languageCode": "de-DE"
+        }
+      ],
+      "audioTracks": [
+        {
+          "captionTrackIndices": [0, 2, 3, 1],
+          "defaultCaptionTrackIndex": 0,
+          "hasDefaultTrack": true,
+          "captionsInitialState": "CAPTIONS_INITIAL_STATE_OFF_RECOMMENDED"
+        }
+      ],
+      "defaultAudioTrackIndex": 0
+    }
+  }
+}

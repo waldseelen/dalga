@@ -225,10 +225,19 @@ pub(crate) fn handle_interactive_cmd(
                 playlist_id,
                 seed_radio,
             } => {
+                crate::worker_lyrics::note_watch_next_started(&video_id);
                 let res = client
                     .get_watch_next(&video_id, playlist_id.as_deref())
                     .await
                     .map_err(|e| e.to_string());
+                if let Ok(wn) = &res {
+                    crate::worker_lyrics::record_segment_map(
+                        &video_id,
+                        wn.segment_map.clone(),
+                        &tx,
+                        &ctx,
+                    );
+                }
                 let _ = tx.send(WorkerEvent::WatchNextLoaded {
                     video_id,
                     seed_radio,
@@ -246,33 +255,10 @@ pub(crate) fn handle_interactive_cmd(
                 video_id,
                 browse_id,
             } => {
-                if let Ok(Some(cached)) = store.load_cached_lyrics(&video_id) {
-                    let _ = tx.send(WorkerEvent::LyricsPayloadLoaded {
-                        video_id: video_id.clone(),
-                        provider: crate::worker_lyrics::provider_of(&cached),
-                        result: Ok(Some(cached)),
-                    });
-                    ctx.request_repaint();
-                }
-                let res = client
-                    .get_lyrics_payload(&browse_id)
-                    .await
-                    .map_err(|e| e.to_string());
-                if let Ok(Some(payload)) = &res {
-                    crate::worker_lyrics::save_if_better(
-                        &store,
-                        &video_id,
-                        Some(&browse_id),
-                        payload,
-                    );
-                }
-                if res.is_ok() || store.load_cached_lyrics(&video_id).ok().flatten().is_none() {
-                    let _ = tx.send(WorkerEvent::LyricsPayloadLoaded {
-                        video_id,
-                        provider: ytm_core::LyricsProvider::YouTubeMusic,
-                        result: res,
-                    });
-                }
+                crate::worker_lyrics::spawn_ytm_lyrics_lookup(
+                    client, store, video_id, browse_id, tx, ctx,
+                );
+                return;
             }
             _ => {}
         }

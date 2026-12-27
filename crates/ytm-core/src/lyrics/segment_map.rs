@@ -4,11 +4,17 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::model::{LineKind, RichLine, TimedWord};
-use crate::parser::find_first_by_key;
+use super::model::{LineKind, LyricsProvider, RichLine, RichLyrics, TimedWord};
+use super::normalize::MAX_TIMESTAMP_MS;
+use crate::browse_models::LyricsPayload;
+use crate::parser::{find_all_by_key, find_first_by_key};
 
 /// Gaps longer than this get an interlude row (`> 5000 ms`, strictly).
 pub const INTERLUDE_MIN_GAP_MS: u64 = 5_000;
+/// Largest plausible shift between a music video and its song version (10 minutes).
+pub const MAX_SEGMENT_SHIFT_MS: u64 = 10 * 60 * 1_000;
+const MAX_SEGMENTS: usize = 256;
+const DURATION_SLACK_MS: u64 = 5_000;
 /// Rough sung duration of a line without word timing: base plus per-character time.
 const SUNG_BASE_MS: u64 = 600;
 const SUNG_PER_CHAR_MS: u64 = 85;
@@ -33,10 +39,7 @@ fn ms(v: Option<&Value>) -> Option<u64> {
     v.as_u64().or_else(|| v.as_str()?.trim().parse().ok())
 }
 
-/// Extract `segmentMap.segment[]` from a watch-next (`next`) response, if present.
-#[must_use]
-pub fn parse_segment_map(response: &Value) -> Option<SegmentMap> {
-    let raw = find_first_by_key(response, "segmentMap")?;
+fn parse_segment_map_value(raw: &Value) -> Option<SegmentMap> {
     let segs = raw.get("segment").and_then(Value::as_array)?;
     let mut segments: Vec<Segment> = segs
         .iter()
@@ -47,13 +50,89 @@ pub fn parse_segment_map(response: &Value) -> Option<SegmentMap> {
                 duration_ms: ms(s.get("durationMilliseconds")).unwrap_or(0),
             })
         })
-        .take(256)
+        .take(MAX_SEGMENTS)
         .collect();
     segments.sort_by_key(|s| s.counterpart_start_ms);
     (!segments.is_empty()).then_some(SegmentMap { segments })
 }
 
+/// Extract `segmentMap.segment[]` from a watch-next (`next`) response, if present.
+#[must_use]
+pub fn parse_segment_map(response: &Value) -> Option<SegmentMap> {
+    let raw = find_first_by_key(response, "segmentMap")?;
+    parse_segment_map_value(raw)
+}
+
+/// Extract the `segmentMap` belonging to `playing_video_id` when wrappers are present.
+/// If wrappers exist and none has `playing_video_id` as its `primaryRenderer`, returns `None`
+/// (so another queued video's map is never stolen). If no wrappers exist at all, falls back to
+/// [`parse_segment_map`].
+#[must_use]
+pub fn parse_segment_map_for_video(response: &Value, playing_video_id: &str) -> Option<SegmentMap> {
+    let mut wrappers = Vec::new();
+    find_all_by_key(response, "playlistPanelVideoWrapperRenderer", &mut wrappers);
+    if wrappers.is_empty() {
+        return parse_segment_map(response);
+    }
+    for wrapper in wrappers {
+        let primary_vid = wrapper
+            .get("primaryRenderer")
+            .and_then(|p| find_first_by_key(p, "videoId"))
+            .and_then(Value::as_str);
+        if primary_vid == Some(playing_video_id)
+            && let Some(raw) = wrapper
+                .get("counterpart")
+                .and_then(|c| find_first_by_key(c, "segmentMap"))
+        {
+            return parse_segment_map_value(raw);
+        }
+    }
+    None
+}
+
 impl SegmentMap {
+    /// Check that the map is safe and sensible to apply to a playing track:
+    /// non-empty, bounded, monotonic, finite shifts, and within the playing duration when known.
+    #[must_use]
+    pub fn is_plausible(&self, track_duration_ms: Option<u64>) -> bool {
+        if self.segments.is_empty() || self.segments.len() > MAX_SEGMENTS {
+            return false;
+        }
+        let mut sorted: Vec<&Segment> = self.segments.iter().collect();
+        sorted.sort_by_key(|s| s.counterpart_start_ms);
+        let mut prev_primary = 0u64;
+        for (i, s) in sorted.iter().enumerate() {
+            if s.primary_start_ms > MAX_TIMESTAMP_MS
+                || s.counterpart_start_ms > MAX_TIMESTAMP_MS
+                || s.duration_ms > MAX_TIMESTAMP_MS
+            {
+                return false;
+            }
+            if s.primary_start_ms.abs_diff(s.counterpart_start_ms) > MAX_SEGMENT_SHIFT_MS {
+                return false;
+            }
+            if let Some(dur) = track_duration_ms
+                && dur > 0
+                && s.primary_start_ms > dur.saturating_add(DURATION_SLACK_MS)
+            {
+                return false;
+            }
+            if i > 0 && s.primary_start_ms < prev_primary {
+                return false;
+            }
+            prev_primary = s.primary_start_ms;
+        }
+        true
+    }
+
+    /// `true` when at least one segment actually shifts the timeline.
+    #[must_use]
+    pub fn has_shift(&self) -> bool {
+        self.segments
+            .iter()
+            .any(|s| s.primary_start_ms != s.counterpart_start_ms)
+    }
+
     /// Map a time on the counterpart (lyrics) timeline onto the primary (playing) timeline.
     /// Inside a segment the delta is exact; before the first / between segments the nearest
     /// preceding segment's delta carries over (the first segment's delta for earlier times).
@@ -71,6 +150,58 @@ impl SegmentMap {
                 let delta = s.primary_start_ms as i128 - s.counterpart_start_ms as i128;
                 u64::try_from((counterpart_ms as i128 + delta).max(0)).unwrap_or(0)
             }
+        }
+    }
+}
+
+/// Produce a display copy of `payload`: optionally shift onto the playing video timeline via a
+/// plausible `segment_map`, then inject `Interlude` rows for silences strictly over 5 seconds.
+/// Never mutates cached data.
+#[must_use]
+pub fn prepare_for_display(
+    payload: &LyricsPayload,
+    segment_map: Option<&SegmentMap>,
+    duration_ms: Option<u64>,
+    apply_segment_map: bool,
+) -> LyricsPayload {
+    let active_map = segment_map.filter(|m| apply_segment_map && m.is_plausible(duration_ms));
+    match payload {
+        LyricsPayload::Plain(_) => payload.clone(),
+        LyricsPayload::Rich(rich) if rich.is_instrumental && rich.lines.is_empty() => {
+            payload.clone()
+        }
+        LyricsPayload::Rich(rich) => {
+            let shifted = match active_map {
+                Some(map) => retime_to_segment_map(&rich.lines, map),
+                None => rich.lines.clone(),
+            };
+            let with_breaks = insert_interludes(&shifted, duration_ms);
+            LyricsPayload::Rich(RichLyrics {
+                lines: with_breaks,
+                is_instrumental: rich.is_instrumental,
+                source_provider: rich.source_provider,
+            })
+        }
+        LyricsPayload::Synced(lines) => {
+            let rich_lines: Vec<RichLine> = lines
+                .iter()
+                .map(|l| RichLine::new(l.start_ms, l.end_ms, l.text.clone()))
+                .collect();
+            let shifted = match active_map {
+                Some(map) => retime_to_segment_map(&rich_lines, map),
+                None => rich_lines,
+            };
+            let with_breaks = insert_interludes(&shifted, duration_ms);
+            let changed = active_map.is_some_and(SegmentMap::has_shift)
+                || with_breaks.iter().any(|l| l.kind == LineKind::Interlude);
+            if !changed {
+                return payload.clone();
+            }
+            LyricsPayload::Rich(RichLyrics {
+                lines: with_breaks,
+                is_instrumental: false,
+                source_provider: Some(LyricsProvider::YouTubeMusic),
+            })
         }
     }
 }

@@ -110,13 +110,11 @@ impl<T: HttpTransport> InnerTubeClient<T> {
         Ok(parse_lyrics_payload(&resp))
     }
 
-    /// Manual (never auto-generated) caption tracks for `video_id`, preferred languages first.
-    /// Requires the signed-in client; the track URLs are fetched without credentials.
-    pub async fn get_caption_tracks(
+    /// Raw `player` response for `video_id` using the signed-in client.
+    pub async fn get_player_response(
         &self,
         video_id: &str,
-        preferred_langs: &[&str],
-    ) -> Result<Vec<crate::lyrics::CaptionTrack>, CoreError> {
+    ) -> Result<serde_json::Value, CoreError> {
         let resp = self
             .post_authed_with_policy(
                 "player",
@@ -125,6 +123,29 @@ impl<T: HttpTransport> InnerTubeClient<T> {
             )
             .await?;
         check_innertube_error(&resp)?;
+        Ok(resp)
+    }
+
+    /// Manual (never auto-generated) caption tracks for `video_id`, preferred languages first.
+    /// Requires the signed-in client; the track URLs are fetched without credentials.
+    pub async fn get_caption_tracks(
+        &self,
+        video_id: &str,
+        preferred_langs: &[&str],
+    ) -> Result<Vec<crate::lyrics::CaptionTrack>, CoreError> {
+        let resp = self.get_player_response(video_id).await?;
         Ok(crate::lyrics::manual_caption_tracks(&resp, preferred_langs))
+    }
+
+    /// Fetch manual caption lyrics for `video_id`, preferring the track's own/original language
+    /// and then `ui_lang`. Caption bodies are downloaded over `lyrics_transport` without cookies.
+    pub async fn get_manual_captions(
+        &self,
+        lyrics_transport: &dyn crate::lyrics::http::LyricsTransport,
+        video_id: &str,
+        ui_lang: &str,
+    ) -> Result<Option<LyricsPayload>, CoreError> {
+        let resp = self.get_player_response(video_id).await?;
+        crate::lyrics::fetch_captions_from_player(&resp, lyrics_transport, ui_lang).await
     }
 }

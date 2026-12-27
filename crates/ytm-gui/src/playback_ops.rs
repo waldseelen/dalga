@@ -225,6 +225,8 @@ fn start_item(item: &PlayableItem, app: &mut YtmGuiApp, seed_radio: bool) {
             playlist_id: None,
             seed_radio,
         });
+    } else {
+        let _ = app.cmd_tx.send(WorkerCmd::CancelLyrics);
     }
 }
 

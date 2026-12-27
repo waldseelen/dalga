@@ -9,6 +9,7 @@ mod tree;
 
 pub use browse::{
     parse_browse_continuation, parse_browse_page, parse_lyrics_response, parse_watch_next,
+    parse_watch_next_for_video,
 };
 pub use playlist::{
     ParsedContinuationPage, ParsedPlaylistPage, extract_continuation_token,

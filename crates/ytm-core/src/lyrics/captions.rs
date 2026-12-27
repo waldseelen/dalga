@@ -4,11 +4,18 @@
 
 use serde_json::Value;
 
-use super::model::{LineKind, RichLine, RichLyrics, TimedWord};
+use super::http::{LyricsHttpError, LyricsTransport};
+use super::lrc::with_provider;
+use super::model::{LineKind, LyricsProvider, RichLine, RichLyrics, TimedWord};
 use super::normalize::{
     DEFAULT_LAST_LINE_MS, LyricsParseError, MAX_LINES, MAX_TIMESTAMP_MS, check_size, sanitize,
 };
-use crate::parser::{extract_runs_text, find_all_by_key};
+use crate::browse_models::LyricsPayload;
+use crate::error::CoreError;
+use crate::parser::{extract_runs_text, find_all_by_key, find_first_by_key};
+
+/// Maximum manual caption tracks tried per video before giving up.
+const MAX_CAPTION_ATTEMPTS: usize = 3;
 
 /// One selectable caption track.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +33,71 @@ fn is_auto_generated(track: &Value, name: &str) -> bool {
             .get("vssId")
             .and_then(Value::as_str)
             .is_some_and(|v| v.starts_with("a."))
+}
+
+fn base_lang(code: &str) -> &str {
+    code.split(['-', '_']).next().unwrap_or(code)
+}
+
+fn lang_rank(track_lang: &str, preferred: &[&str]) -> (usize, u8) {
+    if let Some(pos) = preferred
+        .iter()
+        .position(|p| !p.is_empty() && track_lang.eq_ignore_ascii_case(p))
+    {
+        return (pos, 0);
+    }
+    let tbase = base_lang(track_lang);
+    if let Some(pos) = preferred.iter().position(|p| {
+        let pbase = base_lang(p);
+        !pbase.is_empty() && !tbase.is_empty() && tbase.eq_ignore_ascii_case(pbase)
+    }) {
+        return (pos, 1);
+    }
+    (usize::MAX, 2)
+}
+
+/// Best-effort detection of the track's own/original language from a `player` response via
+/// `playerCaptionsTracklistRenderer.defaultAudioTrackIndex -> audioTracks[].defaultCaptionTrackIndex`.
+#[must_use]
+pub fn default_caption_language(player: &Value) -> Option<String> {
+    let renderer = find_first_by_key(player, "playerCaptionsTracklistRenderer")?;
+    let default_audio = renderer
+        .get("defaultAudioTrackIndex")
+        .and_then(Value::as_u64)
+        .and_then(|i| usize::try_from(i).ok())
+        .unwrap_or(0);
+    let audio_track = renderer
+        .get("audioTracks")
+        .and_then(Value::as_array)
+        .and_then(|a| a.get(default_audio))?;
+    let cap_idx = audio_track
+        .get("defaultCaptionTrackIndex")
+        .and_then(Value::as_u64)
+        .and_then(|i| usize::try_from(i).ok())?;
+    let lang = renderer
+        .get("captionTracks")
+        .and_then(Value::as_array)
+        .and_then(|t| t.get(cap_idx))
+        .and_then(|t| t.get("languageCode"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    Some(lang.to_string())
+}
+
+/// Manual caption tracks ordered by the track's original language first, then `ui_lang`.
+#[must_use]
+pub fn manual_caption_tracks_for_ui(player: &Value, ui_lang: &str) -> Vec<CaptionTrack> {
+    let original = default_caption_language(player);
+    let mut preferred: Vec<&str> = Vec::with_capacity(2);
+    if let Some(orig) = original.as_deref() {
+        preferred.push(orig);
+    }
+    let ui = ui_lang.trim();
+    if !ui.is_empty() && !preferred.iter().any(|p| p.eq_ignore_ascii_case(ui)) {
+        preferred.push(ui);
+    }
+    manual_caption_tracks(player, &preferred)
 }
 
 /// Manual caption tracks of a `player` response in source order (`preferred` languages first).
@@ -55,31 +127,91 @@ pub fn manual_caption_tracks(player: &Value, preferred: &[&str]) -> Vec<CaptionT
             })
         })
         .collect();
-    tracks.sort_by_key(|t| {
-        preferred
-            .iter()
-            .position(|p| t.language.eq_ignore_ascii_case(p))
-            .unwrap_or(usize::MAX)
-    });
+    tracks.sort_by_key(|t| lang_rank(&t.language, preferred));
     tracks
 }
 
 /// `https://*.youtube.com/...` only; returns the URL with `fmt=json3` forced.
 #[must_use]
 pub fn json3_url(base_url: &str) -> Option<String> {
-    let rest = base_url.strip_prefix("https://")?;
+    let no_frag = base_url.split('#').next().unwrap_or(base_url);
+    let rest = no_frag.strip_prefix("https://")?;
     let host = rest.split(['/', '?']).next()?;
-    let host_ok = host == "youtube.com" || host.ends_with(".youtube.com");
+    let host_lower = host.to_ascii_lowercase();
+    let host_ok = host_lower == "youtube.com" || host_lower.ends_with(".youtube.com");
     if !host_ok || host.contains(['@', ':']) {
         return None;
     }
-    let (path, query) = base_url.split_once('?').unwrap_or((base_url, ""));
+    let (path, query) = no_frag.split_once('?').unwrap_or((no_frag, ""));
     let mut kept: Vec<&str> = query
         .split('&')
         .filter(|kv| !kv.is_empty() && !kv.starts_with("fmt="))
         .collect();
     kept.push("fmt=json3");
     Some(format!("{path}?{}", kept.join("&")))
+}
+
+/// Fetch and parse manual captions from a `player` response using `transport` (no credentials).
+/// Tries the track's own/original language first, then `ui_lang`, skipping auto-generated tracks
+/// and invalid hosts. Never logs signed caption URLs.
+pub async fn fetch_captions_from_player(
+    player: &Value,
+    transport: &dyn LyricsTransport,
+    ui_lang: &str,
+) -> Result<Option<LyricsPayload>, CoreError> {
+    let tracks = manual_caption_tracks_for_ui(player, ui_lang);
+    let mut last_err: Option<CoreError> = None;
+    let mut tried = 0usize;
+    for track in tracks {
+        if tried >= MAX_CAPTION_ATTEMPTS {
+            break;
+        }
+        let Some(url) = json3_url(&track.base_url) else {
+            continue;
+        };
+        tried += 1;
+        let reply = match transport.get(&url).await {
+            Ok(r) => r,
+            Err(LyricsHttpError::Timeout) => {
+                return Err(CoreError::HttpError("captions request timed out".into()));
+            }
+            Err(e) => {
+                last_err = Some(CoreError::HttpError(format!("captions: {e}")));
+                continue;
+            }
+        };
+        if reply.status == 404 || reply.body.trim().is_empty() {
+            continue;
+        }
+        if reply.status != 200 {
+            last_err = Some(CoreError::HttpError(format!(
+                "captions HTTP {}",
+                reply.status
+            )));
+            continue;
+        }
+        match parse_json3(&reply.body) {
+            Ok(rich) if !rich.is_empty() => {
+                return Ok(Some(LyricsPayload::Rich(with_provider(
+                    rich,
+                    LyricsProvider::YouTubeCaptions,
+                ))));
+            }
+            Ok(_) | Err(LyricsParseError::AutoGenerated) | Err(LyricsParseError::NoTimedLines) => {
+                continue;
+            }
+            Err(e) => {
+                last_err = Some(CoreError::ParseError {
+                    context: "captions".into(),
+                    detail: e.to_string(),
+                });
+            }
+        }
+    }
+    match last_err {
+        Some(err) => Err(err),
+        None => Ok(None),
+    }
 }
 
 fn num(v: Option<&Value>) -> Option<u64> {

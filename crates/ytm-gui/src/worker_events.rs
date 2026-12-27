@@ -103,15 +103,23 @@ pub enum WorkerEvent {
         result: Result<WatchNextResult, String>,
     },
     LyricsLoaded(Result<Option<String>, String>),
+    /// Lyrics candidate from one provider. `video_id` holds the track key (`video_id` for
+    /// YouTube tracks, or `track_key` such as `file:<path>` for local audio files).
     LyricsPayloadLoaded {
         video_id: String,
         provider: ytm_core::LyricsProvider,
         result: Result<Option<LyricsPayload>, String>,
     },
+    /// Saved per-track lyrics settings (`video_id` holds the track key).
     LyricsMetaLoaded {
         video_id: String,
         offset_ms: i64,
         pin: Option<ytm_core::LyricsProvider>,
+    },
+    /// Optional signal telling the UI whether a plausible `segmentMap` shifted the track's lyrics.
+    LyricsRetimed {
+        video_id: String,
+        active: bool,
     },
     AudioConfigUpdated {
         cookie_jar: Option<PathBuf>,
