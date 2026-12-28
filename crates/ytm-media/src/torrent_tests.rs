@@ -223,17 +223,20 @@ fn fake_aria2c(dir: &Path, exit_code: i32, sleepy: bool) -> PathBuf {
     }
     #[cfg(not(windows))]
     {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join("fake-aria2c.sh");
         let tail = if sleepy { "sleep 3\n" } else { "" };
-        std::fs::write(
-            &path,
-            format!(
-                "#!/bin/sh\necho '[#a1 25/100(25%) CN:1 DL:50 ETA:2s]'\n{tail}echo '[#a1 100/100(100%) CN:1 DL:50 ETA:0s]'\necho boom 1>&2\nexit {exit_code}\n"
-            ),
-        )
-        .expect("write fake");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let body = format!(
+            "#!/bin/sh\necho '[#a1 25/100(25%) CN:1 DL:50 ETA:2s]'\n{tail}echo '[#a1 100/100(100%) CN:1 DL:50 ETA:0s]'\necho boom 1>&2\nexit {exit_code}\n"
+        );
+        // Another process writes the script. Were it open for writing here, a child started by a
+        // parallel test could inherit the handle and Linux would refuse to run it (ETXTBSY).
+        let status = std::process::Command::new("sh")
+            .args(["-c", r#"printf %s "$2" > "$1" && chmod 755 "$1""#, "sh"])
+            .arg(&path)
+            .arg(&body)
+            .status()
+            .expect("run sh");
+        assert!(status.success(), "write fake");
         path
     }
 }
