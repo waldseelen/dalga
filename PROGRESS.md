@@ -6,6 +6,7 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ## 2026-12-28 — `v0.12.0`: Studio overhaul and one interface language (owner approved commit, push and release)
 
+- **Release:** `master` at `f96ed50`, tag `v0.12.0`, run 52319819895 green on Ubuntu and Windows. All archives were downloaded and match `SHA256SUMS.txt`. The first run (52314618269) failed twice on Ubuntu with ETXTBSY in the fake `aria2c` tests; the test helper was fixed and the unpublished tag moved with the owner's approval.
 - **Gates:** fmt, `cargo check --workspace --all-targets` and clippy `--workspace --all-targets -D warnings` exit 0; 807 passed, 0 failed, also with plain `cargo test --workspace --locked`; no source file over 400 lines.
 - **Package:** tool pins were already the current upstream releases. Local package: full 222 MB, lite 27 MB, sources 32 MB. mpv from the package played 8 s of a YouTube track with `PATH` reduced to `bin/` and Windows.
 - **Interface language:** about 200 texts were English only. Notices, errors and progress go through `notices_tr.txt`; a test fails when an English text in it is no longer in the source.
