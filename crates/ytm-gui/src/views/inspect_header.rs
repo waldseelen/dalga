@@ -30,6 +30,7 @@ use crate::views::inspect_columns::{ColumnPreferences, render_columns_menu_items
 use crate::views::inspect_helpers::format_duration;
 use crate::views::inspect_panels::{InspectPanels, show_delete_confirm_modal};
 use crate::views::menu_layout;
+use crate::views::tool_frame::current_lang;
 
 pub(crate) struct InspectHeaderEnv<'a> {
     pub lang: ResolvedLang,
@@ -312,14 +313,14 @@ fn show_more_menu(
                     cols_changed |= render_columns_menu_items(ui, lang, env.columns);
                 });
                 menu_layout::section(ui, txt(lang, "Liste araçları", "Playlist tools"), |ui| {
-                    for (tab, tr_l, en_l) in [
-                        (GuiTab::Dedupe, "Tekrarları bul", "Find duplicates"),
-                        (GuiTab::Sort, "Listeyi sırala", "Sort playlist"),
-                        (GuiTab::Health, "Sağlık kontrolü", "Health check"),
-                        (GuiTab::SmartRoute, "Akıllı yönlendir", "Smart route"),
-                        (GuiTab::GenreSplit, "Türe göre böl", "Split by genre"),
+                    for tab in [
+                        GuiTab::Dedupe,
+                        GuiTab::Sort,
+                        GuiTab::Health,
+                        GuiTab::SmartRoute,
+                        GuiTab::GenreSplit,
                     ] {
-                        if ui.button(txt(lang, tr_l, en_l)).clicked() {
+                        if ui.button(tab.label(lang)).clicked() {
                             actions.push(PlayAction::OpenTab(tab));
                             ui.memory_mut(|m| m.close_popup());
                         }
@@ -341,6 +342,7 @@ fn show_more_menu(
 }
 
 fn show_incomplete_notice(ui: &mut egui::Ui, manifest: Option<&FetchManifest>, pal: &Palette) {
+    let tr = current_lang(ui.ctx()) == ResolvedLang::Tr;
     let Some(m) = manifest else {
         return;
     };
@@ -351,26 +353,41 @@ fn show_incomplete_notice(ui: &mut egui::Ui, manifest: Option<&FetchManifest>, p
             max_pages,
         } => (
             pal.status_err,
-            format!(
-                "Fetch truncated at {pages_fetched}/{max_pages} pages — mutations are locked until refreshed."
-            ),
+            if tr {
+                format!(
+                    "Listenin yalnız {pages_fetched}/{max_pages} sayfası okundu. Yenilenene kadar değiştirilemez."
+                )
+            } else {
+                format!(
+                    "Only {pages_fetched}/{max_pages} pages were read. The playlist is locked until it is refreshed."
+                )
+            },
         ),
-        FetchCompleteness::Degraded { dropped_renderers } => (
-            pal.status_err,
-            format!(
-                "{} unrecognized renderer(s) dropped during parse — mutations are locked until refreshed.",
-                dropped_renderers.len()
-            ),
-        ),
+        FetchCompleteness::Degraded { dropped_renderers } => (pal.status_err, {
+            let count = dropped_renderers.len();
+            if tr {
+                format!("{count} öğe okunamadı. Liste yenilenene kadar değiştirilemez.")
+            } else {
+                format!(
+                    "{count} item(s) could not be read. The playlist is locked until it is refreshed."
+                )
+            }
+        }),
         FetchCompleteness::PartialHidden {
             declared,
             fetched,
             hidden_estimate,
         } => (
             pal.status_warn,
-            format!(
-                "Fetched {fetched}/{declared} tracks (~{hidden_estimate} hidden/unavailable on YouTube)."
-            ),
+            if tr {
+                format!(
+                    "{declared} şarkıdan {fetched} tanesi okundu (yaklaşık {hidden_estimate} şarkı YouTube'da gizli veya kaldırılmış)."
+                )
+            } else {
+                format!(
+                    "{fetched} of {declared} songs were read (about {hidden_estimate} are hidden or unavailable on YouTube)."
+                )
+            },
         ),
     };
     ui.add_space(tokens::SPACE_SM);

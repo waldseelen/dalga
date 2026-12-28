@@ -30,7 +30,8 @@ pub(crate) fn tab_for_scene(scene: &str) -> Option<GuiTab> {
 }
 
 /// `DALGA_PREVIEW_SCALE=1.25`, `DALGA_PREVIEW_LANG=tr` and `DALGA_PREVIEW_THEME=light` apply on
-/// top of any scene. `DALGA_PREVIEW_STATE=empty|loading|error` swaps the demo data out.
+/// top of any scene. `DALGA_PREVIEW_STATE=empty|loading|error|results` swaps the demo
+/// data out; `results` fills every Studio tool.
 pub(crate) fn apply_env_overrides(app: &mut YtmGuiApp) {
     if std::env::var("DALGA_PREVIEW_THEME").is_ok_and(|v| v.eq_ignore_ascii_case("light")) {
         app.gui_config.theme_mode = crate::contracts::ThemeMode::Light;
@@ -45,6 +46,7 @@ pub(crate) fn apply_env_overrides(app: &mut YtmGuiApp) {
             app.play_queue = Default::default();
             app.sync_queue = Default::default();
         }
+        Ok("results") => crate::studio_demo::fill(app),
         Ok("loading") => {
             app.library = AsyncState::Loading("Loading".into());
             app.browse_state = AsyncState::Loading("Loading".into());

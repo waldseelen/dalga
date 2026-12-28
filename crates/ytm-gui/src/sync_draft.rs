@@ -36,6 +36,13 @@ fn apply_op_to_draft(pl: &mut Playlist, op: &StagedOp) {
             tracks,
             ..
         } if playlist_id == &pl.id => remove_tracks_from_playlist(pl, tracks),
+        StagedOp::MoveToNewPlaylist {
+            source_playlist_id,
+            tracks,
+            ..
+        } if source_playlist_id == &pl.id => {
+            remove_tracks_from_playlist(pl, tracks);
+        }
         StagedOp::MoveTracks {
             source_playlist_id,
             target_playlist_id,

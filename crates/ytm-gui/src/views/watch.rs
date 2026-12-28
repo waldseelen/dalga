@@ -66,10 +66,10 @@ pub fn show(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
             // Row height of the tallest control, so shorter ones are centred beside it.
             ui.spacing_mut().interact_size.y = tokens::PRIMARY_BTN_H;
             egui::ComboBox::from_id_salt("watch_quality_combo")
-                .selected_text(app.watch_ui.quality.label())
+                .selected_text(app.watch_ui.quality.label(lang))
                 .show_ui(ui, |ui| {
                     for q in WatchQuality::ALL {
-                        ui.selectable_value(&mut app.watch_ui.quality, q, q.label());
+                        ui.selectable_value(&mut app.watch_ui.quality, q, q.label(lang));
                     }
                 });
 

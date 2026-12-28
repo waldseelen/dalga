@@ -263,22 +263,48 @@ pub(super) fn render_integrations(ui: &mut egui::Ui, s: &mut SettingsSectionsCtx
         .id_salt("settings_protocol_advanced")
         .default_open(false)
         .show(ui, |ui| {
-            setting_row(ui, s.pal, "hl", Some("InnerTube language code"), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut s.cfg.innertube.hl).desired_width(64.0));
-            });
-            setting_row(ui, s.pal, "gl", Some("InnerTube region code"), |ui| {
-                if ui
-                    .add(egui::TextEdit::singleline(&mut s.cfg.innertube.gl).desired_width(64.0))
-                    .changed()
-                {
-                    s.cfg.innertube.gl = s.cfg.innertube.gl.to_ascii_uppercase();
-                }
-            });
             setting_row(
                 ui,
                 s.pal,
-                "Chunk size",
-                Some("Items per request (1–50)"),
+                "hl",
+                Some(txt(
+                    s.lang,
+                    "YouTube Music dil kodu",
+                    "YouTube Music language code",
+                )),
+                |ui| {
+                    ui.add(egui::TextEdit::singleline(&mut s.cfg.innertube.hl).desired_width(64.0));
+                },
+            );
+            setting_row(
+                ui,
+                s.pal,
+                "gl",
+                Some(txt(
+                    s.lang,
+                    "YouTube Music bölge kodu",
+                    "YouTube Music region code",
+                )),
+                |ui| {
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut s.cfg.innertube.gl).desired_width(64.0),
+                        )
+                        .changed()
+                    {
+                        s.cfg.innertube.gl = s.cfg.innertube.gl.to_ascii_uppercase();
+                    }
+                },
+            );
+            setting_row(
+                ui,
+                s.pal,
+                txt(s.lang, "Parça boyutu", "Chunk size"),
+                Some(txt(
+                    s.lang,
+                    "Bir istekteki öğe sayısı (1–50)",
+                    "Items per request (1–50)",
+                )),
                 |ui| {
                     ui.add(
                         egui::DragValue::new(&mut s.cfg.innertube.mutation_chunk_size)
@@ -289,8 +315,12 @@ pub(super) fn render_integrations(ui: &mut egui::Ui, s: &mut SettingsSectionsCtx
             setting_row(
                 ui,
                 s.pal,
-                "Delay (ms)",
-                Some("Pause between requests"),
+                txt(s.lang, "Bekleme (ms)", "Delay (ms)"),
+                Some(txt(
+                    s.lang,
+                    "İstekler arası bekleme",
+                    "Pause between requests",
+                )),
                 |ui| {
                     ui.add(
                         egui::DragValue::new(&mut s.cfg.innertube.mutation_delay_ms)
@@ -301,8 +331,12 @@ pub(super) fn render_integrations(ui: &mut egui::Ui, s: &mut SettingsSectionsCtx
             setting_row(
                 ui,
                 s.pal,
-                "Max pages",
-                Some("Pagination safety cap"),
+                txt(s.lang, "En çok sayfa", "Max pages"),
+                Some(txt(
+                    s.lang,
+                    "Bir listede okunacak sayfa sınırı",
+                    "Page limit when reading a playlist",
+                )),
                 |ui| {
                     ui.add(
                         egui::DragValue::new(&mut s.cfg.innertube.max_pagination_pages)

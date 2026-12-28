@@ -137,20 +137,20 @@ impl SyncQueue {
     /// Moves a staged entry up (`delta < 0`) or down (`delta > 0`), guarding `Reorder` dependencies.
     pub fn move_entry(&mut self, id: u64, delta: isize) -> Result<(), String> {
         let Some(idx) = self.entries.iter().position(|e| e.id == id) else {
-            return Err("Staged entry not found.".to_string());
+            return Err("This change is no longer in the list.".to_string());
         };
         if delta == 0 {
             return Ok(());
         }
         let Some(target) = idx.checked_add_signed(delta) else {
-            return Err("Cannot move entry past start of queue.".to_string());
+            return Err("This change is already the first one.".to_string());
         };
         if target >= self.entries.len() {
-            return Err("Cannot move entry past end of queue.".to_string());
+            return Err("This change is already the last one.".to_string());
         }
         if let Some(pid) = reorder_crossing_playlist(&self.entries, idx, target) {
             return Err(format!(
-                "Cannot move Reorder across structural edit on '{pid}'; re-stage Sort instead."
+                "A reorder cannot change places with another change to the same playlist ('{pid}'); sort the playlist again instead."
             ));
         }
         self.entries.swap(idx, target);
@@ -221,7 +221,7 @@ impl SyncQueue {
             if let Some((idx, prev)) = saved_prev {
                 self.entries.insert(idx, prev);
             }
-            return Err("Playlist is not loaded in local cache yet.".to_string());
+            return Err("This playlist has not loaded yet.".to_string());
         };
 
         let baseline_ids: Vec<String> = pre_reorder
@@ -236,7 +236,7 @@ impl SyncQueue {
                 self.entries.insert(idx, prev);
             }
             return Err(
-                "Sync newly added tracks (or load missing setVideoIds) before reordering."
+                "Apply the newly added songs first (or refresh the playlist), then change the order."
                     .to_string(),
             );
         }

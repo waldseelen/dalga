@@ -61,12 +61,13 @@ pub enum WorkerEvent {
         total: usize,
         message: String,
     },
-    DedupePlanned(Result<DedupePlan, String>),
-    SmartRoutePlanned(Result<SmartRoutePlan, String>),
-    SortPlanned(Result<SortPlan, String>),
+    /// Studio results name the playlist they were requested for, so a late one can be dropped.
+    DedupePlanned(String, Result<DedupePlan, String>),
+    SmartRoutePlanned(String, Result<SmartRoutePlan, String>),
+    SortPlanned(String, Result<SortPlan, String>),
     SetOpPlanned(Result<DiffPlan, String>),
-    HealthScanned(Result<HealthReport, String>),
-    GenreSplitPlanned(Result<(Playlist, GenreSplitPlan), String>),
+    HealthScanned(String, Result<HealthReport, String>),
+    GenreSplitPlanned(String, Result<(Playlist, GenreSplitPlan), String>),
     SnapshotsLoaded(Result<Vec<SnapshotMetadata>, String>),
     SnapshotDetailLoaded(Result<Snapshot, String>),
     StatusToast {
@@ -167,6 +168,8 @@ pub enum WorkerEvent {
     ExtensionAuthReceived(String),
     /// A credential import failed; carries the full, secret-free reason for the Auth panel.
     AuthImportFailed(String),
+    /// Imported credentials were verified and saved.
+    AuthImported(ytm_core::SessionStatus),
     ConnectProgress(ConnectStage),
     /// A connect/import message, shown under `StatusCategory::Auth`.
     AuthNotice {

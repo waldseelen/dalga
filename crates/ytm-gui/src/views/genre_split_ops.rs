@@ -40,9 +40,9 @@ pub fn build_genre_split_ops(
     plan: &GenreSplitPlan,
     form: &GenreSplitForm,
 ) -> (Vec<StagedOp>, usize, usize) {
+    let moves = form.move_mode && source_pl.owned && !source_pl.id.eq_ignore_ascii_case("LM");
     let mut ops = Vec::new();
-    let mut moved_tracks: Vec<Track> = Vec::new();
-    let mut seen_moved: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     let mut active_buckets = 0usize;
 
     let mut candidate_buckets: Vec<&GenreBucket> = plan.buckets.iter().collect();
@@ -54,49 +54,58 @@ pub fn build_genre_split_ops(
         if form.excluded_buckets.contains(&bucket.genre) {
             continue;
         }
-        let filtered_tracks: Vec<Track> = bucket
+        let tracks: Vec<Track> = bucket
             .tracks_to_add
             .iter()
             .filter(|t| !form.excluded_video_ids.contains(&t.video_id))
             .cloned()
             .collect();
-        if filtered_tracks.is_empty() {
+        if tracks.is_empty() {
             continue;
         }
         active_buckets += 1;
-        for tr in &filtered_tracks {
-            if seen_moved.insert(tr.video_id.clone()) {
-                moved_tracks.push(tr.clone());
-            }
-        }
-        if let Some(existing_id) = &bucket.existing_playlist_id {
-            ops.push(StagedOp::AddTracks {
-                playlist_id: existing_id.clone(),
-                playlist_title: bucket.target_playlist_title.clone(),
-                tracks: filtered_tracks,
+        seen.extend(
+            bucket
+                .tracks_to_add
+                .iter()
+                .map(|t| t.video_id.as_str())
+                .filter(|id| !form.excluded_video_ids.contains(*id)),
+        );
+        let title = bucket.target_playlist_title.clone();
+        let description = format!("Dalga: {}", source_pl.title);
+        let privacy = PlaylistPrivacy::Private;
+        ops.push(match (&bucket.existing_playlist_id, moves) {
+            (Some(target_id), true) => StagedOp::MoveTracks {
+                source_playlist_id: source_pl.id.clone(),
+                source_playlist_title: source_pl.title.clone(),
+                target_playlist_id: target_id.clone(),
+                target_playlist_title: title,
+                tracks,
+            },
+            (Some(target_id), false) => StagedOp::AddTracks {
+                playlist_id: target_id.clone(),
+                playlist_title: title,
+                tracks,
                 allow_duplicates: false,
-            });
-        } else {
-            ops.push(StagedOp::CreatePlaylist {
-                title: bucket.target_playlist_title.clone(),
-                description: format!("Split by genre from '{}'", source_pl.title),
-                privacy: PlaylistPrivacy::Private,
-                tracks: filtered_tracks,
-            });
-        }
-    }
-
-    let can_remove_source =
-        form.move_mode && source_pl.owned && !source_pl.id.eq_ignore_ascii_case("LM");
-    if can_remove_source && !moved_tracks.is_empty() {
-        ops.push(StagedOp::RemoveTracks {
-            playlist_id: source_pl.id.clone(),
-            playlist_title: source_pl.title.clone(),
-            tracks: moved_tracks.clone(),
+            },
+            (None, true) => StagedOp::MoveToNewPlaylist {
+                source_playlist_id: source_pl.id.clone(),
+                source_playlist_title: source_pl.title.clone(),
+                title,
+                description,
+                privacy,
+                tracks,
+            },
+            (None, false) => StagedOp::CreatePlaylist {
+                title,
+                description,
+                privacy,
+                tracks,
+            },
         });
     }
 
-    (ops, active_buckets, moved_tracks.len())
+    (ops, active_buckets, seen.len())
 }
 
 #[cfg(test)]
@@ -171,8 +180,24 @@ mod tests {
         let (ops, buckets, tracks) = build_genre_split_ops(&src, &plan, &form);
         assert_eq!(buckets, 1);
         assert_eq!(tracks, 1);
-        assert_eq!(ops.len(), 2);
-        assert!(matches!(ops[0], StagedOp::CreatePlaylist { .. }));
-        assert!(matches!(ops[1], StagedOp::RemoveTracks { .. }));
+        assert!(matches!(ops[..], [StagedOp::MoveToNewPlaylist { .. }]));
+
+        // Each genre is one change; none is a removal that could be applied on its own.
+        form.excluded_buckets.clear();
+        let (ops, _, _) = build_genre_split_ops(&src, &plan, &form);
+        assert!(matches!(
+            ops[..],
+            [
+                StagedOp::MoveToNewPlaylist { .. },
+                StagedOp::MoveTracks { .. }
+            ]
+        ));
+
+        form.move_mode = false;
+        let (ops, _, _) = build_genre_split_ops(&src, &plan, &form);
+        assert!(matches!(
+            ops[..],
+            [StagedOp::CreatePlaylist { .. }, StagedOp::AddTracks { .. }]
+        ));
     }
 }

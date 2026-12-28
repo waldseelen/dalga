@@ -1,20 +1,14 @@
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
-use ytm_core::Track;
 use ytm_ops::RouteActionKind;
 
-use crate::i18n::ResolvedLang;
-use crate::icons::{Icon, icon_button};
+use crate::i18n::{ResolvedLang, txt};
+use crate::icons::Icon;
 use crate::playback_ops::PlayAction;
-use crate::views::smart_route_drawer::PendingTransfer;
+use crate::tokens;
+use crate::views::buttons;
+use crate::views::smart_route_drawer::{PendingRoute, group_request};
 use crate::views::smart_route_state::{SmartRouteFilter, SmartRouteViewMode, SmartRouteViewState};
-
-fn txt(lang: ResolvedLang, tr_s: &'static str, en_s: &'static str) -> &'static str {
-    match lang {
-        ResolvedLang::Tr => tr_s,
-        ResolvedLang::En => en_s,
-    }
-}
 
 pub fn show_left_table(
     ui: &mut egui::Ui,
@@ -22,7 +16,7 @@ pub fn show_left_table(
     source_editable: bool,
     lang: ResolvedLang,
     actions: &mut Vec<PlayAction>,
-    pending_transfer: &mut Option<PendingTransfer>,
+    pending: &mut Option<PendingRoute>,
 ) {
     let pal = crate::views::tool_frame::current_palette(ui);
     let Some(plan) = state.plan_state.data() else {
@@ -43,16 +37,16 @@ pub fn show_left_table(
                     .iter()
                     .all(|i| state.checked_source_indices.contains(i));
             TableBuilder::new(ui)
-                .striped(true)
+                .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                 .resizable(true)
                 .column(Column::exact(24.0))
-                .column(Column::exact(28.0))
+                .column(Column::exact(34.0))
                 .column(Column::exact(42.0))
-                .column(Column::initial(200.0).clip(true))
-                .column(Column::initial(140.0).clip(true))
-                .column(Column::initial(130.0).clip(true))
-                .column(Column::remainder())
-                .header(22.0, |mut h| {
+                .column(Column::initial(180.0).clip(true))
+                .column(Column::initial(120.0).clip(true))
+                .column(Column::initial(120.0).clip(true))
+                .column(Column::remainder().clip(true))
+                .header(24.0, |mut h| {
                     h.col(|ui| {
                         let mut chk = all_checked;
                         if ui
@@ -79,17 +73,17 @@ pub fn show_left_table(
                         "",
                         "#",
                         txt(lang, "Şarkı", "Title"),
-                        txt(lang, "Artist", "Artist"),
+                        txt(lang, "Sanatçı", "Artist"),
                         txt(lang, "Albüm", "Album"),
-                        txt(lang, "En Güçlü Hedef", "Top Target"),
+                        txt(lang, "Önerilen liste", "Suggested playlist"),
                     ] {
                         h.col(|ui| {
-                            ui.strong(title);
+                            ui.label(egui::RichText::new(title).small().color(pal.text_subtle));
                         });
                     }
                 })
                 .body(|body| {
-                    body.rows(22.0, indices.len(), |mut row| {
+                    body.rows(tokens::ROW_HEIGHT_COMPACT, indices.len(), |mut row| {
                         let entry = &plan.tracks[indices[row.index()]];
                         let selected = next_selected == Some(entry.source_index);
                         let has_match = !entry.candidates.is_empty();
@@ -108,7 +102,10 @@ pub fn show_left_table(
                             }
                         });
                         row.col(|ui| {
-                            if icon_button(ui, Icon::Play, 12.0, true, "Play").clicked() {
+                            let play = txt(lang, "Çal", "Play");
+                            if buttons::icon_button(ui, &pal, Icon::Play, play, false, true)
+                                .clicked()
+                            {
                                 actions.push(PlayAction::PlayFromList {
                                     tracks: vec![entry.track.clone()],
                                     start_idx: 0,
@@ -138,21 +135,14 @@ pub fn show_left_table(
                         });
                         row.col(|ui| {
                             if let Some(top) = entry.candidates.first() {
-                                let badge = if top.already_in_target {
-                                    format!(
-                                        "{} ({}) *",
-                                        top.target_playlist_title, top.matched_tracks
+                                let (badge, color) = if top.already_in_target {
+                                    let there = txt(lang, "zaten var", "already there");
+                                    (
+                                        format!("{there}: {}", top.target_playlist_title),
+                                        pal.text_subtle,
                                     )
                                 } else {
-                                    format!(
-                                        "{} ({})",
-                                        top.target_playlist_title, top.matched_tracks
-                                    )
-                                };
-                                let color = if top.already_in_target {
-                                    pal.status_warn
-                                } else {
-                                    pal.status_ok
+                                    (top.target_playlist_title.clone(), pal.text_primary)
                                 };
                                 if ui.colored_label(color, badge).clicked() {
                                     next_selected = Some(entry.source_index);
@@ -190,26 +180,26 @@ pub fn show_left_table(
 
             let mut next_group = state.selected_group_key.clone();
             TableBuilder::new(ui)
-                .striped(true)
+                .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                 .resizable(true)
                 .column(Column::initial(200.0).clip(true))
                 .column(Column::exact(68.0))
                 .column(Column::initial(200.0).clip(true))
                 .column(Column::remainder())
-                .header(22.0, |mut h| {
+                .header(24.0, |mut h| {
                     for title in [
                         txt(lang, "Grup", "Group"),
-                        txt(lang, "Havuzda", "In Pool"),
-                        txt(lang, "Önerilen Hedef", "Suggested Target"),
-                        txt(lang, "Toplu İşlem", "Bulk Action"),
+                        txt(lang, "Şarkı", "Songs"),
+                        txt(lang, "Önerilen liste", "Suggested playlist"),
+                        "",
                     ] {
                         h.col(|ui| {
-                            ui.strong(title);
+                            ui.label(egui::RichText::new(title).small().color(pal.text_subtle));
                         });
                     }
                 })
                 .body(|body| {
-                    body.rows(24.0, visible.len(), |mut row| {
+                    body.rows(tokens::ROW_HEIGHT_COMPACT, visible.len(), |mut row| {
                         let g = &groups[visible[row.index()]];
                         let selected = next_group.as_deref() == Some(g.key.as_str());
                         row.col(|ui| {
@@ -222,37 +212,24 @@ pub fn show_left_table(
                         });
                         row.col(|ui| {
                             if let Some(title) = &g.top_target_title {
-                                ui.colored_label(
-                                    pal.status_ok,
-                                    format!("{title} ({})", g.top_target_match_count),
-                                );
+                                ui.label(title);
                             } else {
                                 ui.weak("-");
                             }
                         });
                         row.col(|ui| {
-                            if let (Some(tid), Some(ttitle)) =
-                                (&g.top_target_id, &g.top_target_title)
-                                && ui
-                                    .add_enabled(
-                                        source_editable,
-                                        egui::Button::new(txt(lang, "Grubu Taşı", "Move Group")),
-                                    )
-                                    .clicked()
+                            if g.top_target_id.is_some()
+                                && buttons::quiet(
+                                    ui,
+                                    &pal,
+                                    None,
+                                    txt(lang, "Grubu taşı", "Move group"),
+                                    source_editable,
+                                )
+                                .clicked()
+                                && let Some(request) = group_request(plan, g)
                             {
-                                let tracks: Vec<Track> = g
-                                    .source_indices
-                                    .iter()
-                                    .filter_map(|&idx| {
-                                        plan.tracks.get(idx).map(|m| m.track.clone())
-                                    })
-                                    .collect();
-                                *pending_transfer = Some(PendingTransfer {
-                                    target_id: tid.clone(),
-                                    target_title: ttitle.clone(),
-                                    tracks,
-                                    action: RouteActionKind::Move,
-                                });
+                                *pending = Some((vec![request], RouteActionKind::Move));
                             }
                         });
                     });

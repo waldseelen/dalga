@@ -13,6 +13,7 @@ use crate::icons::{Icon, paint_icon};
 use crate::theme::Palette;
 use crate::tokens;
 use crate::views::buttons;
+use crate::views::playlist_picker::{PlaylistSource, source_row};
 
 const LANG_DATA_ID: &str = "dalga_ui_lang_ctx";
 const PAL_DATA_ID: &str = "dalga_ui_palette_ctx";
@@ -105,80 +106,9 @@ pub(crate) fn section_heading(ui: &mut egui::Ui, pal: &Palette, title: &str) {
     );
 }
 
-/// Calm Settings / options row: label + short help on the left, control on the right.
-/// Stacks when the column is narrow, or when the control turns out too wide to fit beside it.
-pub(crate) fn setting_row(
-    ui: &mut egui::Ui,
-    pal: &Palette,
-    label: &str,
-    help: Option<&str>,
-    control: impl FnOnce(&mut egui::Ui),
-) {
-    let avail = ui.available_width();
-    let label_w = (avail * 0.50).clamp(150.0, 320.0);
-    let control_w = avail - label_w - tokens::SPACE_XL;
-    let need_id = ui.id().with(("setting_row_need", label));
-    let need: f32 = ui.data(|d| d.get_temp(need_id)).unwrap_or(0.0);
-    if avail < 420.0 || need > control_w + 0.5 {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = tokens::SPACE_XS;
-            row_label(ui, pal, label, help);
-            ui.horizontal_wrapped(|ui| {
-                outline_controls(ui, pal);
-                control(ui);
-            });
-        });
-    } else {
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = tokens::SPACE_XL;
-            ui.allocate_ui_with_layout(
-                Vec2::new(label_w, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(label_w);
-                    row_label(ui, pal, label, help);
-                },
-            );
-            let layout = egui::Layout::right_to_left(egui::Align::Center);
-            let used = ui.allocate_ui_with_layout(Vec2::new(control_w, 0.0), layout, |ui| {
-                ui.set_min_height(tokens::CONTROL_H);
-                outline_controls(ui, pal);
-                control(ui);
-            });
-            let used = used.response.rect.width();
-            if used > control_w + 0.5 {
-                // It ran over the label: lay this row out again, stacked, before anything is shown.
-                ui.data_mut(|d| d.insert_temp(need_id, used));
-                ui.ctx().request_discard("setting row too wide");
-            }
-        });
-    }
-    ui.add_space(tokens::SPACE_SM);
-    let y = ui.cursor().top();
-    let x_range = ui.available_rect_before_wrap().x_range();
-    ui.painter()
-        .hline(x_range, y, Stroke::new(1.0_f32, pal.border_subtle));
-    ui.add_space(tokens::SPACE_SM);
-}
-
-/// An unchecked box is a dark dot on a dark page without an outline.
-fn outline_controls(ui: &mut egui::Ui, pal: &Palette) {
-    ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0_f32, pal.text_subtle);
-}
-
-fn row_label(ui: &mut egui::Ui, pal: &Palette, label: &str, help: Option<&str>) {
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(label)
-                .font(FontId::proportional(tokens::FONT_BODY))
-                .color(pal.text_primary),
-        )
-        .wrap(),
-    );
-    if let Some(h) = help {
-        small_wrapped(ui, h, pal.text_subtle);
-    }
-}
+#[path = "setting_row.rs"]
+mod row;
+pub(crate) use row::setting_row;
 
 /// Wrapped small-tier text label helper.
 fn small_wrapped(ui: &mut egui::Ui, text: &str, color: Color32) {
@@ -245,14 +175,16 @@ pub(crate) fn loading_state(ui: &mut egui::Ui, pal: &Palette, message: &str) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = tokens::SPACE_MD;
         ui.spinner();
-        small_wrapped(ui, message, pal.text_muted);
+        let message = crate::notices::localize(current_lang(ui.ctx()), message);
+        small_wrapped(ui, &message, pal.text_muted);
     });
 }
 
 /// Calm error state showing what failed and what the user should try next.
 pub(crate) fn error_state(ui: &mut egui::Ui, pal: &Palette, error: &str, next_step: &str) {
     calm_card(ui, pal, |ui| {
-        status_notice(ui, Icon::Warn, pal.status_err, error);
+        let error = crate::notices::localize(current_lang(ui.ctx()), error);
+        status_notice(ui, Icon::Warn, pal.status_err, &error);
         ui.add_space(tokens::SPACE_XS);
         small_wrapped(ui, next_step, pal.text_muted);
     });
@@ -285,9 +217,11 @@ pub(crate) struct ToolFrameConfig<'a> {
     pub max_width: f32,
     pub title: &'a str,
     pub summary: &'a str,
-    pub target_label: Option<&'a str>,
+    /// The playlist the tool reads; `None` for tools that choose their own inputs.
+    pub source: Option<PlaylistSource<'a>>,
     pub primary_label: &'a str,
-    pub primary_enabled: bool,
+    /// Why the primary button cannot be pressed yet, shown beside it. `None` = ready.
+    pub blocked: Option<&'a str>,
     pub loading: Option<&'a str>,
     pub error: Option<&'a str>,
     pub error_hint: &'a str,
@@ -296,6 +230,8 @@ pub(crate) struct ToolFrameConfig<'a> {
 /// Output emitted by [`tool_frame`].
 pub(crate) struct ToolFrameOutput {
     pub primary_clicked: bool,
+    /// Playlist chosen in the tool's own picker this frame.
+    pub picked: Option<String>,
 }
 
 /// Render the single shared Studio tool frame.
@@ -311,6 +247,7 @@ pub(crate) fn tool_frame(
     footer: impl FnOnce(&mut egui::Ui),
 ) -> ToolFrameOutput {
     let mut primary_clicked = false;
+    let mut picked = None;
     let avail_rect = ui.available_rect_before_wrap();
     let target_w = avail_rect.width().clamp(240.0, cfg.max_width);
     let left = avail_rect.left() + ((avail_rect.width() - target_w) * 0.5).max(0.0);
@@ -332,19 +269,11 @@ pub(crate) fn tool_frame(
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
                     page_title(ui, pal, cfg.title, Some(cfg.summary));
-                    if let Some(target) = cfg.target_label {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = tokens::SPACE_SM;
-                            ui.label(
-                                egui::RichText::new(txt(lang, "Hedef liste:", "Target playlist:"))
-                                    .font(FontId::proportional(tokens::FONT_SMALL))
-                                    .color(pal.text_subtle),
-                            );
-                            small_wrapped(ui, target, pal.text_primary);
-                        });
-                    }
                     calm_card(ui, pal, |ui| {
                         ui.spacing_mut().item_spacing.y = tokens::SPACE_MD;
+                        if let Some(source) = &cfg.source {
+                            picked = source_row(ui, pal, lang, source, cfg.loading.is_none());
+                        }
                         ui.horizontal_wrapped(options);
                         if let Some(adv_fn) = advanced {
                             egui::CollapsingHeader::new(
@@ -368,9 +297,12 @@ pub(crate) fn tool_frame(
                                 pal,
                                 None,
                                 cfg.primary_label,
-                                cfg.primary_enabled,
+                                cfg.blocked.is_none() && cfg.loading.is_none(),
                             )
                             .clicked();
+                            if let Some(reason) = cfg.blocked.filter(|_| cfg.loading.is_none()) {
+                                small_wrapped(ui, reason, pal.text_muted);
+                            }
                             footer(ui);
                         });
                     });
@@ -384,7 +316,10 @@ pub(crate) fn tool_frame(
                 });
         },
     );
-    ToolFrameOutput { primary_clicked }
+    ToolFrameOutput {
+        primary_clicked,
+        picked,
+    }
 }
 
 /// Add a `tokens::PLAYER_CLEARANCE` spacer at the end of a scrolling page.

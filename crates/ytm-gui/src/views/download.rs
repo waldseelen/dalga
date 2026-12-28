@@ -11,6 +11,7 @@ use crate::app::YtmGuiApp;
 use crate::i18n::{Key, tr, txt};
 use crate::icons::Icon;
 use crate::media_dl_state::ticked_entries;
+use crate::notices::localize;
 use crate::state::{AsyncState, WorkerCmd};
 use crate::tokens;
 use crate::views::buttons;
@@ -271,9 +272,13 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                             *max_height = None;
                         }
                         egui::ComboBox::from_id_salt("dl_height_combo")
-                            .selected_text(height_label(*max_height))
+                            .selected_text(localize(lang, &height_label(*max_height)))
                             .show_ui(ui, |ui| {
-                                ui.selectable_value(max_height, None, height_label(None));
+                                ui.selectable_value(
+                                    max_height,
+                                    None,
+                                    localize(lang, &height_label(None)),
+                                );
                                 for &h in &heights {
                                     ui.selectable_value(max_height, Some(h), height_label(Some(h)));
                                 }
@@ -288,10 +293,10 @@ fn render_probe_section(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                     }
                     Preset::Audio { format } => {
                         egui::ComboBox::from_id_salt("dl_audio_combo")
-                            .selected_text(format.label())
+                            .selected_text(localize(lang, format.label()))
                             .show_ui(ui, |ui| {
                                 for f in AudioFormat::ALL {
-                                    ui.selectable_value(format, f, f.label());
+                                    ui.selectable_value(format, f, localize(lang, f.label()));
                                 }
                             });
                     }

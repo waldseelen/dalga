@@ -42,6 +42,7 @@ async fn partial_sync_failure_preserves_remaining_entries_in_sqlite() {
         ConfirmedMutation::ExecuteSync { entries },
         &tx,
         &ctx,
+        crate::i18n::ResolvedLang::En,
     )
     .await;
     assert!(res.is_err());
@@ -92,6 +93,7 @@ async fn delete_playlist_aborts_before_post_when_snapshot_fails_and_reorder_abor
         },
         &tx,
         &ctx,
+        crate::i18n::ResolvedLang::En,
     )
     .await;
     assert!(del_res.is_err());
@@ -135,6 +137,7 @@ async fn delete_playlist_aborts_before_post_when_snapshot_fails_and_reorder_abor
         },
         &tx2,
         &ctx,
+        crate::i18n::ResolvedLang::En,
     )
     .await;
     assert!(drift_res.is_err());
@@ -178,6 +181,7 @@ async fn delete_playlist_aborts_before_post_when_snapshot_fails_and_reorder_abor
         },
         &tx2,
         &ctx,
+        crate::i18n::ResolvedLang::En,
     )
     .await;
     assert!(trunc_res.is_err());
@@ -222,6 +226,7 @@ async fn move_tracks_aborts_source_removal_if_add_returns_empty_and_upgrade_pres
         },
         &tx,
         &ctx,
+        crate::i18n::ResolvedLang::En,
     )
     .await;
     assert!(move_res.is_err());
@@ -266,6 +271,7 @@ async fn move_tracks_aborts_source_removal_if_add_returns_empty_and_upgrade_pres
         },
         &tx,
         &ctx,
+        crate::i18n::ResolvedLang::En,
     )
     .await;
     assert!(res.is_ok());
@@ -337,6 +343,7 @@ async fn sync_blocks_readonly_lm_and_resolve_remove_pairs_handles_stale_set_id()
         },
         &tx,
         &ctx,
+        crate::i18n::ResolvedLang::En,
     )
     .await;
     assert!(res.is_err());

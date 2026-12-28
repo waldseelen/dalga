@@ -4,12 +4,40 @@ Sole authority for dates, release status, and gate verification outputs.
 
 ---
 
+## 2026-12-28 — `v0.12.0`: Studio overhaul and one interface language (owner approved commit, push and release)
+
+- **Gates:** fmt, `cargo check --workspace --all-targets` and clippy `--workspace --all-targets -D warnings` exit 0; 807 passed, 0 failed, also with plain `cargo test --workspace --locked`; no source file over 400 lines.
+- **Package:** tool pins were already the current upstream releases. Local package: full 222 MB, lite 27 MB, sources 32 MB. mpv from the package played 8 s of a YouTube track with `PATH` reduced to `bin/` and Windows.
+- **Interface language:** about 200 texts were English only. Notices, errors and progress go through `notices_tr.txt`; a test fails when an English text in it is no longer in the source.
+- **Fixed late:** "Move to Playlist" on the playlist page still queued an add and a removal separately, so refused songs could be lost there too.
+- **Not verified:** moves against a real YouTube Music account; the reworded texts were not looked at on screen. Details passed on from other tools stay English.
+
+## 2026-12-28 — Studio overhaul (part of `v0.12.0`)
+
+- **Fixed:** a move removed songs from the source even when YouTube Music refused them or they were unavailable. The defect is in `v0.11.0`; Smart route also queued a move as two separate changes.
+- **Gates:** fmt and `cargo check --workspace --all-targets` exit 0; clippy `--workspace --all-targets -D warnings` exit 0; 797 passed, 0 failed before the Split by genre change. After it, with Dalga closed: clippy exit 0; 799 passed, 0 failed.
+- **Looked at:** screenshots of the Studio pages with demo results (dark Turkish, a sample in light English). The demo results show as outdated, so the enabled "Add to changes" button, the confirmation dialog, open Details and the "nothing to do" states were not looked at.
+- **Not verified:** scans and moves against a real YouTube Music account.
+- **Split by genre:** Move is one change per genre; a new playlist is read back before anything leaves the source. The 2026-12-28 16:54 local release build has this.
+
+## 2026-12-28 — Account, runtime checks, and Dedupe (part of `v0.12.0`)
+
+- **Gates:** `cargo fmt --all -- --check`, `cargo check --workspace --all-targets`, and `cargo clippy --workspace --all-targets -- -D warnings` exited 0. The workspace suite passed 787 tests with `cargo test --workspace -- --skip single_instance::tests::acquire_guard_succeeds_in_unit_test`. The skipped test failed on the full run because the running Dalga instance held the Windows mutex.
+- **Live coverage:** The release metadata endpoints were checked. A live YouTube Music reconnect and OS foreground activation were not exercised.
+
+## 2026-12-28 — Lyric times across a cut (part of `v0.12.0`)
+
+- **Fixed:** when a music video leaves out a part of the album version, a lyric line at the cut could end before it starts. Times now keep their order and a line that lies wholly in the cut is dropped, so it does not split a silence either. The defect is in `v0.10.0` and `v0.11.0`.
+- **Gates:** fmt and clippy `--all-targets -D warnings` exit 0; 786 passed, 1 failed: the single-instance lock test (the owner's Dalga was running).
+- **Not verified:** a real `segmentMap`; none has been seen without a signed-in account, so it is not known whether a user met this.
+
 ## 2026-12-27 — `v0.11.0`: runtime tools and extension in the archives (owner approved the release)
 
+- **Release:** `master` at `77839b7`, tag `v0.11.0`, run 52147917970 green on Ubuntu and Windows on the first try; all six tools started on the runner. All archives were downloaded and match `SHA256SUMS.txt`; tools, licences and extension are inside.
 - **Pinned:** mpv 20261210 (afd386480c), yt-dlp 2026.12.12, ffmpeg 9.1, deno 2.9.10, aria2 1.37.0. Local package: full 222 MB, lite 27 MB, sources 32 MB.
 - **Gates:** fmt and clippy `--all-targets -D warnings` exit 0; no source file over 400 lines; 784 passed, 1 failed: the single-instance lock test (the owner's Dalga was running).
 - **Checked live:** the unpacked archive with an empty profile, `PATH` reduced to Windows' own folders and the Registry lookup switched off for the test build: all five tools found in `bin/`, no System Check window, an anonymous YouTube track started after 1.4 s and kept playing. yt-dlp reported `JS runtimes: deno-2.9.10`.
-- **Not verified:** a second computer; the packaging step on the GitHub runner (it unpacks with 7z there, with `tar.exe` here); an in-app yt-dlp update over the shipped copy (only the choice between them is tested); a torrent download.
+- **Not verified:** a second computer; an in-app yt-dlp update over the shipped copy (only the choice between them is tested); a torrent download.
 - **Known limit:** the sources archive has mpv, its build scripts, ffmpeg, yt-dlp and aria2 themselves; libraries linked into the mpv and ffmpeg builds are named by those build scripts and `licenses/`, not copied.
 
 ## 2026-12-27 — `v0.10.0`: lyrics (owner asked for the fixes, push and release)

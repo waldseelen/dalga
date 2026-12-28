@@ -202,7 +202,12 @@ pub(super) fn show_not_found(
         |ui| {
             if let Some(err) = error_detail {
                 ui.add_space(tokens::SPACE_XS);
-                wrapped_center(ui, err, tokens::FONT_CAPTION, pal.text_subtle);
+                wrapped_center(
+                    ui,
+                    &crate::notices::localize(lang, err),
+                    tokens::FONT_CAPTION,
+                    pal.text_subtle,
+                );
             }
             ui.add_space(tokens::SPACE_SM);
             wrapped_center(ui, &file_hint, tokens::FONT_SMALL, pal.text_subtle);

@@ -1,56 +1,13 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use ytm_core::{
     ChunkOutcome, InnerTubeClientTrait, MoveAction, MutationBatchReport, Playlist, Track,
 };
 
+use crate::i18n::ResolvedLang;
 use crate::state::{DispatchEntryOutcome, WorkerEvent};
-
-pub(super) async fn execute_move_tracks<C: InnerTubeClientTrait>(
-    client: &C,
-    source_id: &str,
-    target_id: &str,
-    add_ids: &[String],
-    remove_pairs: &[(String, String)],
-    tx: &Sender<WorkerEvent>,
-) -> Result<(usize, usize), (usize, usize, String)> {
-    let mut chunks = 0usize;
-    let mut confirmed = 0usize;
-    if !add_ids.is_empty() {
-        let (add_chunks, add_confirmed) =
-            add_tracks_resilient(client, target_id, add_ids, false, tx).await?;
-        if add_confirmed == 0 {
-            return Err((
-                add_chunks,
-                add_chunks.max(1),
-                "Target playlist add returned zero confirmed items; aborting source removal."
-                    .to_string(),
-            ));
-        }
-        chunks += add_chunks;
-        confirmed += add_confirmed;
-    }
-    if !remove_pairs.is_empty() {
-        let rem_report = client
-            .remove_playlist_items_report(source_id, remove_pairs)
-            .await
-            .map_err(|e| (chunks, chunks + 1, e.to_string()))?;
-        if !rem_report.is_complete_success() {
-            return Err((
-                chunks + rem_report.succeeded_chunks(),
-                chunks + rem_report.total_chunks.max(1),
-                rem_report
-                    .first_error()
-                    .unwrap_or("Remove phase failed")
-                    .to_string(),
-            ));
-        }
-        chunks += rem_report.succeeded_chunks();
-    }
-    Ok((chunks, confirmed))
-}
+use crate::sync_queue::StagedOp;
 
 pub(super) async fn execute_upgrade_tracks<C: InnerTubeClientTrait>(
     client: &C,
@@ -168,6 +125,26 @@ fn find_live_track_and_successor(
     Some((sid, successor))
 }
 
+pub(super) fn preflight_pids(op: &StagedOp) -> Vec<&str> {
+    match op {
+        StagedOp::MoveTracks {
+            source_playlist_id,
+            target_playlist_id,
+            ..
+        } => {
+            if source_playlist_id == target_playlist_id {
+                vec![source_playlist_id.as_str()]
+            } else {
+                vec![source_playlist_id.as_str(), target_playlist_id.as_str()]
+            }
+        }
+        StagedOp::CreatePlaylist { .. }
+        | StagedOp::SetLikeStatus { .. }
+        | StagedOp::SetLikeStatusBatch { .. } => Vec::new(),
+        other => other.target_playlist_id().into_iter().collect(),
+    }
+}
+
 pub(in crate::worker_exec) fn resolve_remove_pairs(
     tracks: &[Track],
     live: &Playlist,
@@ -257,6 +234,14 @@ pub(in crate::worker_exec) fn collect_add_ids(
     ids
 }
 
+/// Outcome of an add that may have skipped single videos YouTube Music refused.
+#[derive(Default)]
+pub(super) struct AddReport {
+    pub(super) chunks: usize,
+    pub(super) items: usize,
+    pub(super) rejected: Vec<String>,
+}
+
 /// Add tracks to a playlist; if a large chunk hits `STATUS_FAILED`, retry once and bisect
 /// the remaining tail so one unaddable/restricted video cannot abort the entire copy.
 pub(super) async fn add_tracks_resilient<C: InnerTubeClientTrait>(
@@ -264,17 +249,31 @@ pub(super) async fn add_tracks_resilient<C: InnerTubeClientTrait>(
     playlist_id: &str,
     ids: &[String],
     allow_duplicates: bool,
-    tx: &Sender<WorkerEvent>,
-) -> Result<(usize, usize), (usize, usize, String)> {
+    (tx, lang): super::Reporter<'_>,
+) -> Result<AddReport, (usize, usize, String)> {
     if ids.is_empty() {
-        return Ok((0, 0));
+        return Ok(AddReport::default());
     }
     let report = client
         .add_playlist_items_report(playlist_id, ids, allow_duplicates)
         .await
         .map_err(|e| (0, 1, e.to_string()))?;
     if report.is_complete_success() {
-        return Ok((report.succeeded_chunks(), report.added_items().len()));
+        let added = report.added_items();
+        // A short answer names what was added; an id it leaves out never reached the playlist.
+        let rejected = if added.is_empty() || added.len() >= ids.len() {
+            Vec::new()
+        } else {
+            ids.iter()
+                .filter(|id| !added.iter().any(|a| a.video_id == **id))
+                .cloned()
+                .collect()
+        };
+        return Ok(AddReport {
+            chunks: report.succeeded_chunks(),
+            items: added.len(),
+            rejected,
+        });
     }
 
     let first_err = report
@@ -330,21 +329,25 @@ pub(super) async fn add_tracks_resilient<C: InnerTubeClientTrait>(
         return Err((ok_chunks, total_chunks, first_err));
     }
     if !rejected.is_empty() {
-        let preview = rejected
-            .iter()
-            .take(3)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(", ");
         let _ = tx.send(WorkerEvent::StatusToast {
             ok: false,
-            message: format!(
-                "Added {ok_items} track(s); skipped {} unaddable video(s): {preview}",
-                rejected.len()
-            ),
+            message: match lang {
+                ResolvedLang::Tr => format!(
+                    "{ok_items} şarkı eklendi. YouTube Music {} şarkıyı kabul etmedi.",
+                    rejected.len()
+                ),
+                ResolvedLang::En => format!(
+                    "Added {ok_items} song(s). YouTube Music refused {}.",
+                    rejected.len()
+                ),
+            },
         });
     }
-    Ok((ok_chunks, ok_items))
+    Ok(AddReport {
+        chunks: ok_chunks,
+        items: ok_items,
+        rejected,
+    })
 }
 
 pub(super) async fn execute_set_like_status_batch<C: InnerTubeClientTrait>(

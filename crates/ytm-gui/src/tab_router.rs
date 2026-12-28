@@ -209,100 +209,13 @@ pub fn show_central_panel(ui: &mut egui::Ui, app: &mut YtmGuiApp) {
                 );
             }
         }
-        GuiTab::Dedupe => {
-            let lang = app.lang();
-            let manifest = sel_id.and_then(|id| app.playlist_manifests.get(id));
-            pending_actions = views::dedupe::show(
-                ui,
-                views::dedupe::DedupeViewCtx {
-                    lang,
-                    active_playlist: draft_active.as_deref(),
-                    manifest,
-                    selected_playlist_id: sel_id,
-                    form: &mut app.dedupe_form,
-                    plan_state: &mut app.dedupe_plan,
-                    ui_state: &mut app.dedupe_ui,
-                    sync_queue: &mut app.sync_queue,
-                    toast: &mut app.toast,
-                    cmd_tx: &app.cmd_tx,
-                },
-            );
-        }
-        GuiTab::SmartRoute => {
-            let lang = app.lang();
-            let manifest = sel_id.and_then(|id| app.playlist_manifests.get(id));
-            pending_actions = views::smart_route::show(
-                ui,
-                views::smart_route::SmartRouteViewCtx {
-                    lang,
-                    active_playlist: draft_active.as_deref(),
-                    manifest,
-                    playlist_cache: &app.playlist_cache,
-                    state: &mut app.smart_route_state,
-                    sync_queue: &mut app.sync_queue,
-                    toast: &mut app.toast,
-                    cmd_tx: &app.cmd_tx,
-                },
-            );
-        }
-        GuiTab::Sort => {
-            let manifest = sel_id.and_then(|id| app.playlist_manifests.get(id));
-            views::sort::show(
-                ui,
-                draft_active.as_deref(),
-                manifest,
-                sel_id,
-                &mut app.sort_form,
-                &mut app.sort_plan,
-                &app.playlist_cache,
-                &mut app.sync_queue,
-                &mut app.toast,
-                &app.cmd_tx,
-            );
-        }
-        GuiTab::SetOps => {
-            let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
-            pending_actions = views::set_ops::show(
-                ui,
-                playlists,
-                &app.playlist_manifests,
-                &mut app.set_form,
-                &mut app.set_plan,
-                &mut app.sync_queue,
-                &mut app.toast,
-                &app.cmd_tx,
-            );
-        }
-        GuiTab::Health => {
-            let manifest = sel_id.and_then(|id| app.playlist_manifests.get(id));
-            pending_actions = views::health::show(
-                ui,
-                draft_active.as_deref(),
-                manifest,
-                sel_id,
-                &mut app.health_form,
-                &mut app.health_report,
-                &mut app.sync_queue,
-                &mut app.toast,
-                &app.cmd_tx,
-            );
-        }
-        GuiTab::GenreSplit => {
-            let playlists = app.library.data().map(Vec::as_slice).unwrap_or(&[]);
-            views::genre_split::show_genre_split(
-                ui,
-                views::genre_split::GenreSplitViewCtx {
-                    playlists,
-                    selected_playlist_id: &mut app.selected_playlist_id,
-                    form: &mut app.genre_form,
-                    plan_state: &mut app.genre_plan,
-                    batch_progress: app.batch_progress.as_ref(),
-                    sync_queue: &mut app.sync_queue,
-                    pending_modal: &mut app.pending_modal,
-                    toast: &mut app.toast,
-                    cmd_tx: &app.cmd_tx,
-                },
-            );
+        GuiTab::Dedupe
+        | GuiTab::SmartRoute
+        | GuiTab::Sort
+        | GuiTab::SetOps
+        | GuiTab::Health
+        | GuiTab::GenreSplit => {
+            pending_actions = crate::studio_router::show(ui, app, draft_active.as_deref());
         }
         GuiTab::Snapshots => {
             // The list is local; ask for it on first visit instead of waiting for "Refresh".

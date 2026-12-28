@@ -2,10 +2,27 @@ use crate::app::YtmGuiApp;
 use crate::i18n::{Key, tr};
 use crate::state::{AsyncState, WorkerCmd, WorkerEvent};
 
+/// The stand-in artist of a file without tags, in the interface language.
+fn local_file_label(lang: crate::i18n::ResolvedLang, artist: &str) -> Option<&'static str> {
+    (artist == crate::media_source::LOCAL_FILE_ARTIST[0]).then(|| {
+        crate::i18n::txt(
+            lang,
+            crate::media_source::LOCAL_FILE_ARTIST[1],
+            crate::media_source::LOCAL_FILE_ARTIST[0],
+        )
+    })
+}
+
 /// Play the walked drag-and-drop files (Task 28.4), unless a newer choice replaced them.
-fn open_dropped(app: &mut YtmGuiApp, seq: u64, items: Vec<crate::media_source::PlayableItem>) {
+fn open_dropped(app: &mut YtmGuiApp, seq: u64, mut items: Vec<crate::media_source::PlayableItem>) {
     if !app.local_lib.drops.accept(seq, app.play_queue.generation()) {
         return;
+    }
+    let lang = app.lang();
+    for artist in items.iter_mut().flat_map(|item| &mut item.artists) {
+        if let Some(name) = local_file_label(lang, &artist.name) {
+            artist.name = name.to_string();
+        }
     }
     let count = items.len();
     if let Some(cur) = app.play_queue.start_with_items(items, 0, 1).cloned() {
@@ -164,8 +181,33 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
         WorkerEvent::ExtensionAuthReceived(raw) => {
             app.auth_import_error = None;
             let _ = app.cmd_tx.send(WorkerCmd::ImportAuth(raw));
-            // `window_attention` may have revealed a window hidden to the tray (Windows only).
-            app.main_window_visible |= cfg!(windows) && crate::win_reveal::is_main_window_visible();
+        }
+        WorkerEvent::AuthImported(status) => {
+            let lang = app.lang();
+            let label = if matches!(
+                app.session,
+                AsyncState::Ready(_)
+                    | AsyncState::Failed(crate::account_state::SessionError::Expired(_))
+            ) {
+                crate::i18n::txt(lang, "Yeniden bağlandı", "Reconnected")
+            } else {
+                crate::i18n::txt(lang, "Oturum içe aktarıldı", "Session imported")
+            };
+            let message = match status.account_name.as_deref().map(str::trim) {
+                Some(name) if !name.is_empty() => format!("{label}: {name}"),
+                _ => label.to_owned(),
+            };
+            crate::app_events_browse::session_loaded(app, Ok(status));
+            app.on_connect_progress(crate::account_state::ConnectStage::Done);
+            crate::app_events_browse::status_message(
+                app,
+                true,
+                message,
+                Some(crate::contracts::StatusCategory::Auth),
+            );
+            if let Some(ctx) = app.egui_ctx.clone() {
+                crate::window_lifecycle::set_main_window_visible(&ctx, app, true);
+            }
         }
         WorkerEvent::ConnectProgress(stage) => app.on_connect_progress(stage),
         WorkerEvent::AuthImportFailed(message) => app.auth_import_error = Some(message),
@@ -187,7 +229,8 @@ pub(crate) fn apply_media_event(app: &mut YtmGuiApp, ev: WorkerEvent) {
             app.local_lib.scanning = false;
             let ok = res.is_ok();
             let (Ok(summary) | Err(summary)) = res;
-            app.local_lib.last_report = Some(summary.clone());
+            app.local_lib.last_report =
+                Some(crate::notices::localize(app.lang(), &summary).into_owned());
             let now = app.now_ms();
             app.status_bus.push_info(ok, summary, now);
         }
@@ -321,6 +364,7 @@ mod tests {
                     path: None,
                     from_system: false,
                     version: None,
+                    update: crate::dep_check::DepUpdate::Unavailable,
                     install_cmd: "",
                 })
                 .collect();

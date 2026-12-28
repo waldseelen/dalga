@@ -211,6 +211,7 @@ fn show_import_error(
     let Some(message) = import_error.clone() else {
         return;
     };
+    let message = crate::notices::localize(lang, &message).into_owned();
     ui.add_space(tokens::SPACE_SM);
     calm_card(ui, pal, |ui| {
         status_notice(

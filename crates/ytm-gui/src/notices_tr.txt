@@ -1,0 +1,488 @@
+# English text exactly as in the source, then its Turkish. See notices.rs.
+
+# --- Changes ---
+Added '{title}' to Changes for '{ptitle}'.
+'{title}' şarkısı '{ptitle}' listesi için Değişiklikler'e eklendi.
+Added to Changes: like '{title}'.
+'{title}' şarkısını beğenme Değişiklikler'e eklendi.
+Added to Changes: unlike '{title}'.
+'{title}' şarkısının beğenisini kaldırma Değişiklikler'e eklendi.
+Added the new details of '{label}' to Changes.
+'{label}' listesinin yeni bilgileri Değişiklikler'e eklendi.
+Nothing was changed.
+Değişen bir şey yok.
+Added new playlist '{title}' to Changes.
+Yeni liste '{title}' Değişiklikler'e eklendi.
+Added {cnt} removal(s) to Changes.
+{cnt} şarkının silinmesi Değişiklikler'e eklendi.
+Added {cnt} unlike(s) to Changes.
+{cnt} şarkının beğenisini kaldırma Değişiklikler'e eklendi.
+Added the removal of '{}' to Changes.
+'{}' şarkısının silinmesi Değişiklikler'e eklendi.
+Added {n} move(s) to Changes.
+{n} şarkının yer değişikliği Değişiklikler'e eklendi.
+The order is back to how it was; nothing to change.
+Sıra eski haline döndü, değiştirilecek bir şey yok.
+Added {cnt} song(s) for '{}' to Changes.
+{cnt} şarkı '{}' listesi için Değişiklikler'e eklendi.
+Added a move of {cnt} song(s) to '{dest_title}' to Changes.
+{cnt} şarkının '{dest_title}' listesine taşınması Değişiklikler'e eklendi.
+Added {cnt} song(s) for '{dest_title}' to Changes.
+{cnt} şarkı '{dest_title}' listesi için Değişiklikler'e eklendi.
+Added {count} song(s) to Changes.
+{count} şarkı Değişiklikler'e eklendi.
+Undid the last change (Ctrl+Z).
+Son değişiklik geri alındı (Ctrl+Z).
+Redid the change (Ctrl+Shift+Z).
+Değişiklik yeniden yapıldı (Ctrl+Shift+Z).
+This change is no longer in the list.
+Bu değişiklik artık listede yok.
+This change is already the first one.
+Bu değişiklik zaten ilk sırada.
+This change is already the last one.
+Bu değişiklik zaten son sırada.
+A reorder cannot change places with another change to the same playlist ('{pid}'); sort the playlist again instead.
+Bir sıralama, aynı listedeki ('{pid}') başka bir değişiklikle yer değiştiremez; listeyi yeniden sıralayın.
+This playlist has not loaded yet.
+Bu liste henüz yüklenmedi.
+Apply the newly added songs first (or refresh the playlist), then change the order.
+Önce yeni eklenen şarkıları uygulayın (veya listeyi yenileyin), sonra sırayı değiştirin.
+
+# --- Applying changes ---
+Pre-flight fetch '{pid}': {e}
+'{pid}' listesi okunamadı: {e}
+Playlist '{pid}' fetch is incomplete ({:?}); mutation locked.
+'{pid}' listesi eksik okundu ({}); değişiklik yapılmadı.
+Playlist '{}' is read-only (Liked Songs or non-owned) and cannot be edited remotely.
+'{}' listesi salt okunur (Beğenilenler veya size ait değil), düzenlenemez.
+Mandatory pre-sync snapshot failed for '{pid}': {e}
+'{pid}' listesinin yedeği alınamadığı için değişiklik yapılmadı: {e}
+Playlist '{playlist_id}' changed remotely since staging; re-stage Sort.
+'{playlist_id}' listesi bu arada YouTube Music'te değişti; yeniden sıralayın.
+Remove phase failed
+silme adımı başarısız
+Upgrade add failed
+resmî sürüm eklenemedi
+Upgrade position move failed
+resmî sürüm yerine taşınamadı
+Upgrade remove failed
+eski sürüm silinemedi
+Mutation batch failed
+değişiklik gönderilemedi
+browse/edit_playlist returned STATUS_FAILED
+YouTube Music değişikliği kabul etmedi
+Refusing to delete '{}': fetch incomplete ({:?}).
+'{}' silinmedi: liste eksik okundu ({}).
+mandatory pre-delete snapshot for '{playlist_id}'
+'{playlist_id}' silinmeden önce yedeği alınamadı
+Deleted playlist '{playlist_title}' ({playlist_id})
+'{playlist_title}' listesi silindi ({playlist_id})
+loading snapshot {snapshot_id}
+{snapshot_id} yedeği okunamadı
+Refusing snapshot restore onto '{}': fetch incomplete ({:?}).
+Yedek '{}' listesine geri yüklenmedi: liste eksik okundu ({}).
+mandatory pre-restore snapshot
+geri yüklemeden önce yedek alınamadı
+Snapshot restore remove failed
+yedekte olmayan şarkılar silinemedi
+Snapshot restore add failed
+yedekteki şarkılar eklenemedi
+Snapshot restore reorder failed
+yedekteki sıra geri getirilemedi
+Restored snapshot '{}' onto '{}'.
+'{}' yedeği '{}' listesine geri yüklendi.
+Backing up {}/{total}: {id}
+Yedekleniyor {}/{total}: {id}
+Backed up {} playlist(s) to {}
+{} liste yedeklendi: {}
+Backup {target}
+Yedekleme: {target}
+Genre split enrichment cancelled by user.
+Türe göre bölme durduruldu.
+Cancelling job #{}...
+İş durduruluyor (#{})...
+
+# --- Library and browsing ---
+Harvested {} track candidates from {}.
+{0} aday şarkı bulundu: {1}.
+Artist harvest failed: {err}
+Sanatçının şarkıları alınamadı: {err}
+Harvesting all releases for {artist_name}...
+{artist_name} için tüm yayınlar taranıyor...
+No new songs to add after the filters and duplicates.
+Filtreler ve tekrarlar çıkınca eklenecek yeni şarkı kalmadı.
+Playlist title cannot be empty.
+Liste adı boş olamaz.
+{} — All Songs
+{} — Tüm Şarkılar
+Sign in before harvesting an artist.
+Sanatçının şarkılarını almak için önce oturum açın.
+Added track to Liked Songs.
+Şarkı beğenilenlere eklendi.
+Removed track from Liked Songs.
+Şarkı beğenilenlerden çıkarıldı.
+Like update failed: {err}
+Beğeni güncellenemedi: {err}
+Browse load more failed: {e}
+Devamı yüklenemedi: {e}
+Verifying InnerTube session...
+Oturum kontrol ediliyor...
+Loading library playlists...
+Listeler yükleniyor...
+Not signed in: sign in to YouTube Music first.
+Oturum açık değil: önce YouTube Music'e giriş yapın.
+Repertoire index failed: {e}
+Kitaplık dizini oluşturulamadı: {e}
+Index Library & Albums
+Kitaplık ve albümler dizine ekleniyor
+All library playlists and saved albums are already indexed locally.
+Tüm listeler ve kayıtlı albümler zaten dizinde.
+Indexing playlist {}/{total}: {}
+Liste dizine ekleniyor {}/{total}: {}
+Indexing album {}/{total}: {album_title}
+Albüm dizine ekleniyor {}/{total}: {album_title}
+Indexing complete
+Dizin tamamlandı
+Indexed {indexed}/{total} item(s) (playlists + saved albums) locally for instant search.
+Anında arama için {indexed}/{total} liste ve albüm dizine eklendi.
+Cancelled
+Durduruldu
+Indexing cancelled after {indexed}/{total} item(s).
+Dizin oluşturma {indexed}/{total} öğeden sonra durduruldu.
+Queue Mix ({})
+Çalma Sırası ({})
+Saved from Dalga Play Queue
+Dalga çalma sırasından kaydedildi
+Created by {}
+{} ile oluşturuldu
+
+# --- Playback ---
+Queued next: {title}
+Sıradaki parça: {title}
+Added to queue: {title}
+Sıraya eklendi: {title}
+Queued video: {title}
+Video sıraya eklendi: {title}
+Opened {count} media file(s).
+{count} medya dosyası açıldı.
+Fetching Radio station tracks...
+Radyo şarkıları alınıyor...
+Radio seeded with {cnt} track(s).
+Radyoya {cnt} şarkı eklendi.
+Radio load failed: {err}
+Radyo yüklenemedi: {err}
+Sleep timer set for {} min.
+Uyku zamanlayıcısı {} dakikaya kuruldu.
+Sleep timer cancelled.
+Uyku zamanlayıcısı iptal edildi.
+Open browser failed: {err}
+Tarayıcı açılamadı: {err}
+Stream blocked: YouTube cookies expired — refresh Auth.
+Akış engellendi: YouTube oturumunun süresi doldu, Hesap sayfasından yenileyin.
+Stream unavailable in your region (geo-blocked).
+Bu parça bölgenizde çalınamıyor.
+Age-restricted track requires signed-in browser cookies.
+Yaş sınırlı parça için oturum açmanız gerekir.
+yt-dlp not found in PATH — install yt-dlp to play audio.
+yt-dlp bulunamadı. Çalmak için Sistem Kontrolü'nden kurun.
+Network error while resolving or buffering audio stream.
+Ses akışı alınırken ağ hatası oluştu.
+Stream playback failed
+Parça çalınamadı
+mpv stopped responding — press play to restart it
+mpv yanıt vermiyor; yeniden başlatmak için oynata basın
+Failed to launch mpv ({mpv_bin}): {e}
+mpv başlatılamadı ({mpv_bin}): {e}
+mpv IPC connect failed: {err}
+mpv ile bağlantı kurulamadı: {err}
+mpv IPC write failed
+mpv'ye komut gönderilemedi
+mpv failed to start; next attempt allowed in {} s (check System Check)
+mpv başlatılamadı; {} sn sonra yeniden denenebilir (Sistem Kontrolü'ne bakın)
+Unsupported radio stream URL
+Bu radyo adresi desteklenmiyor
+Radio stream blocked: {why}
+Radyo akışı engellendi: {why}
+Radio stream blocked: {message}
+Radyo akışı engellendi: {message}
+
+# --- Radio ---
+Searching '{q}'...
+'{q}' aranıyor...
+Loading {cc} stations...
+{cc} istasyonları yükleniyor...
+Loading top tags...
+Popüler etiketler yükleniyor...
+Radio refresh failed ({err}); showing cached {cc} stations.
+İstasyonlar yenilenemedi ({err}); kayıtlı {cc} istasyonları gösteriliyor.
+Radio import failed: {e}
+İstasyonlar içe aktarılamadı: {e}
+Exported {} stations to {}.
+{} istasyon dışa aktarıldı: {}.
+Radio export failed: {e}
+İstasyonlar dışa aktarılamadı: {e}
+file is larger than 5 MiB
+dosya 5 MB'tan büyük
+radio transport timeout: {0}
+radyo sunucusu zamanında yanıt vermedi: {0}
+radio network error: {0}
+radyo ağ hatası: {0}
+radio HTTP {status}: {message}
+radyo sunucusu hata verdi (HTTP {status}): {message}
+radio response parse error: {0}
+radyo sunucusunun yanıtı okunamadı: {0}
+
+# --- Local files and logs ---
+Scanned {} files ({} updated, {} pruned, {} errors).
+{} dosya tarandı ({} güncellendi, {} çıkarıldı, {} hata).
+Local scan failed: {e}
+Yerel tarama başarısız: {e}
+Local scan task failed: {e}
+Yerel tarama tamamlanamadı: {e}
+Exported local playlist ({} tracks) to {}.
+Yerel liste ({} parça) dışa aktarıldı: {}.
+Local M3U8 export failed: {e}
+Yerel liste dışa aktarılamadı: {e}
+Exported maintenance log: {}
+Bakım günlüğü dışa aktarıldı: {}
+Maintenance log export failed: {e}
+Bakım günlüğü dışa aktarılamadı: {e}
+Maintenance log task failed: {e}
+Bakım günlüğü oluşturulamadı: {e}
+
+# --- Lyrics ---
+Could not save the lyrics {what}: {err}
+Şarkı sözü ayarı ({what}) kaydedilemedi: {err}
+lyrics file {name} is larger than 1 MiB
+{name} söz dosyası 1 MB'tan büyük
+could not read lyrics file {name}: {e}
+{name} söz dosyası okunamadı: {e}
+lyrics file {name}: {e}
+{name} söz dosyası: {e}
+lrclib request timed out
+LRCLIB zamanında yanıt vermedi
+captions request timed out
+altyazı isteği zaman aşımına uğradı
+lyrics request timed out
+şarkı sözü isteği zaman aşımına uğradı
+lyrics HTTP client could not be created
+şarkı sözü bağlantısı kurulamadı
+document has no timed lines
+dosyada zamanlı satır yok
+malformed document: {0}
+dosya biçimi bozuk: {0}
+
+# --- Account ---
+Saved session is unauthenticated or expired.
+Kayıtlı oturumun süresi dolmuş.
+Reading system clipboard & verifying session...
+Pano okunuyor ve oturum doğrulanıyor...
+Importing cookies from {}...
+{} tarayıcısından oturum alınıyor...
+Auth import failed
+Oturum içe aktarılamadı
+Clipboard auth failed
+Panodan oturum alınamadı
+Browser import failed
+Tarayıcıdan oturum alınamadı
+browser refresh failed
+tarayıcıdan yenileme başarısız
+session canary returned unauthenticated
+YouTube Music bu oturumu kabul etmedi
+Clipboard is empty.
+Pano boş.
+Clipboard has no text.
+Panoda metin yok.
+Clipboard read task failed: {e}
+Pano okunamadı: {e}
+The clipboard is in use by another program.
+Panoyu başka bir program kullanıyor.
+Could not lock the clipboard data.
+Pano verisi okunamadı.
+Failed reading system clipboard (ensure wl-paste/xclip is installed or use Import from File...).
+Pano okunamadı (wl-paste veya xclip kurulu olmalı; dosyadan da içe aktarabilirsiniz).
+file is larger than 1 MiB
+dosya 1 MB'tan büyük
+failed to read '{path}': {e}
+'{path}' okunamadı: {e}
+Could not open the local port for the browser extension.
+Tarayıcı eklentisi için yerel bağlantı açılamadı.
+Could not open the browser.
+Tarayıcı açılamadı.
+Connect was cancelled in the browser.
+Bağlanma tarayıcıda iptal edildi.
+The browser extension gave up waiting for sign-in. Press Connect again.
+Tarayıcı eklentisi giriş beklemeyi bıraktı. Yeniden Bağlan'a basın.
+No answer from the browser extension. Check that it is loaded, then try again.
+Tarayıcı eklentisi yanıt vermedi. Yüklü olduğunu kontrol edip yeniden deneyin.
+could not create a private runtime directory for cookie extraction
+oturum bilgisi için geçici klasör oluşturulamadı
+could not run yt-dlp; install it (Settings -> Dependencies) or use the manual import (paste headers or choose cookies.txt)
+yt-dlp çalıştırılamadı; Sistem Kontrolü'nden kurun veya elle içe aktarın (başlıkları yapıştırın ya da cookies.txt seçin)
+lost contact with yt-dlp while it was reading browser cookies
+yt-dlp tarayıcı oturumunu okurken durdu
+{browser_label} ({profile}): its YouTube login is protected by app-bound encryption (v20 cookies), which only the browser itself can decrypt, so Dalga cannot import it automatically. {MANUAL}. Firefox import is not affected.
+{browser_label} ({profile}): YouTube oturumunu yalnızca tarayıcının kendisi açabiliyor (v20 şifreleme), Dalga otomatik alamaz. {MANUAL}. Firefox bundan etkilenmez.
+{browser_label} ({profile}): no signed-in YouTube cookies were found. Sign in at music.youtube.com in that browser and retry, or {}.
+{browser_label} ({profile}): açık bir YouTube oturumu bulunamadı. O tarayıcıda music.youtube.com adresinde giriş yapıp yeniden deneyin veya elle içe aktarın.
+{browser_label}: reading its cookies took too long and was stopped. Close the browser (and answer any keyring prompt) and retry, or connect with the Dalga browser extension. {MANUAL}.
+{browser_label}: oturum bilgisi çok uzun sürede okunamadı ve durduruldu. Tarayıcıyı kapatıp yeniden deneyin veya Dalga tarayıcı eklentisiyle bağlanın. {MANUAL}.
+{browser_label} ({profile}): the cookie database could not be copied ({kind}). Fully quit the browser, including background processes, and retry. {MANUAL}.
+{browser_label} ({profile}): oturum dosyası kopyalanamadı ({kind}). Tarayıcıyı arka plan işlemleriyle birlikte kapatıp yeniden deneyin. {MANUAL}.
+{browser_label}: no profile with a cookie database was found in '{}'. {MANUAL} if the browser keeps its data elsewhere.
+{browser_label}: '{}' içinde oturum bilgisi olan bir profil bulunamadı. Tarayıcı verilerini başka yerde tutuyorsa: {MANUAL}
+{browser_label}: could not create a private staging directory: {}
+{browser_label}: geçici klasör oluşturulamadı: {}
+Use the manual import instead: paste the request headers, or choose an exported cookies.txt
+Elle içe aktarın: istek başlıklarını yapıştırın veya dışa aktarılmış bir cookies.txt seçin
+yt-dlp needs Python `secretstorage` to decrypt keyring cookies
+yt-dlp'nin anahtarlıktaki oturumu açması için Python `secretstorage` gerekir
+this Chromium build encrypts cookies with app-bound encryption that yt-dlp cannot read; sign in with Firefox, or export cookies.txt from your browser and use Import from File
+bu tarayıcının şifrelemesini yt-dlp açamıyor; Firefox ile giriş yapın veya tarayıcınızdan cookies.txt dışa aktarıp dosyadan içe aktarın
+the browser is holding its cookie database open; fully quit the browser (including background processes) and retry, or use Import from File with an exported cookies.txt
+tarayıcı oturum dosyasını açık tutuyor; tarayıcıyı arka plan işlemleriyle birlikte kapatıp yeniden deneyin veya cookies.txt dosyasından içe aktarın
+no signed-in YouTube Music cookies were found; sign in to music.youtube.com in that browser first
+açık bir YouTube Music oturumu bulunamadı; önce o tarayıcıda music.youtube.com adresinde giriş yapın
+see the details below; you can always paste headers or use Import from File
+ayrıntılar aşağıda; başlıkları yapıştırabilir veya dosyadan içe aktarabilirsiniz
+{browser_label}: {hint}. Details: {short}
+{browser_label}: {hint}. Ayrıntı: {short}
+authentication expired or logged-out payload detected
+oturumun süresi dolmuş veya çıkış yapılmış
+missing required auth cookie (__Secure-3PAPISID or SAPISID)
+gerekli oturum çerezi yok (__Secure-3PAPISID veya SAPISID)
+invalid authentication input: {0}
+oturum bilgisi geçersiz: {0}
+HTTP transport error: {0}
+bağlantı hatası: {0}
+rate limited by InnerTube (status {status})
+YouTube Music çok fazla istek nedeniyle bekletiyor (HTTP {status})
+failed to parse InnerTube response at '{context}': {detail}
+YouTube Music yanıtı okunamadı ('{context}'): {detail}
+InnerTube API returned failure ({code}): {message}
+YouTube Music hata döndürdü ({code}): {message}
+invalid playlist input: {0}
+liste bilgisi geçersiz: {0}
+request timed out
+istek zaman aşımına uğradı
+network error: {0}
+ağ hatası: {0}
+
+# --- Tools and downloads ---
+Installed {} into {path}
+{} kuruldu: {path}
+{} install failed: {err}
+{} kurulamadı: {err}
+System check failed ({err}); showing tools as not found.
+Sistem kontrolü yapılamadı ({err}); araçlar bulunamadı olarak gösteriliyor.
+yt-dlp not found. Open Settings -> System Check to install it.
+yt-dlp bulunamadı. Kurmak için Ayarlar -> Sistem Kontrolü'nü açın.
+yt-dlp not found (open System Check)
+yt-dlp bulunamadı (Sistem Kontrolü'nü açın)
+ffmpeg not found (open System Check)
+ffmpeg bulunamadı (Sistem Kontrolü'nü açın)
+aria2c not found (optional tool for torrents; see System Check)
+aria2c bulunamadı (torrent için isteğe bağlı araç; Sistem Kontrolü'ne bakın)
+aria2c is optional; install it from System Check.
+aria2c isteğe bağlıdır; Sistem Kontrolü'nden kurun.
+yt-dlp executable not found
+yt-dlp bulunamadı
+ffmpeg executable not found
+ffmpeg bulunamadı
+aria2c executable not found
+aria2c bulunamadı
+timed out after {0}s
+{0} sn içinde yanıt gelmedi
+download queue is full (cap reached)
+indirme sırası dolu
+Failed to create {}: {e}
+{} oluşturulamadı: {e}
+HTTP client error: {e}
+bağlantı kurulamadı: {e}
+Failed to fetch yt-dlp SHA2-256SUMS: {e}
+yt-dlp doğrulama listesi indirilemedi: {e}
+Failed to read SHA2-256SUMS: {e}
+yt-dlp doğrulama listesi okunamadı: {e}
+SHA-256 entry for {asset} not found in official SHA2-256SUMS
+{asset} resmî doğrulama listesinde yok
+Failed to download {asset}: {e}
+{asset} indirilemedi: {e}
+Failed to read {asset} bytes: {e}
+{asset} indirmesi yarıda kaldı: {e}
+SHA-256 mismatch for {asset} (expected {expected}, got {actual})
+{asset} doğrulanamadı (beklenen {expected}, gelen {actual})
+Downloaded {asset} is not a valid Windows PE binary
+İndirilen {asset} geçerli bir Windows programı değil
+Write failed: {e}
+Dosya yazılamadı: {e}
+Atomic rename failed: {e}
+Dosya yerine konamadı: {e}
+On Linux, install mpv with your system package manager (e.g. sudo pacman -S mpv or sudo apt install mpv).
+Linux'ta mpv'yi paket yöneticinizle kurun (ör. sudo pacman -S mpv veya sudo apt install mpv).
+On Linux, install ffmpeg with your system package manager (e.g. sudo pacman -S ffmpeg or sudo apt install ffmpeg).
+Linux'ta ffmpeg'i paket yöneticinizle kurun (ör. sudo pacman -S ffmpeg veya sudo apt install ffmpeg).
+On Linux, install deno with your package manager (e.g. sudo pacman -S deno).
+Linux'ta deno'yu paket yöneticinizle kurun (ör. sudo pacman -S deno).
+GitHub release lookup failed: {e}
+GitHub'da sürüm aranamadı: {e}
+GitHub API HTTP error: {e}
+GitHub hata döndürdü: {e}
+GitHub API parse error: {e}
+GitHub yanıtı okunamadı: {e}
+Release contains no assets
+Sürümde indirilecek dosya yok
+Matching Windows release archive not found
+Windows için uygun arşiv bulunamadı
+Download failed: {e}
+İndirilemedi: {e}
+Download HTTP error: {e}
+İndirme sunucusu hata verdi: {e}
+Read failed: {e}
+İndirme okunamadı: {e}
+Extraction task failed: {e}
+Arşiv açılamadı: {e}
+7z extraction failed: {e}
+7z arşivi açılamadı: {e}
+ZIP open failed: {e}
+ZIP arşivi açılamadı: {e}
+ZIP entry error: {e}
+ZIP içindeki dosya okunamadı: {e}
+{target} not found inside downloaded archive
+{target} indirilen arşivde yok
+Failed to copy {target}: {e}
+{target} kopyalanamadı: {e}
+No expected executable found in archive
+Arşivde beklenen program yok
+Failed to verify {}: {e}
+{} doğrulanamadı: {e}
+{} verification exited with {}
+{} çalıştırılıp doğrulanamadı: {}
+
+Best (Auto)
+En iyi (otomatik)
+FLAC (Lossless)
+FLAC (kayıpsız)
+WAV (Lossless)
+WAV (kayıpsız)
+Best ({})
+En iyi ({})
+Audio ({})
+Ses ({})
+
+# --- Settings and window ---
+config.toml could not be read ({e}); defaults are active and your settings will not be saved this session so the file is kept.
+config.toml okunamadı ({e}); varsayılan ayarlar geçerli. Dosya korunsun diye ayarlar bu oturumda kaydedilmeyecek.
+config.toml could not be read ({reason}); defaults are active and the old file was kept as {}
+config.toml okunamadı ({reason}); varsayılan ayarlar geçerli. Eski dosya şurada saklandı: {}
+config.toml could not be read ({reason}) and could not be backed up ({why}); defaults are active and settings will not be saved this session so the file is kept.
+config.toml okunamadı ({reason}) ve yedeklenemedi ({why}); varsayılan ayarlar geçerli. Dosya korunsun diye ayarlar bu oturumda kaydedilmeyecek.
+too many config.toml.bad backups already exist
+çok fazla config.toml.bad yedeği var
+config.toml is damaged or unreadable and was kept as is; fix or remove it, then restart Dalga
+config.toml bozuk veya okunamıyor, olduğu gibi bırakıldı; düzeltip ya da silip Dalga'yı yeniden başlatın
+Settings could not be saved: {e}
+Ayarlar kaydedilemedi: {e}
+Settings saved to config.toml.
+Ayarlar kaydedildi.
+No working tray icon, so Dalga minimized instead of hiding. Enable the tray in Settings to use hide-to-tray.
+Tepsi simgesi çalışmadığı için Dalga gizlenmek yerine küçültüldü. Tepsiye gizlemek için Ayarlar'dan tepsiyi açın.

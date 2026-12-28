@@ -11,6 +11,9 @@ use ytm_core::{
     SessionStatus, Track, TrackAvailability, WatchNextResult,
 };
 
+#[path = "worker_exec_mock_report.rs"]
+mod report;
+
 type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 pub(super) fn mk_track(vid: &str, sid: Option<&str>, pos: usize) -> Track {
@@ -46,6 +49,8 @@ pub(super) struct MockClient {
     pub(super) playlists: Mutex<HashMap<String, PlaylistFetchResult>>,
     pub(super) fail_add_on: Mutex<Option<String>>,
     pub(super) empty_add_items: Mutex<bool>,
+    /// Any add request that contains this video fails, as a refused video does.
+    pub(super) refuse_video: Mutex<Option<String>>,
     pub(super) calls: Mutex<Vec<String>>,
     pub(super) log_fetches: Mutex<bool>,
 }
@@ -223,6 +228,21 @@ impl InnerTubeClientTrait for MockClient {
                 added_items,
             })
         })
+    }
+
+    fn add_playlist_items_report<'life0, 'life1, 'life2, 'async_trait>(
+        &'life0 self,
+        id: &'life1 str,
+        vids: &'life2 [String],
+        dup: bool,
+    ) -> BoxFut<'async_trait, Result<MutationBatchReport, CoreError>>
+    where
+        'life0: 'async_trait,
+        'life1: 'async_trait,
+        'life2: 'async_trait,
+        Self: 'async_trait,
+    {
+        Box::pin(report::add(self, id, vids, dup))
     }
 
     fn remove_playlist_items<'life0, 'life1, 'life2, 'async_trait>(

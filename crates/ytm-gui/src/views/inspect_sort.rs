@@ -22,18 +22,6 @@ const ALL_SORT_COLS: [InspectColumn; 7] = [
     InspectColumn::Status,
 ];
 
-pub(crate) fn sort_column_label(col: InspectColumn) -> &'static str {
-    match col {
-        InspectColumn::Position => "#",
-        InspectColumn::Title => "Title",
-        InspectColumn::Artist => "Artist",
-        InspectColumn::Album => "Album",
-        InspectColumn::Duration => "Duration",
-        InspectColumn::Type => "Media type",
-        InspectColumn::Status => "Availability",
-    }
-}
-
 pub(crate) fn sort_column_label_lang(col: InspectColumn, lang: ResolvedLang) -> &'static str {
     match col {
         InspectColumn::Position => "#",

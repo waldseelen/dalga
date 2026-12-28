@@ -9,6 +9,7 @@ use crate::account_view::AccountView;
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, ResolvedLang, tr};
 use crate::media_source::MediaSource;
+use crate::notices::localize;
 use crate::player::{PlayerSnapshot, PlayerState};
 use crate::state::AsyncState;
 
@@ -142,7 +143,7 @@ fn library(lang: ResolvedLang, app: &YtmGuiApp) -> StatusLine {
             let text = fill(tr(lang, Key::StatusPlaylistsFmt), &[list.len()]);
             line(area, Level::Ok, text)
         }
-        AsyncState::Failed(e) => line(area, Level::Error, e.clone()),
+        AsyncState::Failed(e) => line(area, Level::Error, localize(lang, e).into_owned()),
     }
 }
 
@@ -163,14 +164,17 @@ fn playback(lang: ResolvedLang, snap: &PlayerSnapshot) -> StatusLine {
             .into(),
         ),
         PlayerState::Offline => {
-            let reason = snap.last_error_kind.as_ref().map(|k| k.user_message());
+            let reason = snap
+                .last_error_kind
+                .as_ref()
+                .map(|k| localize(lang, &k.user_message()).into_owned());
             let label = tr(lang, Key::RadioOfflineBadge);
             (
                 Level::Error,
                 reason.map_or(label.into(), |r| format!("{label}: {r}").into()),
             )
         }
-        PlayerState::Error(e) => (Level::Error, e.clone().into()),
+        PlayerState::Error(e) => (Level::Error, localize(lang, e).into_owned().into()),
     };
     let radio = matches!(snap.current_source, Some(MediaSource::Radio { .. }))
         && snap.state != PlayerState::Stopped;
@@ -195,7 +199,7 @@ fn radio_list(lang: ResolvedLang, app: &YtmGuiApp) -> StatusLine {
                 format!("{} · {count}", app.radio.selected_country),
             )
         }
-        AsyncState::Failed(e) => line(area, Level::Error, e.clone()),
+        AsyncState::Failed(e) => line(area, Level::Error, localize(lang, e).into_owned()),
     }
 }
 

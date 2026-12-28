@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use strsim::jaro_winkler;
-use ytm_core::{Playlist, Track};
+use ytm_core::{Playlist, PlaylistAccess, Track};
 
 use crate::error::OpsError;
 use crate::normalize::{normalize_plain_text, normalize_track};
@@ -250,6 +250,7 @@ fn evaluate_target(
         album_matches: album_hits.len(),
         title_matches: title_hits.len(),
         already_in_target,
+        same_video_in_target: target.video_ids.contains(&track.video_id),
         sample_evidence: evidence_parts.join(" · "),
     })
 }
@@ -267,7 +268,11 @@ pub fn plan_smart_route(
 
     let indices: Vec<TargetIndex<'_>> = targets
         .iter()
-        .filter(|pl| pl.id != source.id && !config.excluded_target_ids.contains(&pl.id))
+        .filter(|pl| {
+            pl.id != source.id
+                && pl.access() == PlaylistAccess::EditableOwned
+                && !config.excluded_target_ids.contains(&pl.id)
+        })
         .map(TargetIndex::build)
         .collect();
 

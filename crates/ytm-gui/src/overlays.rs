@@ -1,16 +1,16 @@
 use std::collections::HashMap;
-use std::sync::mpsc::Sender;
 
 use eframe::egui;
 use ytm_core::{Playlist, PlaylistSummary, Track};
 
 use crate::app::YtmGuiApp;
+use crate::i18n::{ResolvedLang, txt};
 use crate::interaction;
 use crate::navigation::ToastState;
-use crate::state::{
-    AsyncState, ConfirmedMutation, DragDropMode, DropPrompt, PendingMutation, WorkerCmd,
-};
+use crate::state::{AsyncState, DragDropMode, DropPrompt, WorkerCmd};
 use crate::sync_queue::{StagedOp, SyncQueue};
+use crate::views::tool_frame::current_lang;
+use crate::views::tool_labels::{copy_notice, move_notice};
 
 fn check_drop_permissions(
     source_id: &str,
@@ -34,6 +34,7 @@ fn stage_copy_tracks(
     target_title: &str,
     tracks: Vec<Track>,
     toast: &mut Option<ToastState>,
+    lang: ResolvedLang,
 ) {
     let count = tracks.len();
     let entry_id = sync_queue.push(StagedOp::AddTracks {
@@ -43,19 +44,18 @@ fn stage_copy_tracks(
         allow_duplicates: false,
     });
     *toast = Some(ToastState::staged(
-        format!("Staged Copy (+{count}) into '{target_title}' in Sync."),
+        copy_notice(lang, count, target_title),
         Some(entry_id),
     ));
 }
 
 fn stage_move_tracks(
     sync_queue: &mut SyncQueue,
-    source_id: &str,
-    source_title: &str,
-    target_id: &str,
-    target_title: &str,
+    (source_id, source_title): (&str, &str),
+    (target_id, target_title): (&str, &str),
     tracks: Vec<Track>,
     toast: &mut Option<ToastState>,
+    lang: ResolvedLang,
 ) {
     let count = tracks.len();
     let entry_id = sync_queue.push(StagedOp::MoveTracks {
@@ -66,7 +66,7 @@ fn stage_move_tracks(
         tracks,
     });
     *toast = Some(ToastState::staged(
-        format!("Staged Move ({count} track(s) {source_title} -> {target_title}) in Sync."),
+        move_notice(lang, count, target_title),
         Some(entry_id),
     ));
 }
@@ -83,6 +83,7 @@ pub fn handle_cross_playlist_drop(
     sync_queue: &mut SyncQueue,
     toast: &mut Option<ToastState>,
 ) {
+    let lang = current_lang(ctx);
     let (target_editable, src_can_remove) = check_drop_permissions(
         &prompt.source_playlist_id,
         &prompt.target_playlist_id,
@@ -100,18 +101,18 @@ pub fn handle_cross_playlist_drop(
             &prompt.target_playlist_title,
             prompt.tracks,
             toast,
+            lang,
         );
         return;
     }
     if want_move && target_editable && src_can_remove {
         stage_move_tracks(
             sync_queue,
-            &prompt.source_playlist_id,
-            &prompt.source_playlist_title,
-            &prompt.target_playlist_id,
-            &prompt.target_playlist_title,
+            (&prompt.source_playlist_id, &prompt.source_playlist_title),
+            (&prompt.target_playlist_id, &prompt.target_playlist_title),
             prompt.tracks,
             toast,
+            lang,
         );
         return;
     }
@@ -133,6 +134,7 @@ pub fn show_drop_prompt(
         *drop_prompt = None;
         return;
     }
+    let lang = current_lang(ctx);
     let (target_editable, src_can_remove) = check_drop_permissions(
         &prompt.source_playlist_id,
         &prompt.target_playlist_id,
@@ -146,16 +148,21 @@ pub fn show_drop_prompt(
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.strong(format!(
-                    "Drop {} track(s) -> {}",
+                    "{} {} → {}",
                     prompt.tracks.len(),
+                    txt(lang, "şarkı", "song(s)"),
                     prompt.target_playlist_title
                 ));
-                ui.small("Tip: hold Ctrl=Copy or Shift=Move on drop");
+                ui.small(txt(
+                    lang,
+                    "İpucu: bırakırken Ctrl kopyalar, Shift taşır",
+                    "Tip: hold Ctrl to copy or Shift to move",
+                ));
                 ui.separator();
                 if ui
                     .add_enabled(
                         target_editable,
-                        egui::Button::new("Copy Here (Keep in Source)"),
+                        egui::Button::new(txt(lang, "Kopyala", "Copy")),
                     )
                     .clicked()
                 {
@@ -165,28 +172,31 @@ pub fn show_drop_prompt(
                         &prompt.target_playlist_title,
                         prompt.tracks.clone(),
                         toast,
+                        lang,
                     );
                     *drop_prompt = None;
                 }
                 if ui
                     .add_enabled(
                         target_editable && src_can_remove,
-                        egui::Button::new("Move Here (Copy + Remove Source)"),
+                        egui::Button::new(txt(lang, "Taşı", "Move")),
                     )
                     .clicked()
                 {
                     stage_move_tracks(
                         sync_queue,
-                        &prompt.source_playlist_id,
-                        &prompt.source_playlist_title,
-                        &prompt.target_playlist_id,
-                        &prompt.target_playlist_title,
+                        (&prompt.source_playlist_id, &prompt.source_playlist_title),
+                        (&prompt.target_playlist_id, &prompt.target_playlist_title),
                         prompt.tracks.clone(),
                         toast,
+                        lang,
                     );
                     *drop_prompt = None;
                 }
-                if ui.button("Cancel (Esc)").clicked() {
+                if ui
+                    .button(txt(lang, "Vazgeç (Esc)", "Cancel (Esc)"))
+                    .clicked()
+                {
                     *drop_prompt = None;
                 }
             });
@@ -201,87 +211,14 @@ pub fn show_drop_prompt(
     }
 }
 
-pub fn show_confirmation_modal(
-    ctx: &egui::Context,
-    pending_modal: &mut Option<PendingMutation>,
-    cmd_tx: &Sender<WorkerCmd>,
-) {
-    let Some(pending) = pending_modal.clone() else {
-        return;
-    };
-    let typed_id = egui::Id::new("delete_confirm_title");
-    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-        ctx.memory_mut(|m| m.data.remove::<String>(typed_id));
-        *pending_modal = None;
-        return;
-    }
-    let screen = ctx.screen_rect();
-    egui::Area::new(egui::Id::new("modal_backdrop"))
-        .order(egui::Order::Middle)
-        .fixed_pos(screen.min)
-        .show(ctx, |ui| {
-            ui.allocate_response(screen.size(), egui::Sense::click());
-            ui.painter()
-                .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(120));
-        });
-
-    let required_title = match &pending.action {
-        ConfirmedMutation::DeletePlaylist { playlist_title, .. } => Some(playlist_title.as_str()),
-        _ => None,
-    };
-    let mut typed = ctx.memory_mut(|m| m.data.get_temp::<String>(typed_id).unwrap_or_default());
-    let mut execute = false;
-    let mut cancel = false;
-    egui::Window::new(&pending.title)
-        .order(egui::Order::Foreground)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            ui.label(&pending.summary);
-            if let Some(title) = required_title {
-                ui.add_space(6.0);
-                ui.label(format!("Type '{title}' to confirm permanent deletion:"));
-                ui.add(egui::TextEdit::singleline(&mut typed).desired_width(280.0));
-            }
-            ui.add_space(10.0);
-            let can_confirm = required_title.is_none_or(|t| typed.trim() == t.trim());
-            ui.horizontal(|ui| {
-                let btn_label = if required_title.is_some() {
-                    "Confirm & Delete"
-                } else {
-                    "Confirm & Execute"
-                };
-                if ui
-                    .add_enabled(can_confirm, egui::Button::new(btn_label))
-                    .clicked()
-                {
-                    execute = true;
-                }
-                if ui.button("Cancel (Esc)").clicked() {
-                    cancel = true;
-                }
-            });
-        });
-    if execute {
-        ctx.memory_mut(|m| m.data.remove::<String>(typed_id));
-        let _ = cmd_tx.send(WorkerCmd::ExecuteMutation(pending.action));
-        *pending_modal = None;
-    } else if cancel {
-        ctx.memory_mut(|m| m.data.remove::<String>(typed_id));
-        *pending_modal = None;
-    } else if required_title.is_some() {
-        ctx.memory_mut(|m| m.data.insert_temp(typed_id, typed));
-    }
-}
-
 /// True when any modal dialog or prompt is open (shared by `Ctrl+Enter` and `Escape` layers).
 #[must_use]
 pub(crate) fn has_blocking_modal(ctx: &egui::Context, app: &YtmGuiApp) -> bool {
     let inspect_confirm = app.selected_playlist_id.as_deref().is_some_and(|pid| {
         crate::views::inspect_panels::InspectPanels::load(ctx, pid).confirm_delete
     });
-    app.pending_modal.is_some()
+    crate::views::account_strip::reconnect_confirmation_open(ctx)
+        || app.pending_modal.is_some()
         || app.meta_modal.is_some()
         || app.artist_harvest_modal.is_some()
         || app.palette_open
@@ -307,7 +244,12 @@ pub(crate) fn consume_top_escape_layer(ctx: &egui::Context, app: &mut YtmGuiApp)
         ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         return false;
     }
-    let handled = if app.pending_modal.take().is_some() {
+    let handled = if crate::views::account_strip::reconnect_confirmation_open(ctx) {
+        ctx.data_mut(|data| {
+            data.remove::<bool>(crate::views::account_strip::reconnect_confirm_id())
+        });
+        true
+    } else if app.pending_modal.take().is_some() {
         let id = egui::Id::new("delete_confirm_title");
         ctx.memory_mut(|m| m.data.remove::<String>(id));
         true

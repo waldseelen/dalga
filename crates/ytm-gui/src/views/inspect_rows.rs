@@ -7,7 +7,7 @@ use eframe::egui;
 use ytm_core::{Playlist, PlaylistSummary, Track};
 
 use crate::artwork::ArtworkCache;
-use crate::i18n::ResolvedLang;
+use crate::i18n::{ResolvedLang, txt};
 use crate::interaction::{apply_range_select, auto_scroll_on_drag, paint_drag_ghost};
 use crate::media_source::PlayableItem;
 use crate::navigation::ToastState;
@@ -22,6 +22,7 @@ use crate::views::context_menu::{
     ContextMenuEnv, ContextTarget, InspectorContextExtras, attach_context_menu_ex,
 };
 use crate::views::inspect_helpers::fmt_duration_buf;
+use crate::views::tool_frame::current_lang;
 use crate::views::track_row::{
     RowPlayState, TrackRowAction, TrackRowFields, TrackRowInput, track_row,
 };
@@ -120,7 +121,11 @@ pub(crate) fn render_inspect_rows(
 
     if let Some(payload) = egui::DragAndDrop::payload::<DragTrackPayload>(ui.ctx()) {
         let label = if payload.tracks.len() > 1 {
-            format!("{} tracks", payload.tracks.len())
+            format!(
+                "{} {}",
+                payload.tracks.len(),
+                txt(current_lang(ui.ctx()), "şarkı", "songs")
+            )
         } else if let Some(first) = payload.tracks.first() {
             first.title.clone()
         } else {

@@ -1,3 +1,4 @@
+use crate::i18n::{ResolvedLang, txt};
 use ytm_core::PlaylistPrivacy;
 use ytm_ops::{
     DedupeConfig, KeeperStrategy, SetAlgebraOp, SortDirection, SortField, SortKey, SortSpec,
@@ -153,12 +154,12 @@ impl RepertoireMatchScope {
     pub const ALL: [Self; 4] = [Self::All, Self::Title, Self::Artist, Self::Album];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self, lang: ResolvedLang) -> &'static str {
         match self {
-            Self::All => "All",
-            Self::Title => "Song",
-            Self::Artist => "Artist",
-            Self::Album => "Album",
+            Self::All => txt(lang, "Tümü", "All"),
+            Self::Title => txt(lang, "Şarkı", "Song"),
+            Self::Artist => txt(lang, "Sanatçı", "Artist"),
+            Self::Album => txt(lang, "Albüm", "Album"),
         }
     }
 }
@@ -175,10 +176,10 @@ impl RepertoireGroupMode {
     pub const ALL: [Self; 2] = [Self::BySource, Self::ByAlbum];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self, lang: ResolvedLang) -> &'static str {
         match self {
-            Self::BySource => "By Playlist / Album",
-            Self::ByAlbum => "Group by Album",
+            Self::BySource => txt(lang, "Liste / albüm", "By Playlist / Album"),
+            Self::ByAlbum => txt(lang, "Albüme göre", "Group by Album"),
         }
     }
 }
@@ -204,11 +205,11 @@ impl DragDropMode {
     pub const ALL: [Self; 3] = [Self::Ask, Self::Move, Self::Copy];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self, lang: ResolvedLang) -> &'static str {
         match self {
-            Self::Ask => "Ask",
-            Self::Move => "Move",
-            Self::Copy => "Copy",
+            Self::Ask => txt(lang, "Sor", "Ask"),
+            Self::Move => txt(lang, "Taşı", "Move"),
+            Self::Copy => txt(lang, "Kopyala", "Copy"),
         }
     }
 }

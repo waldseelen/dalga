@@ -138,7 +138,7 @@ pub(crate) fn render_youtube_section(ui: &mut egui::Ui, ctx: YoutubeSectionCtx<'
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label(
-                            egui::RichText::new(msg)
+                            egui::RichText::new(crate::notices::localize(ctx.lang, msg))
                                 .size(tokens::FONT_SMALL)
                                 .color(ctx.pal.text_muted),
                         );

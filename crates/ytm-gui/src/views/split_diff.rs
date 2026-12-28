@@ -207,7 +207,7 @@ pub fn show(
                 allow_duplicates: false,
             });
             *toast = Some(ToastState::staged(
-                format!("Added +{cnt} tracks into '{}' in Changes.", pl_b.title),
+                format!("Added {cnt} song(s) for '{}' to Changes.", pl_b.title),
                 Some(eid),
             ));
         }
@@ -231,7 +231,7 @@ pub fn show(
                 allow_duplicates: false,
             });
             *toast = Some(ToastState::staged(
-                format!("Added +{cnt} tracks into '{}' in Changes.", pl_a.title),
+                format!("Added {cnt} song(s) for '{}' to Changes.", pl_a.title),
                 Some(eid),
             ));
         }

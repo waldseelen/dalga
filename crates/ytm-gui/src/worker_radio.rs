@@ -9,6 +9,7 @@ use ytm_store::{
     import_radio_xspf_capped,
 };
 
+use crate::i18n::{ResolvedLang, resolve_lang, txt};
 use crate::state::{WorkerCmd, WorkerEvent};
 use crate::worker::BackendState;
 
@@ -167,11 +168,12 @@ pub(crate) fn handle_radio_cmd(
             None
         }
         WorkerCmd::RadioImportFile(path) => {
+            let lang = resolve_lang(state.config.ui_lang);
             let store = Arc::clone(&state.store);
             let tx = tx.clone();
             let ctx = ctx.clone();
             tokio::spawn(async move {
-                import_radio_file_inner(store, path, tx, ctx).await;
+                import_radio_file_inner(store, path, lang, tx, ctx).await;
             });
             None
         }
@@ -190,6 +192,7 @@ pub(crate) fn handle_radio_cmd(
 async fn import_radio_file_inner(
     store: Arc<ytm_store::SqliteStore>,
     path: PathBuf,
+    lang: ResolvedLang,
     tx: Sender<WorkerEvent>,
     ctx: egui::Context,
 ) {
@@ -249,7 +252,7 @@ async fn import_radio_file_inner(
     let _ = tx.send(WorkerEvent::RadioFavoritesLoaded(favs));
     let _ = tx.send(WorkerEvent::StatusToast {
         ok: true,
-        message: import_summary(added, over_capacity, &report),
+        message: import_summary(lang, added, over_capacity, &report),
     });
     ctx.request_repaint();
 }
@@ -257,34 +260,59 @@ async fn import_radio_file_inner(
 /// Truthful import toast: what was actually added, what was merged/skipped, and whether the
 /// station limit stopped the read early.
 fn import_summary(
+    lang: ResolvedLang,
     added: usize,
     over_capacity: usize,
     report: &ytm_store::RadioImportReport,
 ) -> String {
     let already = report.stations.len().saturating_sub(added + over_capacity);
-    let mut msg = format!("Imported {added} radio stations");
+    let mut msg = match lang {
+        ResolvedLang::Tr => format!("{added} radyo istasyonu içe aktarıldı"),
+        ResolvedLang::En => format!("Imported {added} radio stations"),
+    };
     let mut notes = Vec::new();
     if already > 0 {
-        notes.push(format!("{already} already in favorites"));
+        notes.push(format!(
+            "{already} {}",
+            txt(lang, "zaten favorilerde", "already in favorites")
+        ));
     }
     if report.duplicates_merged > 0 {
-        notes.push(format!("{} duplicates merged", report.duplicates_merged));
+        notes.push(format!(
+            "{} {}",
+            report.duplicates_merged,
+            txt(lang, "tekrar birleştirildi", "duplicates merged")
+        ));
     }
     if report.warning_count() > 0 {
-        notes.push(format!("{} warnings", report.warning_count()));
+        notes.push(format!(
+            "{} {}",
+            report.warning_count(),
+            txt(lang, "uyarı", "warnings")
+        ));
     }
     if over_capacity > 0 {
-        notes.push(format!(
-            "{over_capacity} not imported: favorites are limited to {MAX_RADIO_FAVORITES}"
-        ));
+        notes.push(match lang {
+            ResolvedLang::Tr => {
+                format!("{over_capacity} alınamadı: en çok {MAX_RADIO_FAVORITES} favori olabilir")
+            }
+            ResolvedLang::En => format!(
+                "{over_capacity} not imported: favorites are limited to {MAX_RADIO_FAVORITES}"
+            ),
+        });
     }
     if !notes.is_empty() {
         msg.push_str(&format!(" ({})", notes.join(", ")));
     }
     if report.limit_reached {
-        msg.push_str(&format!(
-            "; stopped at the {MAX_RADIO_IMPORT_STATIONS}-station limit, the rest of the file was not imported"
-        ));
+        msg.push_str(&match lang {
+            ResolvedLang::Tr => format!(
+                "; {MAX_RADIO_IMPORT_STATIONS} istasyon sınırında duruldu, dosyanın kalanı alınmadı"
+            ),
+            ResolvedLang::En => format!(
+                "; stopped at the {MAX_RADIO_IMPORT_STATIONS}-station limit, the rest of the file was not imported"
+            ),
+        });
     }
     msg.push('.');
     msg

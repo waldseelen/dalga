@@ -141,7 +141,7 @@ fn render_menu_body(ui: &mut egui::Ui, ctx: MoreMenuCtx<'_>, out: &mut PlayerBar
             egui::RichText::new(format!(
                 "{} ({})",
                 txt(lang, "Bekleyen yayın ayarı", "Pending stream config"),
-                pq.label()
+                pq.label(lang)
             ))
             .size(tokens::FONT_SMALL)
             .color(pal.status_warn),

@@ -94,10 +94,10 @@ fn show_inner(
             |ui| {
                 let prev_quality = *audio.quality;
                 egui::ComboBox::from_id_salt("audio_quality_combo")
-                    .selected_text(audio.quality.label())
+                    .selected_text(audio.quality.label(lang))
                     .show_ui(ui, |ui| {
                         for preset in AudioQuality::ALL {
-                            ui.selectable_value(audio.quality, preset, preset.label());
+                            ui.selectable_value(audio.quality, preset, preset.label(lang));
                         }
                     });
                 if *audio.quality != prev_quality {
@@ -111,7 +111,7 @@ fn show_inner(
                     ui,
                     Icon::Warn,
                     pal.status_warn,
-                    &tr(lang, Key::AuthPendingFmt).replace("{}", pq.label()),
+                    &tr(lang, Key::AuthPendingFmt).replace("{}", pq.label(lang)),
                 );
                 if buttons::secondary(ui, &pal, None, tr(lang, Key::AuthApplyNow), true).clicked() {
                     apply_now = true;
@@ -156,7 +156,7 @@ fn account_status(
                 .on_hover_text(tr(lang, Key::AuthExtHint))
                 .clicked()
                 {
-                    action = Some(AccountAction::Connect);
+                    action = Some(AccountAction::Reconnect);
                 }
             });
         }
@@ -195,7 +195,7 @@ fn account_status(
                 if let AsyncState::Failed(err) = session {
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(err.detail())
+                            egui::RichText::new(crate::notices::localize(lang, err.detail()))
                                 .small()
                                 .color(pal.text_subtle),
                         )

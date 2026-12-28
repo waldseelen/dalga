@@ -14,7 +14,7 @@ use ytm_store::{Snapshot, SnapshotMetadata};
 use crate::i18n::{ResolvedLang, txt};
 use crate::icons::Icon;
 use crate::navigation::ToastState;
-use crate::state::{AsyncState, WorkerCmd};
+use crate::state::{AsyncState, GuiTab, WorkerCmd};
 use crate::sync_queue::{StagedOp, SyncQueue};
 use crate::theme::Palette;
 use crate::tokens;
@@ -25,6 +25,7 @@ use crate::views::tool_frame::{
     calm_card, current_lang, current_palette, empty_state, error_state, loading_state, page_title,
     player_clearance, section_heading,
 };
+use crate::views::tool_labels::backup_reason;
 
 const ROW_H: f32 = 48.0;
 
@@ -50,11 +51,11 @@ pub fn show_snapshots(
                 page_title(
                     ui,
                     &pal,
-                    txt(lang, "Yedekler", "Backups"),
+                    GuiTab::Snapshots.label(lang),
                     Some(txt(
                         lang,
-                        "Dalga her liste değişikliğinden önce yerel bir yedek kaydeder. Geri yüklemeler onay için Değişiklikler'e eklenir.",
-                        "Dalga saves a local snapshot before every playlist edit. Restores are added to Changes for preview and confirmation.",
+                        "Dalga her değişiklikten önce listenin yedeğini bu bilgisayara kaydeder. Geri yüklemek için bir yedeği inceleyin.",
+                        "Dalga saves a copy of the playlist on this computer before every change. View a backup to restore it.",
                     )),
                 );
 
@@ -65,7 +66,7 @@ pub fn show_snapshots(
                             ui,
                             &pal,
                             Some(Icon::ArrowLeft),
-                            txt(lang, "Geri yüklemeyi ekle…", "Add restore to changes…"),
+                            txt(lang, "Bu yedeği geri yükle…", "Restore this backup…"),
                             true,
                         )
                         .clicked()
@@ -76,10 +77,16 @@ pub fn show_snapshots(
                             playlist_title: snap.playlist.title.clone(),
                         });
                         *toast = Some(ToastState::staged(
-                            format!(
-                                "Staged restore of '{}' onto '{}' in Changes.",
-                                snap.metadata.id, snap.playlist.title
-                            ),
+                            match lang {
+                                ResolvedLang::Tr => format!(
+                                    "'{}' için geri yükleme Değişiklikler'e eklendi.",
+                                    snap.playlist.title
+                                ),
+                                ResolvedLang::En => format!(
+                                    "Added the restore of '{}' to Changes.",
+                                    snap.playlist.title
+                                ),
+                            },
                             Some(eid),
                         ));
                     }
@@ -202,7 +209,8 @@ fn render_snapshot_list(
                                         egui::Label::new(
                                             RichText::new(format!(
                                                 "{date} · {} {unit} · {}",
-                                                s.item_count, s.reason
+                                                s.item_count,
+                                                backup_reason(lang, &s.reason)
                                             ))
                                             .small()
                                             .color(pal.text_subtle),
@@ -258,10 +266,10 @@ fn render_snapshot_detail(
         let date = snap.metadata.created_at.format("%Y-%m-%d %H:%M");
         ui.label(
             RichText::new(format!(
-                "{date} · {} {} · ID: {}",
+                "{date} · {} {} · {}",
                 snap.playlist.tracks.len(),
                 txt(lang, "şarkı", "tracks"),
-                snap.metadata.id
+                backup_reason(lang, &snap.metadata.reason)
             ))
             .small()
             .color(pal.text_muted),
@@ -269,32 +277,25 @@ fn render_snapshot_detail(
         if let Some(live) = playlist_cache.get(&snap.playlist.id) {
             let diff = plan_restore_diff(live, &snap.playlist);
             ui.horizontal_wrapped(|ui| {
+                let added = txt(lang, "geri gelecek", "will come back");
                 ui.label(
-                    RichText::new(format!("+{}", diff.added_tracks.len()))
+                    RichText::new(format!("+{} {added}", diff.added_tracks.len()))
                         .small()
                         .color(pal.status_ok),
                 );
+                let removed = txt(lang, "silinecek", "will be removed");
                 ui.label(
-                    RichText::new(format!("-{}", diff.removed_tracks.len()))
+                    RichText::new(format!("-{} {removed}", diff.removed_tracks.len()))
                         .small()
                         .color(pal.status_err),
-                );
-                ui.label(
-                    RichText::new(format!(
-                        "{}: {}",
-                        txt(lang, "Hedef sıra", "Target order"),
-                        diff.target_video_order.len()
-                    ))
-                    .small()
-                    .color(pal.text_subtle),
                 );
             });
             if diff.added_tracks.is_empty() && diff.removed_tracks.is_empty() {
                 ui.label(
                     RichText::new(txt(
                         lang,
-                        "Önbellekteki liste ile aynı şarkı kümesi (sıra farklı olabilir).",
-                        "Same track set as cached playlist (order may differ).",
+                        "Listede şimdi de aynı şarkılar var. Yalnızca sıra farklı olabilir.",
+                        "The playlist has the same songs now. Only the order may differ.",
                     ))
                     .small()
                     .color(pal.text_subtle),
@@ -339,8 +340,8 @@ fn render_snapshot_detail(
                 egui::Label::new(
                     RichText::new(txt(
                         lang,
-                        "Canlı karşılaştırma için bu listeyi kütüphanede açın.",
-                        "Open this playlist in your library to preview the live diff.",
+                        "Farkları görmek için önce bu listeyi kitaplıktan açın.",
+                        "Open this playlist from your library to see the differences.",
                     ))
                     .small()
                     .color(pal.text_subtle),

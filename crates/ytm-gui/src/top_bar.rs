@@ -22,7 +22,7 @@ use crate::sync_queue::SyncQueue;
 use crate::system_status::SystemStatus;
 use crate::theme::Palette;
 use crate::tokens;
-use crate::views::account_strip::{AccountClick, top_button};
+use crate::views::account_strip::{AccountClick, top_button, top_button_width};
 use crate::views::buttons;
 
 /// All state borrowed by the V2 top bar.
@@ -79,7 +79,7 @@ pub fn show_top_bar_with_metrics(ui: &mut egui::Ui, ctx: &mut TopBarCtx<'_>) -> 
     let left_est =
         if show_brand { 184.0 } else { 0.0 } + if show_nav_toggle { 36.0 } else { 0.0 } + 68.0; // back + forward
     let right_est = 36.0 // Settings gear (always reserved!)
-        + 36.0 // Account icon
+        + top_button_width(ctx.account)
         + 36.0 // Status icon
         + if has_pending {
             if compact_right { 48.0 } else { 96.0 }
@@ -319,7 +319,7 @@ fn render_right_controls(
     }
     let settings_rect = gear_resp.rect;
 
-    // 2. Account icon (silent when healthy or when not using YouTube).
+    // 2. Account status and actions.
     let tooltip = match ctx.session {
         AsyncState::Ready(s) if ctx.account == AccountView::Connected => format!(
             "{} ({})",

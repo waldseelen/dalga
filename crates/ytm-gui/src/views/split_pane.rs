@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::i18n::txt;
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 use ytm_core::{Playlist, PlaylistSummary, Track};
@@ -11,6 +12,7 @@ use crate::overlays::handle_cross_playlist_drop;
 use crate::state::{AsyncState, DiffFilter, DragDropMode, DragTrackPayload, DropPrompt};
 use crate::sync_queue::SyncQueue;
 use crate::views::inspect_helpers::format_duration;
+use crate::views::tool_frame::current_lang;
 
 pub struct SplitPaneParams<'a> {
     pub salt: &'a str,
@@ -39,6 +41,7 @@ pub fn render_split_pane(
     sync_queue: &mut SyncQueue,
     toast: &mut Option<ToastState>,
 ) {
+    let lang = current_lang(ui.ctx());
     let runtime_sec: u64 =
         p.pl.tracks
             .iter()
@@ -62,7 +65,7 @@ pub fn render_split_pane(
                             ui,
                             &format!("{}_search", p.salt),
                             search,
-                            &format!("Filter {}...", p.tag),
+                            &format!("{} {}…", p.tag, txt(lang, "içinde süz", "filter")),
                             115.0,
                             p.focus_search,
                         );
@@ -159,6 +162,7 @@ fn diff_table(
         })
         .collect();
 
+    let lang = current_lang(ui.ctx());
     TableBuilder::new(ui)
         .id_salt(salt)
         .striped(true)
@@ -169,7 +173,13 @@ fn diff_table(
         .column(Column::initial(140.0).clip(true))
         .column(Column::remainder().clip(true))
         .header(20.0, |mut h| {
-            for col in ["", "Sel", "Diff", "Title", "Artist"] {
+            for col in [
+                "",
+                txt(lang, "Seç", "Sel"),
+                txt(lang, "Fark", "Diff"),
+                txt(lang, "Başlık", "Title"),
+                txt(lang, "Sanatçı", "Artist"),
+            ] {
                 h.col(|ui| {
                     ui.strong(col);
                 });

@@ -73,6 +73,9 @@ pub struct RouteCandidate {
     pub title_matches: usize,
     /// True when the exact track (`video_id` or canonical artist::title) already exists in target.
     pub already_in_target: bool,
+    /// True when it is there as the same video, not as another version of the song.
+    #[serde(default)]
+    pub same_video_in_target: bool,
     /// Human-readable sample evidence (e.g., matched artist/album/title).
     pub sample_evidence: String,
 }

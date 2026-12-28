@@ -2,9 +2,11 @@
 
 use eframe::egui::{self, RichText};
 
+use crate::i18n::{ResolvedLang, txt};
 use crate::icons::Icon;
 use crate::sync_queue::StagedOp;
 use crate::theme::Palette;
+use crate::views::tool_labels::privacy_label;
 
 pub(super) fn op_badge(pal: &Palette, op: &StagedOp) -> (Icon, egui::Color32) {
     match op {
@@ -15,6 +17,7 @@ pub(super) fn op_badge(pal: &Palette, op: &StagedOp) -> (Icon, egui::Color32) {
         StagedOp::Reorder { .. }
         | StagedOp::UpgradeTracks { .. }
         | StagedOp::MoveTracks { .. }
+        | StagedOp::MoveToNewPlaylist { .. }
         | StagedOp::RestoreSnapshot { .. } => (Icon::Sync, pal.text_muted),
         StagedOp::UpdatePlaylistMeta { .. } => (Icon::Edit, pal.status_warn),
         StagedOp::SetLikeStatus { .. } | StagedOp::SetLikeStatusBatch { .. } => {
@@ -23,7 +26,12 @@ pub(super) fn op_badge(pal: &Palette, op: &StagedOp) -> (Icon, egui::Color32) {
     }
 }
 
-pub(super) fn render_op_diff_details(ui: &mut egui::Ui, pal: &Palette, op: &StagedOp) {
+pub(super) fn render_op_diff_details(
+    ui: &mut egui::Ui,
+    lang: ResolvedLang,
+    pal: &Palette,
+    op: &StagedOp,
+) {
     const MAX_PREVIEW_ROWS: usize = 25;
     match op {
         StagedOp::AddTracks {
@@ -31,22 +39,21 @@ pub(super) fn render_op_diff_details(ui: &mut egui::Ui, pal: &Palette, op: &Stag
             allow_duplicates,
             ..
         } => {
-            ui.label(
-                RichText::new(format!(
-                    "Allow duplicates: {allow_duplicates} · Tracks (+{}):",
-                    tracks.len()
-                ))
-                .small()
-                .color(pal.text_subtle),
-            );
+            if !allow_duplicates {
+                let text = txt(
+                    lang,
+                    "Listede zaten olan şarkılar yeniden eklenmez.",
+                    "Songs already in the playlist are not added again.",
+                );
+                ui.label(RichText::new(text).small().color(pal.text_subtle));
+            }
             for t in tracks.iter().take(MAX_PREVIEW_ROWS) {
                 ui.add(
                     egui::Label::new(
                         RichText::new(format!(
-                            "+ {} — {} [{}]",
+                            "+ {} — {}",
                             t.title,
-                            t.primary_artist_name().unwrap_or("-"),
-                            t.video_id
+                            t.primary_artist_name().unwrap_or("-")
                         ))
                         .small()
                         .color(pal.status_ok),
@@ -67,10 +74,9 @@ pub(super) fn render_op_diff_details(ui: &mut egui::Ui, pal: &Palette, op: &Stag
                 ui.add(
                     egui::Label::new(
                         RichText::new(format!(
-                            "- {} — {} [{}]",
+                            "- {} — {}",
                             t.title,
-                            t.primary_artist_name().unwrap_or("-"),
-                            t.set_video_id.as_deref().unwrap_or("MISSING")
+                            t.primary_artist_name().unwrap_or("-")
                         ))
                         .small()
                         .color(pal.status_err),
@@ -86,27 +92,18 @@ pub(super) fn render_op_diff_details(ui: &mut egui::Ui, pal: &Palette, op: &Stag
                 );
             }
         }
-        StagedOp::MoveTracks {
-            source_playlist_title,
-            target_playlist_title,
-            tracks,
-            ..
-        } => {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(format!(
-                        "Add to '{target_playlist_title}' -> Verify -> Remove from '{source_playlist_title}'"
-                    ))
-                    .small()
-                    .color(pal.text_muted),
-                )
-                .wrap(),
+        StagedOp::MoveTracks { tracks, .. } | StagedOp::MoveToNewPlaylist { tracks, .. } => {
+            let text = txt(
+                lang,
+                "Önce yeni listeye eklenir. Yalnızca eklenebilen şarkılar eski listeden silinir.",
+                "Songs are added first. Only those that were added are removed from the old playlist.",
             );
+            ui.add(egui::Label::new(RichText::new(text).small().color(pal.text_muted)).wrap());
             for t in tracks.iter().take(MAX_PREVIEW_ROWS) {
                 ui.add(
                     egui::Label::new(
                         RichText::new(format!(
-                            "-> {} — {}",
+                            "→ {} — {}",
                             t.title,
                             t.primary_artist_name().unwrap_or("-")
                         ))
@@ -123,26 +120,32 @@ pub(super) fn render_op_diff_details(ui: &mut egui::Ui, pal: &Palette, op: &Stag
             ..
         } => {
             ui.label(
-                RichText::new(format!(
-                    "Target items: {} · Planned moves: {}",
-                    target_set_video_ids.len(),
-                    moves.len()
-                ))
+                RichText::new(match lang {
+                    ResolvedLang::Tr => format!(
+                        "{} şarkıdan {} tanesi yer değiştirecek",
+                        target_set_video_ids.len(),
+                        moves.len()
+                    ),
+                    ResolvedLang::En => format!(
+                        "{} of {} songs will change place",
+                        moves.len(),
+                        target_set_video_ids.len()
+                    ),
+                })
                 .small()
                 .color(pal.text_muted),
             );
         }
         StagedOp::CreatePlaylist {
-            title,
-            description,
-            privacy,
-            tracks,
+            privacy, tracks, ..
         } => {
             ui.add(
                 egui::Label::new(
                     RichText::new(format!(
-                        "'{title}' · {privacy:?} · '{description}' · {} tracks",
-                        tracks.len()
+                        "{} · {} {}",
+                        privacy_label(lang, *privacy),
+                        tracks.len(),
+                        txt(lang, "şarkı", "songs")
                     ))
                     .small()
                     .color(pal.text_muted),
@@ -157,23 +160,32 @@ pub(super) fn render_op_diff_details(ui: &mut egui::Ui, pal: &Palette, op: &Stag
             ..
         } => {
             if let Some(t) = title {
-                ui.label(RichText::new(format!("title -> '{t}'")).small());
+                ui.label(RichText::new(format!("{} → {t}", txt(lang, "Ad", "Name"))).small());
             }
             if let Some(d) = description {
-                ui.label(RichText::new(format!("description -> '{d}'")).small());
+                ui.label(
+                    RichText::new(format!("{} → {d}", txt(lang, "Açıklama", "Description")))
+                        .small(),
+                );
             }
             if let Some(p) = privacy {
-                ui.label(RichText::new(format!("privacy -> {p:?}")).small());
+                ui.label(
+                    RichText::new(format!(
+                        "{} → {}",
+                        txt(lang, "Gizlilik", "Privacy"),
+                        privacy_label(lang, *p)
+                    ))
+                    .small(),
+                );
             }
         }
-        StagedOp::DeletePlaylist {
-            playlist_id,
-            playlist_title,
-        } => {
+        StagedOp::DeletePlaylist { .. } => {
             ui.add(
                 egui::Label::new(
-                    RichText::new(format!(
-                        "Permanent delete '{playlist_title}' ({playlist_id}) after local backup."
+                    RichText::new(txt(
+                        lang,
+                        "Silmeden önce yerel yedek alınır.",
+                        "A local backup is saved before deletion.",
                     ))
                     .small()
                     .color(pal.status_err),
@@ -186,15 +198,18 @@ pub(super) fn render_op_diff_details(ui: &mut egui::Ui, pal: &Palette, op: &Stag
             preserve_position,
             ..
         } => {
-            ui.label(
-                RichText::new(format!("Preserve track position: {preserve_position}"))
-                    .small()
-                    .color(pal.text_subtle),
-            );
+            if *preserve_position {
+                let text = txt(
+                    lang,
+                    "Yeni şarkılar eskisinin yerine konur.",
+                    "Each new song takes the place of the old one.",
+                );
+                ui.label(RichText::new(text).small().color(pal.text_subtle));
+            }
             for (old, atv) in upgrades.iter().take(MAX_PREVIEW_ROWS) {
                 ui.add(
                     egui::Label::new(
-                        RichText::new(format!("{} -> {} (ATV)", old.title, atv.title))
+                        RichText::new(format!("{} → {}", old.title, atv.title))
                             .small()
                             .color(pal.text_primary),
                     )
@@ -202,15 +217,13 @@ pub(super) fn render_op_diff_details(ui: &mut egui::Ui, pal: &Palette, op: &Stag
                 );
             }
         }
-        StagedOp::RestoreSnapshot {
-            snapshot_id,
-            playlist_title,
-            ..
-        } => {
+        StagedOp::RestoreSnapshot { .. } => {
             ui.add(
                 egui::Label::new(
-                    RichText::new(format!(
-                        "Restore '{snapshot_id}' onto '{playlist_title}' (new backup saved first)."
+                    RichText::new(txt(
+                        lang,
+                        "Geri yüklemeden önce şimdiki halin de yedeği alınır.",
+                        "The current state is backed up before restoring.",
                     ))
                     .small()
                     .color(pal.text_muted),
@@ -218,36 +231,10 @@ pub(super) fn render_op_diff_details(ui: &mut egui::Ui, pal: &Palette, op: &Stag
                 .wrap(),
             );
         }
-        StagedOp::SetLikeStatus {
-            video_id,
-            title,
-            liked,
-        } => {
-            ui.label(
-                RichText::new(format!(
-                    "{} '{title}' ({video_id})",
-                    if *liked { "Like" } else { "Remove like" }
-                ))
-                .small(),
-            );
-        }
-        StagedOp::SetLikeStatusBatch {
-            video_ids,
-            titles,
-            liked,
-        } => {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(format!(
-                        "{} {} track(s): {}",
-                        if *liked { "Like" } else { "Remove like" },
-                        video_ids.len(),
-                        titles.join(", ")
-                    ))
-                    .small(),
-                )
-                .wrap(),
-            );
+        // The summary line above already says everything.
+        StagedOp::SetLikeStatus { .. } => {}
+        StagedOp::SetLikeStatusBatch { titles, .. } => {
+            ui.add(egui::Label::new(RichText::new(titles.join(", ")).small()).wrap());
         }
     }
 }

@@ -87,6 +87,7 @@ impl YtmGuiApp {
             ytm_query: String::new(),
             search_results: AsyncState::Idle,
             dedupe_form: DedupeForm::default(),
+            studio_playlist_id: None,
             dedupe_plan: AsyncState::Idle,
             dedupe_ui: crate::views::dedupe_state::DedupeViewState::default(),
             smart_route_state: crate::views::smart_route_state::SmartRouteViewState::default(),

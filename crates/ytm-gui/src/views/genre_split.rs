@@ -10,13 +10,16 @@ use ytm_enrich::GenreSplitPlan;
 use crate::i18n::{ResolvedLang, txt};
 use crate::icons::Icon;
 use crate::navigation::ToastState;
-use crate::state::{AsyncState, ConfirmedMutation, GenreSplitForm, PendingMutation, WorkerCmd};
+use crate::state::{
+    AsyncState, ConfirmedMutation, GenreSplitForm, GuiTab, PendingMutation, WorkerCmd,
+};
 use crate::sync_queue::{StagedEntry, SyncQueue};
 use crate::tokens;
 use crate::views::buttons;
 use crate::views::components::{
     hash_form, load_plan_fingerprint, make_fingerprint, store_plan_fingerprint,
 };
+use crate::views::playlist_picker::PlaylistSource;
 use crate::views::tool_frame::{
     ToolFrameConfig, current_lang, current_palette, empty_state, player_clearance, status_notice,
     tool_frame,
@@ -34,7 +37,7 @@ const GENRE_FP_SALT: &str = "genre_split_plan_fp";
 /// Parameters bundled for `show_genre_split` to keep call sites concise.
 pub struct GenreSplitViewCtx<'a> {
     pub playlists: &'a [PlaylistSummary],
-    pub selected_playlist_id: &'a mut Option<String>,
+    pub selected_playlist_id: Option<&'a str>,
     pub form: &'a mut GenreSplitForm,
     pub plan_state: &'a mut AsyncState<(Playlist, GenreSplitPlan)>,
     pub batch_progress: Option<&'a (usize, usize, String)>,
@@ -44,7 +47,7 @@ pub struct GenreSplitViewCtx<'a> {
     pub cmd_tx: &'a Sender<WorkerCmd>,
 }
 
-pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
+pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) -> Option<String> {
     let lang = current_lang(ui.ctx());
     let pal = current_palette(ui);
 
@@ -60,20 +63,14 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
         cmd_tx,
     } = ctx;
 
-    let selected_sum = selected_playlist_id
-        .as_deref()
-        .and_then(|pid| playlists.iter().find(|p| p.id == pid));
-    let combo_label = selected_sum.map_or_else(
-        || txt(lang, "Kaynak liste seç…", "Select source playlist…").to_string(),
-        |p| p.title.clone(),
-    );
+    let selected_sum = selected_playlist_id.and_then(|pid| playlists.iter().find(|p| p.id == pid));
     let can_move_source = selected_sum.is_some_and(|p| p.owned && !p.id.eq_ignore_ascii_case("LM"));
     if !can_move_source {
         form.move_mode = false;
     }
 
     let form_sig = hash_form(&(form.min_tracks, &form.custom_genres_toml));
-    let sel_id = selected_playlist_id.as_deref();
+    let sel_id = selected_playlist_id;
     let current_fp = sel_id.map(|pid| make_fingerprint(pid, sync_queue.revision(), form_sig));
     let plan_is_fresh = current_fp.is_some()
         && load_plan_fingerprint(ui.ctx(), GENRE_FP_SALT) == current_fp
@@ -86,11 +83,11 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
         AsyncState::Failed(e) => (None, Some(e.as_str())),
         _ => (None, None),
     };
-    let can_plan = sel_id.is_some() && !plan_state.is_loading();
-    let target_label = selected_sum.map(|p| {
-        let count = p.track_count.map_or("?".into(), |n| n.to_string());
-        format!("{} ({count})", p.title)
-    });
+    let source = PlaylistSource {
+        id_salt: "genre_split_playlist",
+        playlists,
+        selected: selected_playlist_id,
+    };
 
     let bucket_summary = plan_state
         .data()
@@ -101,21 +98,21 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
     let frame_cfg = ToolFrameConfig {
         id_salt: "tool_genre_split",
         max_width: tokens::CONTENT_MAX_PAGE,
-        title: txt(lang, "Türe göre böl", "Split by genre"),
+        title: GuiTab::GenreSplit.label(lang),
         summary: txt(
             lang,
-            "Bir listedeki şarkıları türlerine göre gruplar ve ayrı listelere ayırmadan önce önizler.",
-            "Groups tracks by genre and previews new or updated playlists before anything is sent.",
+            "Şarkıları türlerine göre gruplar ve her tür için ayrı liste hazırlar. Göndermeden önce grupları görürsünüz.",
+            "Groups songs by genre and prepares a playlist for each one. You see the groups before anything is sent.",
         ),
-        target_label: target_label.as_deref(),
-        primary_label: txt(lang, "Analiz et", "Analyze"),
-        primary_enabled: can_plan,
+        blocked: source.blocked(lang),
+        source: Some(source),
+        primary_label: txt(lang, "Türleri bul", "Find genres"),
         loading,
         error,
         error_hint: txt(
             lang,
-            "Farklı bir kaynak liste seçin veya tekrar analiz edin.",
-            "Pick a source playlist and try analyzing again.",
+            "Listeyi yenileyip yeniden deneyin.",
+            "Refresh the playlist and try again.",
         ),
     };
 
@@ -133,27 +130,22 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
         &frame_cfg,
         |ui| {
             ui.spacing_mut().item_spacing.x = tokens::GAP_GROUPS;
-            egui::ComboBox::from_id_salt("genre_split_source_combo")
-                .selected_text(combo_label)
-                .show_ui(ui, |ui| {
-                    for p in playlists {
-                        let count = p.track_count.map_or("?".into(), |n| n.to_string());
-                        ui.selectable_value(
-                            selected_playlist_id,
-                            Some(p.id.clone()),
-                            format!("{} ({count})", p.title),
-                        );
-                    }
-                });
             ui.horizontal(|ui| {
-                ui.label(RichText::new(txt(lang, "En az şarkı:", "Min tracks:")).small());
+                ui.label(
+                    RichText::new(txt(
+                        lang,
+                        "Bir grupta en az şarkı",
+                        "Fewest songs in a group",
+                    ))
+                    .small(),
+                );
                 ui.add(egui::DragValue::new(&mut min_tracks).range(1..=100));
             });
             ui.radio_value(&mut move_mode, false, txt(lang, "Kopyala", "Copy"));
             if ui
                 .add_enabled(
                     can_move_source,
-                    egui::RadioButton::new(move_mode, txt(lang, "Taşı", "Split & move")),
+                    egui::RadioButton::new(move_mode, txt(lang, "Taşı", "Move")),
                 )
                 .clicked()
             {
@@ -164,14 +156,14 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
             ui.spacing_mut().item_spacing.x = tokens::GAP_GROUPS;
             ui.checkbox(
                 &mut include_skipped,
-                txt(lang, "Küçük grupları göster", "Show small buckets"),
+                txt(lang, "Küçük grupları da ekle", "Include small groups"),
             );
             ui.horizontal(|ui| {
-                ui.label(RichText::new("genres.toml:").small());
+                ui.label(RichText::new(txt(lang, "Özel tür dosyası", "Custom genre file")).small());
                 ui.add(
                     egui::TextEdit::singleline(&mut custom_toml)
                         .desired_width(180.0)
-                        .hint_text(txt(lang, "İsteğe bağlı dosya yolu", "Optional path")),
+                        .hint_text("genres.toml"),
                 );
             });
         }),
@@ -189,11 +181,11 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
                     ui,
                     &pal,
                     Icon::Sparkles,
-                    txt(lang, "Analiz yapılmadı", "No analysis yet"),
+                    txt(lang, "Henüz bakılmadı", "Nothing to show yet"),
                     txt(
                         lang,
-                        "Bir kaynak liste seçin ve Analiz et düğmesine basın.",
-                        "Select a source playlist and press Analyze.",
+                        "Listeyi seçip Türleri bul düğmesine basın.",
+                        "Choose a playlist and press Find genres.",
                     ),
                 );
                 player_clearance(ui);
@@ -206,21 +198,19 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
                     pal.status_warn,
                     txt(
                         lang,
-                        "Liste veya ayarlar değişti — yeniden analiz edin.",
-                        "Playlist or options changed — re-run Analyze.",
+                        "Liste veya seçenekler değişti. Devam etmek için türleri yeniden bulun.",
+                        "The playlist or options changed. Find genres again to continue.",
                     ),
                 );
             }
+            let (groups, small) = (plan.buckets.len(), plan.skipped_small_buckets);
             ui.label(
-                RichText::new(format!(
-                    "{}: {} · {}: {} · {}: {}",
-                    txt(lang, "Grup", "Buckets"),
-                    plan.buckets.len(),
-                    txt(lang, "Küçük", "Small"),
-                    plan.skipped_small_buckets,
-                    txt(lang, "Zenginleşen", "Enriched"),
-                    plan.track_details.len()
-                ))
+                RichText::new(match lang {
+                    ResolvedLang::Tr => format!("{groups} tür grubu · {small} küçük grup atlandı"),
+                    ResolvedLang::En => {
+                        format!("{groups} genre groups · {small} small groups skipped")
+                    }
+                })
                 .small()
                 .color(pal.text_subtle),
             );
@@ -234,7 +224,7 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
                         ui.label(
                             RichText::new(format!(
                                 "{} (< {})",
-                                txt(lang, "Küçük gruplar", "Small buckets"),
+                                txt(lang, "Küçük gruplar", "Small groups"),
                                 form.min_tracks
                             ))
                             .small()
@@ -261,8 +251,8 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
                     stage_clicked = true;
                 }
                 let apply_lbl = match lang {
-                    ResolvedLang::Tr => format!("İncele ve uygula ({bc}, {tc})…"),
-                    ResolvedLang::En => format!("Review & apply ({bc}, {tc})…"),
+                    ResolvedLang::Tr => format!("Şimdi uygula ({bc} liste, {tc} şarkı)…"),
+                    ResolvedLang::En => format!("Apply now ({bc} playlists, {tc} songs)…"),
                 };
                 if buttons::quiet(ui, &pal, None, &apply_lbl, plan_is_fresh).clicked() {
                     apply_clicked = true;
@@ -277,7 +267,7 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
     form.custom_genres_toml = custom_toml;
 
     if out.primary_clicked
-        && let Some(pid) = selected_playlist_id.as_deref()
+        && let Some(pid) = selected_playlist_id
     {
         form.excluded_buckets.clear();
         form.excluded_video_ids.clear();
@@ -287,8 +277,8 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
         *plan_state = AsyncState::Loading(
             txt(
                 lang,
-                "Şarkı türleri toplanıyor (önbellek + sağlayıcılar)…",
-                "Enriching tracks (cache + MusicBrainz / Deezer)…",
+                "Şarkıların türleri aranıyor…",
+                "Looking up the genre of each song…",
             )
             .to_string(),
         );
@@ -309,7 +299,12 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
                 last_id = Some(sync_queue.push(op));
             }
             *toast = Some(ToastState::staged(
-                format!("Added {bucket_cnt} genre bucket(s) to Changes."),
+                match lang {
+                    ResolvedLang::Tr => {
+                        format!("{bucket_cnt} tür grubu Değişiklikler'e eklendi.")
+                    }
+                    ResolvedLang::En => format!("Added {bucket_cnt} genre group(s) to Changes."),
+                },
                 last_id,
             ));
         } else {
@@ -322,18 +317,32 @@ pub fn show_genre_split(ui: &mut egui::Ui, ctx: GenreSplitViewCtx<'_>) {
                     selected: true,
                 })
                 .collect();
-            let verb = if form.move_mode {
-                "Split & Move"
-            } else {
-                "Split (Copy)"
+            let (title, summary) = match lang {
+                ResolvedLang::Tr => (
+                    format!("'{}' türlere bölünsün mü?", source_pl.title),
+                    format!(
+                        "{track_cnt} şarkı {bucket_cnt} listeye {}. Önce yerel yedek alınır.",
+                        if form.move_mode {
+                            "taşınacak"
+                        } else {
+                            "kopyalanacak"
+                        }
+                    ),
+                ),
+                ResolvedLang::En => (
+                    format!("Split '{}' by genre?", source_pl.title),
+                    format!(
+                        "{track_cnt} song(s) will be {} to {bucket_cnt} playlist(s). A local backup is saved first.",
+                        if form.move_mode { "moved" } else { "copied" }
+                    ),
+                ),
             };
             *pending_modal = Some(PendingMutation {
-                title: format!("Confirm {verb}: {}", source_pl.title),
-                summary: format!(
-                    "Save mandatory pre-sync SQLite snapshot(s) and execute {bucket_cnt} genre playlist operation(s) covering {track_cnt} track(s)?"
-                ),
+                title,
+                summary,
                 action: ConfirmedMutation::ExecuteSync { entries },
             });
         }
     }
+    out.picked
 }

@@ -40,6 +40,7 @@ mod app_idle_tests;
 #[cfg(test)]
 mod app_startup_tests;
 mod browser_import;
+mod confirm_modal;
 mod frame_schedule;
 mod last_view;
 #[cfg(any(test, debug_assertions, not(target_os = "windows")))]
@@ -52,6 +53,7 @@ pub mod media_source;
 pub mod mini_player;
 mod nav_history;
 pub mod navigation;
+mod notices;
 pub mod notifications;
 pub mod overlays;
 mod play_ahead;
@@ -98,7 +100,11 @@ pub mod state;
 pub mod status_bus;
 pub mod status_ribbon;
 mod status_ribbon_popup;
+#[cfg(any(test, feature = "screenshot-harness"))]
+mod studio_demo;
 pub mod studio_menu;
+mod studio_router;
+mod sync_op_text;
 pub mod sync_queue;
 mod system_status;
 pub mod tab_bar;
@@ -122,7 +128,6 @@ mod win_audio_session;
 pub mod win_clipboard;
 mod win_hidden_pump;
 pub mod win_reveal;
-mod window_attention;
 pub mod window_lifecycle;
 pub mod worker;
 pub mod worker_auth;

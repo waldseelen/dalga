@@ -96,6 +96,8 @@ pub struct YtmGuiApp {
     pub(crate) ytm_query: String,
     pub(crate) search_results: AsyncState<Vec<Track>>,
     pub(crate) dedupe_form: DedupeForm,
+    /// Playlist the Studio results below belong to.
+    pub(crate) studio_playlist_id: Option<String>,
     pub(crate) dedupe_plan: AsyncState<DedupePlan>,
     pub(crate) dedupe_ui: crate::views::dedupe_state::DedupeViewState,
     pub(crate) smart_route_state: crate::views::smart_route_state::SmartRouteViewState,

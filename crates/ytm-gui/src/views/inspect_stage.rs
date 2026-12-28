@@ -1,5 +1,6 @@
 //! Duration formatting and quick-add search results split from `inspect_helpers.rs`.
 
+use crate::i18n::txt;
 use eframe::egui;
 use ytm_core::{Playlist, Track};
 
@@ -18,6 +19,7 @@ pub fn show_quick_search_results(
     sync_queue: &mut SyncQueue,
     toast: &mut Option<ToastState>,
 ) -> Vec<PlayAction> {
+    let lang = crate::views::tool_frame::current_lang(ui.ctx());
     let mut actions = Vec::new();
     let Some(found) = search_results.data() else {
         return actions;
@@ -43,7 +45,15 @@ pub fn show_quick_search_results(
             if drag.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             }
-            if icon_button(ui, Icon::Play, 12.0, true, "Play now").clicked() {
+            if icon_button(
+                ui,
+                Icon::Play,
+                12.0,
+                true,
+                txt(lang, "Şimdi çal", "Play now"),
+            )
+            .clicked()
+            {
                 actions.push(PlayAction::PlayFromList {
                     tracks: vec![t.clone()],
                     start_idx: 0,
@@ -57,7 +67,10 @@ pub fn show_quick_search_results(
                     .map_or_else(|| "-".to_string(), |d| format!("{d}s"))
             ));
             if ui
-                .add_enabled(editable, egui::Button::new("+ Stage Add"))
+                .add_enabled(
+                    editable,
+                    egui::Button::new(txt(lang, "Değişikliklere ekle", "Add to changes")),
+                )
                 .clicked()
             {
                 let eid = sync_queue.push(StagedOp::AddTracks {
@@ -67,7 +80,11 @@ pub fn show_quick_search_results(
                     allow_duplicates: false,
                 });
                 *toast = Some(ToastState::staged(
-                    format!("Staged '+' '{}' in Sync.", t.title),
+                    format!(
+                        "Added '{title}' to Changes for '{ptitle}'.",
+                        title = t.title,
+                        ptitle = pl.title
+                    ),
                     Some(eid),
                 ));
             }

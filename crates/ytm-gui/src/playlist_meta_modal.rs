@@ -1,8 +1,11 @@
+use crate::i18n::txt;
 use eframe::egui;
 use ytm_core::PlaylistPrivacy;
 
 use crate::navigation::ToastState;
 use crate::sync_queue::{StagedOp, SyncQueue};
+use crate::views::tool_frame::current_lang;
+use crate::views::tool_labels::privacy_label;
 
 /// Form state for editing an owned playlist's title, description, and privacy.
 #[derive(Debug, Clone)]
@@ -72,6 +75,7 @@ pub fn show_playlist_meta_modal(
         return;
     }
 
+    let lang = current_lang(ctx);
     let screen = ctx.screen_rect();
     egui::Area::new(egui::Id::new("meta_modal_backdrop"))
         .order(egui::Order::Middle)
@@ -84,69 +88,90 @@ pub fn show_playlist_meta_modal(
 
     let mut close = false;
     let mut save = false;
-    egui::Window::new(format!("Edit Playlist: {}", form.original_title))
-        .order(egui::Order::Foreground)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            ui.label("Title:");
-            ui.add(egui::TextEdit::singleline(&mut form.title).desired_width(320.0));
-            ui.add_space(6.0);
-            ui.label("Description:");
-            ui.add(
-                egui::TextEdit::multiline(&mut form.description)
-                    .desired_width(320.0)
-                    .desired_rows(3),
-            );
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label("Privacy:");
-                egui::ComboBox::from_id_salt("meta_privacy_combo")
-                    .selected_text(format!("{:?}", form.privacy))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut form.privacy, PlaylistPrivacy::Private, "Private");
-                        ui.selectable_value(
-                            &mut form.privacy,
-                            PlaylistPrivacy::Unlisted,
-                            "Unlisted",
-                        );
-                        ui.selectable_value(&mut form.privacy, PlaylistPrivacy::Public, "Public");
-                    });
-            });
-            ui.add_space(10.0);
-            let valid_title = !form.title.trim().is_empty()
-                && !form.title.contains('<')
-                && !form.title.contains('>');
-            if !valid_title {
-                ui.colored_label(
-                    egui::Color32::from_rgb(235, 100, 100),
-                    "Title must be non-empty and cannot contain '<' or '>'.",
-                );
-            }
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(valid_title, egui::Button::new("Stage Metadata Edit"))
-                    .clicked()
-                {
-                    save = true;
-                }
-                if ui.button("Cancel (Esc)").clicked() {
-                    close = true;
-                }
-            });
+    egui::Window::new(format!(
+        "{}: {}",
+        txt(lang, "Listeyi düzenle", "Edit playlist"),
+        form.original_title
+    ))
+    .order(egui::Order::Foreground)
+    .collapsible(false)
+    .resizable(false)
+    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+    .show(ctx, |ui| {
+        ui.label(txt(lang, "Ad:", "Title:"));
+        ui.add(egui::TextEdit::singleline(&mut form.title).desired_width(320.0));
+        ui.add_space(6.0);
+        ui.label(txt(lang, "Açıklama:", "Description:"));
+        ui.add(
+            egui::TextEdit::multiline(&mut form.description)
+                .desired_width(320.0)
+                .desired_rows(3),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(txt(lang, "Gizlilik:", "Privacy:"));
+            egui::ComboBox::from_id_salt("meta_privacy_combo")
+                .selected_text(privacy_label(lang, form.privacy))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut form.privacy,
+                        PlaylistPrivacy::Private,
+                        privacy_label(lang, PlaylistPrivacy::Private),
+                    );
+                    ui.selectable_value(
+                        &mut form.privacy,
+                        PlaylistPrivacy::Unlisted,
+                        privacy_label(lang, PlaylistPrivacy::Unlisted),
+                    );
+                    ui.selectable_value(
+                        &mut form.privacy,
+                        PlaylistPrivacy::Public,
+                        privacy_label(lang, PlaylistPrivacy::Public),
+                    );
+                });
         });
+        ui.add_space(10.0);
+        let valid_title =
+            !form.title.trim().is_empty() && !form.title.contains('<') && !form.title.contains('>');
+        if !valid_title {
+            ui.colored_label(
+                egui::Color32::from_rgb(235, 100, 100),
+                txt(
+                    lang,
+                    "Ad boş olamaz, '<' ve '>' içeremez.",
+                    "The title cannot be empty or contain '<' or '>'.",
+                ),
+            );
+        }
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    valid_title,
+                    egui::Button::new(txt(lang, "Değişikliklere ekle", "Add to changes")),
+                )
+                .clicked()
+            {
+                save = true;
+            }
+            if ui
+                .button(txt(lang, "Vazgeç (Esc)", "Cancel (Esc)"))
+                .clicked()
+            {
+                close = true;
+            }
+        });
+    });
 
     if save {
         if let Some(op) = form.to_staged_op() {
             let label = form.original_title.clone();
             let eid = sync_queue.push(op);
             *toast = Some(ToastState::staged(
-                format!("Staged metadata update for '{label}' in Sync."),
+                format!("Added the new details of '{label}' to Changes."),
                 Some(eid),
             ));
         } else {
-            *toast = Some(ToastState::info(true, "No metadata changes to stage."));
+            *toast = Some(ToastState::info(true, "Nothing was changed."));
         }
         *modal_state = None;
     } else if close {

@@ -43,6 +43,7 @@ pub mod mini_player_search;
 pub mod mini_player_view;
 pub mod mode_picker;
 pub mod player_bar;
+pub(crate) mod playlist_picker;
 pub(crate) mod playlist_preview;
 pub mod queue_lyrics;
 pub mod radio;
@@ -59,6 +60,7 @@ pub mod settings_diagnostics;
 pub mod smart_route;
 pub mod smart_route_bulk;
 pub mod smart_route_drawer;
+pub mod smart_route_stage;
 pub mod smart_route_state;
 pub mod smart_route_table;
 pub mod sort;
@@ -69,20 +71,31 @@ pub mod staged_bar;
 pub mod sync;
 pub mod system_check;
 pub(crate) mod tool_frame;
+pub(crate) mod tool_labels;
 pub mod track_row;
 pub mod track_row_scroll;
 pub mod watch;
 
 use eframe::egui;
 
+use crate::i18n::txt;
+use crate::notices::localize;
+
+#[cfg(test)]
+mod inspect_move_tests;
+
 pub fn async_banner(ui: &mut egui::Ui, loading: Option<&str>, error: Option<&str>) {
+    let lang = tool_frame::current_lang(ui.ctx());
     if let Some(msg) = loading {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(msg);
+            ui.label(localize(lang, msg));
         });
     }
     if let Some(err) = error {
-        ui.colored_label(ui.visuals().error_fg_color, format!("Error: {err}"));
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            format!("{}: {}", txt(lang, "Hata", "Error"), localize(lang, err)),
+        );
     }
 }

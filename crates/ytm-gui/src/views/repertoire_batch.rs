@@ -12,6 +12,7 @@ use crate::tokens;
 use crate::views::buttons;
 use crate::views::repertoire_target::PlaylistMatches;
 use crate::views::repertoire_tree::selection_key;
+use crate::views::tool_labels::{copy_notice, move_notice, privacy_label};
 
 /// Collect unique tracks across selected rows, preserving first-seen order.
 #[must_use]
@@ -155,7 +156,7 @@ pub(crate) fn show_tree_selection_bar(
             tree_state.new_playlist_title = q_trim.to_string();
         }
         egui::ComboBox::from_id_salt("rep_new_pl_privacy")
-            .selected_text(format!("{:?}", tree_state.new_playlist_privacy))
+            .selected_text(privacy_label(lang, tree_state.new_playlist_privacy))
             .width(82.0)
             .show_ui(ui, |ui| {
                 for p in [
@@ -163,7 +164,8 @@ pub(crate) fn show_tree_selection_bar(
                     PlaylistPrivacy::Unlisted,
                     PlaylistPrivacy::Public,
                 ] {
-                    ui.selectable_value(&mut tree_state.new_playlist_privacy, p, format!("{p:?}"));
+                    let label = privacy_label(lang, p);
+                    ui.selectable_value(&mut tree_state.new_playlist_privacy, p, label);
                 }
             });
 
@@ -185,16 +187,25 @@ pub(crate) fn show_tree_selection_bar(
             let cnt = unique_selected.len();
             let op = StagedOp::CreatePlaylist {
                 title: clean_title.clone(),
-                description: format!("Created from Dalga Organizer ({q_trim})"),
+                description: organizer_note(lang, q_trim),
                 privacy: tree_state.new_playlist_privacy,
                 tracks: unique_selected.clone(),
             };
             *pending_modal = Some(PendingMutation {
-                title: format!("Create Playlist '{clean_title}'"),
-                summary: format!(
-                    "Create new {:?} playlist '{clean_title}' on YouTube Music and add {cnt} unique track(s) directly?",
-                    tree_state.new_playlist_privacy
-                ),
+                title: match lang {
+                    ResolvedLang::Tr => format!("'{clean_title}' listesi oluşturulsun mu?"),
+                    ResolvedLang::En => format!("Create the playlist '{clean_title}'?"),
+                },
+                summary: match lang {
+                    ResolvedLang::Tr => format!(
+                        "YouTube Music'te {cnt} şarkıyla yeni liste oluşturulur. Gizlilik: {}.",
+                        privacy_label(lang, tree_state.new_playlist_privacy)
+                    ),
+                    ResolvedLang::En => format!(
+                        "A new playlist with {cnt} song(s) is made on YouTube Music. Privacy: {}.",
+                        privacy_label(lang, tree_state.new_playlist_privacy)
+                    ),
+                },
                 action: ConfirmedMutation::ExecuteSync {
                     entries: vec![StagedEntry {
                         id: 9_100_000_000,
@@ -210,7 +221,7 @@ pub(crate) fn show_tree_selection_bar(
             ui,
             pal,
             None,
-            txt(lang, "+ Taslağa Ekle", "+ Stage New"),
+            txt(lang, "Değişikliklere ekle", "Add to changes"),
             can_create,
         )
         .clicked()
@@ -218,14 +229,21 @@ pub(crate) fn show_tree_selection_bar(
             let cnt = unique_selected.len();
             let eid = sync_queue.push(StagedOp::CreatePlaylist {
                 title: clean_title.clone(),
-                description: format!("Created from Dalga Organizer ({q_trim})"),
+                description: organizer_note(lang, q_trim),
                 privacy: tree_state.new_playlist_privacy,
                 tracks: unique_selected.clone(),
             });
             tree_state.selected_keys.clear();
             tree_state.new_playlist_title.clear();
             *toast = Some(ToastState::staged(
-                format!("Staged new playlist '{clean_title}' (+{cnt}) in Sync."),
+                match lang {
+                    ResolvedLang::Tr => format!(
+                        "{cnt} şarkılık yeni liste '{clean_title}' Değişiklikler'e eklendi."
+                    ),
+                    ResolvedLang::En => {
+                        format!("Added new playlist '{clean_title}' with {cnt} song(s) to Changes.")
+                    }
+                },
                 Some(eid),
             ));
         }
@@ -257,7 +275,14 @@ pub(crate) fn show_tree_selection_bar(
                 ui,
                 pal,
                 None,
-                &format!("{} → {ttitle}", txt(lang, "Kopyala (Taslak)", "Stage Copy")),
+                &format!(
+                    "{} → {ttitle}",
+                    txt(
+                        lang,
+                        "Kopyalamayı değişikliklere ekle",
+                        "Add copy to changes"
+                    )
+                ),
                 !to_add.is_empty(),
             )
             .clicked()
@@ -271,7 +296,7 @@ pub(crate) fn show_tree_selection_bar(
                 });
                 tree_state.selected_keys.clear();
                 *toast = Some(ToastState::staged(
-                    format!("Staged Copy (+{cnt}) into '{ttitle}'."),
+                    copy_notice(lang, cnt, &ttitle),
                     Some(eid),
                 ));
             }
@@ -279,7 +304,7 @@ pub(crate) fn show_tree_selection_bar(
                 ui,
                 pal,
                 None,
-                &format!("{} → {ttitle}…", txt(lang, "Kopyala", "Copy")),
+                &format!("{} → {ttitle}…", txt(lang, "Hemen kopyala", "Copy now")),
                 !unique_add.is_empty(),
             )
             .clicked()
@@ -292,10 +317,18 @@ pub(crate) fn show_tree_selection_bar(
                     allow_duplicates: false,
                 };
                 *pending_modal = Some(PendingMutation {
-                    title: format!("Add Tracks to '{ttitle}'"),
-                    summary: format!(
-                        "Save pre-sync snapshot and add {cnt} track(s) directly to '{ttitle}'?"
-                    ),
+                    title: match lang {
+                        ResolvedLang::Tr => format!("'{ttitle}' listesine eklensin mi?"),
+                        ResolvedLang::En => format!("Add to '{ttitle}'?"),
+                    },
+                    summary: match lang {
+                        ResolvedLang::Tr => {
+                            format!("{cnt} şarkı hemen eklenir. Önce yerel yedek alınır.")
+                        }
+                        ResolvedLang::En => format!(
+                            "{cnt} song(s) are added right away. A local backup is saved first."
+                        ),
+                    },
                     action: ConfirmedMutation::ExecuteSync {
                         entries: vec![StagedEntry {
                             id: 9_100_000_001,
@@ -313,7 +346,10 @@ pub(crate) fn show_tree_selection_bar(
                 ui,
                 pal,
                 None,
-                &format!("{} → {ttitle}", txt(lang, "Taşı (Taslak)", "Stage Move")),
+                &format!(
+                    "{} → {ttitle}",
+                    txt(lang, "Taşımayı değişikliklere ekle", "Add move to changes")
+                ),
                 can_move,
             )
             .clicked()
@@ -333,60 +369,20 @@ pub(crate) fn show_tree_selection_bar(
                     }
                 }
                 tree_state.selected_keys.clear();
-                *toast = Some(ToastState::staged(
-                    format!("Staged Move ({cnt} track(s)) -> '{ttitle}'."),
-                    eid,
-                ));
+                *toast = Some(ToastState::staged(move_notice(lang, cnt, &ttitle), eid));
             }
         });
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use ytm_core::{MusicVideoType, TrackAvailability};
-
-    use super::*;
-
-    fn mk_track(id: &str, title: &str) -> Track {
-        Track {
-            video_id: id.into(),
-            set_video_id: None,
-            position: 0,
-            title: title.into(),
-            artists: Vec::new(),
-            album: None,
-            duration_sec: Some(180),
-            release_year: None,
-            music_video_type: MusicVideoType::AudioTrack,
-            availability: TrackAvailability::Available,
-            thumbnail_url: None,
-        }
-    }
-
-    fn mk_pl(id: &str) -> Playlist {
-        Playlist {
-            id: id.into(),
-            title: id.into(),
-            description: None,
-            privacy: PlaylistPrivacy::Private,
-            owned: true,
-            track_count: 1,
-            tracks: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn unique_selected_tracks_deduplicates_across_playlists_preserving_order() {
-        let p1 = mk_pl("PL1");
-        let p2 = mk_pl("PL2");
-        let t1 = mk_track("V1", "First");
-        let t2 = mk_track("V2", "Second");
-        let t1_dup = mk_track("V1", "First");
-        let picked = vec![(&p1, vec![t1, t2]), (&p2, vec![t1_dup])];
-
-        let out = unique_selected_tracks(&picked);
-        let ids: Vec<&str> = out.iter().map(|t| t.video_id.as_str()).collect();
-        assert_eq!(ids, vec!["V1", "V2"]);
+/// Description of a playlist made from the Organizer's search.
+fn organizer_note(lang: ResolvedLang, query: &str) -> String {
+    match lang {
+        ResolvedLang::Tr => format!("Dalga Düzenleyici ile oluşturuldu ({query})"),
+        ResolvedLang::En => format!("Created from Dalga Organizer ({query})"),
     }
 }
+
+#[cfg(test)]
+#[path = "repertoire_batch_tests.rs"]
+mod tests;

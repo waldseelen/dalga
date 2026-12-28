@@ -114,7 +114,7 @@ pub(crate) fn render_toolbar(
                 .color(pal.text_muted),
         );
         for scope in RepertoireMatchScope::ALL {
-            ui.selectable_value(&mut tree_state.match_scope, scope, scope.label());
+            ui.selectable_value(&mut tree_state.match_scope, scope, scope.label(lang));
         }
         ui.separator();
         ui.label(
@@ -123,7 +123,7 @@ pub(crate) fn render_toolbar(
                 .color(pal.text_muted),
         );
         for mode in RepertoireGroupMode::ALL {
-            ui.selectable_value(&mut tree_state.group_mode, mode, mode.label());
+            ui.selectable_value(&mut tree_state.group_mode, mode, mode.label(lang));
         }
         ui.separator();
         ui.label(
@@ -132,7 +132,7 @@ pub(crate) fn render_toolbar(
                 .color(pal.text_muted),
         );
         for mode in DragDropMode::ALL {
-            ui.selectable_value(drag_mode, mode, mode.label());
+            ui.selectable_value(drag_mode, mode, mode.label(lang));
         }
     });
 }

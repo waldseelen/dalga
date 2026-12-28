@@ -2,8 +2,9 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
+use crate::i18n::{ResolvedLang, txt};
 use crate::interaction::poll_global_input;
-use crate::state::{ConfirmedMutation, GuiTab, PendingMutation};
+use crate::state::{GuiTab, PendingMutation};
 use crate::sync_queue::SyncQueue;
 
 pub use crate::nav_history::{
@@ -71,13 +72,14 @@ pub fn show_status_bar(
     let Some((done, total, msg)) = batch_progress else {
         return;
     };
+    let lang = crate::views::tool_frame::current_lang(ui.ctx());
     ui.horizontal(|ui| {
         let frac = (*done as f32 / (*total).max(1) as f32).clamp(0.0, 1.0);
         ui.add(egui::ProgressBar::new(frac).text(msg).desired_width(260.0));
         if let Some(jid) = active_job_id
             && ui
-                .small_button("Cancel")
-                .on_hover_text("Cancel running background job")
+                .small_button(txt(lang, "Durdur", "Stop"))
+                .on_hover_text(txt(lang, "Süren işi durdur", "Stop the running task"))
                 .clicked()
         {
             let _ = cmd_tx.send(crate::state::WorkerCmd::CancelJob(jid));
@@ -128,12 +130,9 @@ pub fn apply_global_input(
         open_ytm_at_time: g.open_ytm_at_time,
     };
     if g.undo_last && sync_queue.undo_last().is_some() {
-        *toast = Some(ToastState::info(true, "Undid last staged action (Ctrl+Z)."));
+        *toast = Some(ToastState::info(true, "Undid the last change (Ctrl+Z)."));
     } else if g.redo_last && sync_queue.redo_last().is_some() {
-        *toast = Some(ToastState::info(
-            true,
-            "Redid staged action (Ctrl+Shift+Z).",
-        ));
+        *toast = Some(ToastState::info(true, "Redid the change (Ctrl+Shift+Z)."));
     }
     if let Some(delta) = g.zoom_delta {
         *ui_scale = (*ui_scale + delta).clamp(
@@ -180,6 +179,7 @@ pub(crate) fn apply_sync_shortcut(
     sync_drawer_open: &mut bool,
     sync_queue: &SyncQueue,
     pending_modal: &mut Option<PendingMutation>,
+    lang: ResolvedLang,
 ) -> bool {
     if overlay_blocking || sync_queue.is_empty() || pending_modal.is_some() {
         return false;
@@ -189,20 +189,10 @@ pub(crate) fn apply_sync_shortcut(
         *sync_drawer_open = true;
         return true;
     }
-    let entries = sync_queue.selected_entries();
-    if entries.is_empty() {
+    let Some(confirmation) = crate::views::sync::build_sync_confirmation(sync_queue, lang) else {
         return false;
-    }
-    let affected = sync_queue.affected_playlist_ids();
-    *pending_modal = Some(PendingMutation {
-        title: "Confirm Sync to YouTube Music".to_string(),
-        summary: format!(
-            "Save pre-sync SQLite snapshots for {} playlist(s) and execute {} queued action(s)?",
-            affected.len(),
-            entries.len()
-        ),
-        action: ConfirmedMutation::ExecuteSync { entries },
-    });
+    };
+    *pending_modal = Some(confirmation);
     true
 }
 
@@ -235,7 +225,8 @@ mod tests {
             GuiTab::Browse,
             &mut drawer,
             &queue,
-            &mut modal
+            &mut modal,
+            ResolvedLang::En,
         ));
         assert!(!drawer);
         assert!(modal.is_none());
@@ -246,7 +237,8 @@ mod tests {
             GuiTab::Browse,
             &mut drawer,
             &queue,
-            &mut modal
+            &mut modal,
+            ResolvedLang::En,
         ));
         assert!(drawer);
         assert!(modal.is_none());
@@ -257,7 +249,8 @@ mod tests {
             GuiTab::Browse,
             &mut drawer,
             &queue,
-            &mut modal
+            &mut modal,
+            ResolvedLang::En,
         ));
         assert!(modal.is_some());
 
@@ -269,7 +262,8 @@ mod tests {
             GuiTab::Sync,
             &mut drawer,
             &queue,
-            &mut modal
+            &mut modal,
+            ResolvedLang::En,
         ));
         assert!(!drawer);
         assert!(modal.is_some());
@@ -282,7 +276,8 @@ mod tests {
             GuiTab::Sync,
             &mut drawer,
             &empty,
-            &mut modal
+            &mut modal,
+            ResolvedLang::En,
         ));
         assert!(modal.is_none());
     }

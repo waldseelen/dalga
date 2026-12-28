@@ -192,7 +192,7 @@ fn render_failed(
     ui.horizontal(|ui| {
         paint_icon(ui, Icon::Warn, tokens::ICON_MD, pal.status_err);
         ui.label(
-            egui::RichText::new(err)
+            egui::RichText::new(crate::notices::localize(lang, err))
                 .font(FontId::proportional(tokens::FONT_BODY))
                 .color(pal.status_err),
         );

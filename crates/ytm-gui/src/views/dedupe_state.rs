@@ -27,7 +27,8 @@ pub struct DedupeDisplayRow {
     pub type_label: &'static str,
     pub available: bool,
     pub can_remove: bool,
-    pub reason: String,
+    pub is_exact: bool,
+    pub similarity: f64,
 }
 
 /// Persistent UI state for Dedupe v2: keeper swaps, per-track exclusions, and cached display rows.
@@ -167,11 +168,8 @@ impl DedupeViewState {
                     type_label: track.music_video_type.short_label(),
                     available: track.availability.is_available(),
                     can_remove: track.set_video_id.is_some(),
-                    reason: if is_keeper {
-                        cluster.reason.clone()
-                    } else {
-                        format!("sim {:.2}", cluster.similarity)
-                    },
+                    is_exact,
+                    similarity: cluster.similarity,
                 });
             }
         }

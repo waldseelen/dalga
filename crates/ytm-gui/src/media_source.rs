@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use ytm_core::{AlbumRef, ArtistRef, MusicVideoType, Track, TrackAvailability};
 
+/// Stand-in artist of a file without tags, in English and Turkish.
+pub(crate) const LOCAL_FILE_ARTIST: [&str; 2] = ["Local File", "Yerel Dosya"];
+
 /// Source abstraction for a playable item (K5).
 ///
 /// `Track` stays YouTube-specific; `MediaSource` is the single source of truth
@@ -202,7 +205,7 @@ impl PlayableItem {
         Self {
             title,
             artists: vec![ArtistRef {
-                name: "Local File".to_string(),
+                name: LOCAL_FILE_ARTIST[0].to_string(),
                 browse_id: None,
             }],
             album: None,

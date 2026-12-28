@@ -9,8 +9,8 @@ use eframe::egui::{self, FontId, RichText};
 use crate::i18n::{ResolvedLang, txt};
 use crate::icons::{Icon, paint_icon};
 use crate::navigation::ToastState;
-use crate::state::{ConfirmedMutation, PendingMutation};
-use crate::sync_queue::{StagedEntry, StagedOp, SyncQueue};
+use crate::state::{GuiTab, PendingMutation};
+use crate::sync_queue::{StagedEntry, SyncQueue};
 use crate::theme::Palette;
 use crate::tokens;
 use crate::views::buttons;
@@ -24,38 +24,9 @@ use crate::views::tool_frame::{
 mod details;
 use details::{op_badge, render_op_diff_details};
 
-/// Build the mandatory review/confirmation modal payload for selected staged changes.
-#[must_use]
-pub fn build_sync_confirmation(queue: &SyncQueue) -> Option<PendingMutation> {
-    let selected_entries = queue.selected_entries();
-    if selected_entries.is_empty() {
-        return None;
-    }
-    let affected = queue.affected_playlist_ids();
-    let total_chunks: usize = selected_entries
-        .iter()
-        .map(|e| post_preview_meta(&e.op, 50).1)
-        .sum();
-    let has_delete = selected_entries
-        .iter()
-        .any(|e| matches!(e.op, StagedOp::DeletePlaylist { .. }));
-    Some(PendingMutation {
-        title: if has_delete {
-            "Confirm Sync (Includes Playlist Deletion)".to_string()
-        } else {
-            "Confirm Sync to YouTube Music".to_string()
-        },
-        summary: format!(
-            "Save mandatory pre-sync SQLite snapshots for {} playlist(s) and dispatch {} selected action(s) (~{} HTTP POST chunk(s))?",
-            affected.len(),
-            selected_entries.len(),
-            total_chunks
-        ),
-        action: ConfirmedMutation::ExecuteSync {
-            entries: selected_entries,
-        },
-    })
-}
+#[path = "sync_confirm.rs"]
+mod confirm;
+pub use confirm::build_sync_confirmation;
 
 pub fn show(
     ui: &mut egui::Ui,
@@ -69,12 +40,6 @@ pub fn show(
     let selected_count = queue.entries().iter().filter(|e| e.selected).count();
     let can_sync = selected_count > 0;
     let affected_count = queue.affected_playlist_ids().len();
-    let total_chunks: usize = queue
-        .entries()
-        .iter()
-        .filter(|e| e.selected)
-        .map(|e| post_preview_meta(&e.op, 50).1)
-        .sum();
 
     let mut toggle_id = None;
     let mut remove_id = None;
@@ -93,11 +58,11 @@ pub fn show(
                 page_title(
                     ui,
                     &pal,
-                    txt(lang, "Bekleyen değişiklikler", "Changes"),
+                    GuiTab::Sync.label(lang),
                     Some(txt(
                         lang,
-                        "YouTube Music'e göndermeden önce sıraya alınan değişiklikleri inceleyin. Her uygulamadan önce yerel yedek alınır.",
-                        "Review queued edits before sending them to YouTube Music. A local backup is saved before every apply.",
+                        "Bunlar henüz YouTube Music'e gönderilmedi. Uygula dediğinizde gönderilir, önce yerel yedek alınır.",
+                        "Nothing here has been sent to YouTube Music yet. Apply sends it, after saving a local backup.",
                     )),
                 );
 
@@ -117,14 +82,14 @@ pub fn show(
                     ))
                     .clicked()
                     {
-                        *pending_modal = build_sync_confirmation(queue);
+                        *pending_modal = build_sync_confirmation(queue, lang);
                     }
                     if entry_count > 0 {
                         let all_sel = selected_count == entry_count;
                         let sel_lbl = if all_sel {
-                            txt(lang, "Hiçbiri", "Select None")
+                            txt(lang, "Seçimi kaldır", "Select none")
                         } else {
-                            txt(lang, "Tümü", "Select All")
+                            txt(lang, "Tümünü seç", "Select all")
                         };
                         if buttons::secondary(ui, &pal, None, sel_lbl, true).clicked() {
                             toggle_all_to = Some(!all_sel);
@@ -141,10 +106,14 @@ pub fn show(
                             undo_last = true;
                         }
                         ui.label(
-                            RichText::new(format!(
-                                "{selected_count}/{entry_count} · {affected_count} {} · ~{total_chunks} POST",
-                                txt(lang, "liste", "playlist(s)")
-                            ))
+                            RichText::new(match lang {
+                                ResolvedLang::Tr => format!(
+                                    "{entry_count} değişiklikten {selected_count} seçili · {affected_count} liste"
+                                ),
+                                ResolvedLang::En => format!(
+                                    "{selected_count} of {entry_count} changes selected · {affected_count} playlists"
+                                ),
+                            })
                             .small()
                             .color(pal.text_subtle),
                         );
@@ -184,7 +153,7 @@ pub fn show(
                     ui.add_space(tokens::SPACE_LG);
                     ui.separator();
                     ui.horizontal(|ui| {
-                        let disc_text = RichText::new(txt(lang, "Tümünü at", "Discard all"))
+                        let disc_text = RichText::new(txt(lang, "Tüm değişiklikleri sil", "Discard all changes"))
                             .color(pal.status_err);
                         if ui.add(egui::Button::new(disc_text).frame(false)).clicked() {
                             discard_all = true;
@@ -213,7 +182,7 @@ pub fn show(
             txt(
                 lang,
                 "Son bekleyen değişiklik geri alındı.",
-                "Undid last staged action.",
+                "Last pending change undone.",
             ),
         ));
     }
@@ -223,7 +192,7 @@ pub fn show(
             true,
             txt(
                 lang,
-                "Tüm bekleyen değişiklikler atıldı.",
+                "Bekleyen değişikliklerin hepsi silindi.",
                 "Cleared all pending changes.",
             ),
         ));
@@ -240,11 +209,7 @@ pub fn show(
         queue.remove_entry(id);
         *toast = Some(ToastState::info(
             true,
-            txt(
-                lang,
-                "Değişiklik geri alındı ve yerel taslak güncellendi.",
-                "Undid change and updated local draft.",
-            ),
+            txt(lang, "Değişiklik geri alındı.", "Change undone."),
         ));
     }
 }
@@ -277,7 +242,11 @@ fn render_staged_card(
                     .color(pal.text_subtle),
             );
             paint_icon(ui, icon, tokens::ICON_SM, color);
-            ui.label(RichText::new(entry.op.kind_label()).small().color(color));
+            ui.label(
+                RichText::new(entry.op.kind_label(lang))
+                    .small()
+                    .color(color),
+            );
             ui.add(
                 egui::Label::new(
                     RichText::new(entry.op.target_label())
@@ -328,7 +297,7 @@ fn render_staged_card(
 
         ui.add(
             egui::Label::new(
-                RichText::new(entry.op.summary())
+                RichText::new(entry.op.summary(lang))
                     .small()
                     .color(pal.text_muted),
             )
@@ -336,23 +305,14 @@ fn render_staged_card(
         );
 
         egui::CollapsingHeader::new(
-            RichText::new(txt(
-                lang,
-                "Ayrıntılar ve POST önizleme",
-                "Details & POST preview",
-            ))
-            .small()
-            .color(pal.text_subtle),
+            RichText::new(txt(lang, "Ayrıntılar", "Details"))
+                .small()
+                .color(pal.text_subtle),
         )
         .id_salt(("sync_card_preview", entry.id))
         .default_open(false)
         .show(ui, |ui| {
-            ui.label(
-                RichText::new(format!("{endpoint} ({chunks} chunk)"))
-                    .small()
-                    .color(pal.text_subtle),
-            );
-            render_op_diff_details(ui, pal, &entry.op);
+            render_op_diff_details(ui, lang, pal, &entry.op);
             let json_id = egui::Id::new(("sync_raw_json", entry.id));
             let mut show_json = ui
                 .ctx()
@@ -360,7 +320,11 @@ fn render_staged_card(
             if ui
                 .checkbox(
                     &mut show_json,
-                    txt(lang, "Ham JSON verisini göster", "Show raw JSON payload"),
+                    txt(
+                        lang,
+                        "Teknik veriyi göster (JSON)",
+                        "Show technical data (JSON)",
+                    ),
                 )
                 .changed()
             {
@@ -368,6 +332,11 @@ fn render_staged_card(
                     .memory_mut(|m| m.data.insert_temp(json_id, show_json));
             }
             if show_json && let Ok(pretty) = serde_json::to_string_pretty(&entry.op) {
+                ui.label(
+                    RichText::new(format!("{endpoint} · {chunks}×"))
+                        .small()
+                        .color(pal.text_subtle),
+                );
                 egui::ScrollArea::vertical()
                     .id_salt(("sync_json_scroll", entry.id))
                     .max_height(140.0)

@@ -1,5 +1,7 @@
 use super::*;
 
+const EN: ResolvedLang = ResolvedLang::En;
+
 fn drain(rx: &std::sync::mpsc::Receiver<WorkerEvent>) -> Vec<WorkerEvent> {
     rx.try_iter().collect()
 }
@@ -11,7 +13,7 @@ async fn oversized_radio_import_is_rejected_without_reading_it() {
     std::fs::write(&path, vec![b'#'; (MAX_RADIO_IMPORT_BYTES + 1) as usize]).expect("write");
     let store = Arc::new(ytm_store::SqliteStore::open_in_memory(None).expect("store"));
     let (tx, rx) = std::sync::mpsc::channel();
-    import_radio_file_inner(store, path, tx, egui::Context::default()).await;
+    import_radio_file_inner(store, path, EN, tx, egui::Context::default()).await;
     let events = drain(&rx);
     assert!(events.iter().any(|e| matches!(
         e,
@@ -34,6 +36,7 @@ async fn radio_import_dedupes_against_existing_favorites_in_one_pass() {
         import_radio_file_inner(
             Arc::clone(&store),
             path.clone(),
+            EN,
             tx,
             egui::Context::default(),
         )
@@ -54,7 +57,7 @@ async fn radio_import_over_the_limit_reports_imported_count_and_the_limit() {
     std::fs::write(&path, body).expect("write");
     let store = Arc::new(ytm_store::SqliteStore::open_in_memory(None).expect("store"));
     let (tx, rx) = std::sync::mpsc::channel();
-    import_radio_file_inner(Arc::clone(&store), path, tx, egui::Context::default()).await;
+    import_radio_file_inner(Arc::clone(&store), path, EN, tx, egui::Context::default()).await;
     let toast = drain(&rx)
         .into_iter()
         .find_map(|e| match e {
@@ -81,7 +84,7 @@ fn summary_counts_only_new_stations_and_all_warnings() {
     );
     assert_eq!((report.stations.len(), report.duplicates_merged), (3, 2));
     report.warnings_dropped = 7;
-    let msg = import_summary(1, 0, &report);
+    let msg = import_summary(EN, 1, 0, &report);
     assert_eq!(
         msg,
         "Imported 1 radio stations (2 already in favorites, 2 duplicates merged, 7 warnings)."

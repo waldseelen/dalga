@@ -106,12 +106,16 @@ pub(crate) fn render_create_control(ui: &mut egui::Ui, ctx: &mut SidebarCtx<'_>)
                 .sync_queue
                 .push(crate::sync_queue::StagedOp::CreatePlaylist {
                     title: title.clone(),
-                    description: format!("Created by {}", crate::brand::APP_NAME),
+                    description: crate::notices::localize(
+                        lang,
+                        &format!("Created by {}", crate::brand::APP_NAME),
+                    )
+                    .into_owned(),
                     privacy: ytm_core::PlaylistPrivacy::Private,
                     tracks: Vec::new(),
                 });
             *ctx.toast = Some(ToastState::staged(
-                format!("Staged new playlist '{title}' in Sync."),
+                format!("Added new playlist '{title}' to Changes."),
                 Some(eid),
             ));
             *ctx.sync_drawer_open = true;

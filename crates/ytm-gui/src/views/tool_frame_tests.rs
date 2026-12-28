@@ -147,6 +147,7 @@ fn all_studio_tools_show_exactly_one_primary_and_fit_tr_125_at_560x480() {
             dedupe::show(
                 ui,
                 dedupe::DedupeViewCtx {
+                    playlists: &summaries,
                     lang: ResolvedLang::Tr,
                     active_playlist: Some(&pl),
                     manifest: None,
@@ -168,6 +169,7 @@ fn all_studio_tools_show_exactly_one_primary_and_fit_tr_125_at_560x480() {
         egui::CentralPanel::default().show(ctx, |ui| {
             sort::show(
                 ui,
+                &summaries,
                 Some(&pl),
                 None,
                 Some(&pl.id),
@@ -184,7 +186,7 @@ fn all_studio_tools_show_exactly_one_primary_and_fit_tr_125_at_560x480() {
 
     let mut set_f = SetOpsForm {
         playlist_a: pl.id.clone(),
-        playlist_b: pl.id.clone(),
+        playlist_b: "PL_OTHER".to_string(),
         ..SetOpsForm::default()
     };
     let mut set_p = AsyncState::Idle;
@@ -202,6 +204,7 @@ fn all_studio_tools_show_exactly_one_primary_and_fit_tr_125_at_560x480() {
         egui::CentralPanel::default().show(ctx, |ui| {
             health::show(
                 ui,
+                &summaries,
                 Some(&pl),
                 None,
                 Some(&pl.id),
@@ -222,7 +225,7 @@ fn all_studio_tools_show_exactly_one_primary_and_fit_tr_125_at_560x480() {
                 ui,
                 genre_split::GenreSplitViewCtx {
                     playlists: &summaries,
-                    selected_playlist_id: &mut sel,
+                    selected_playlist_id: Some(&pl.id),
                     form: &mut gf,
                     plan_state: &mut gp,
                     batch_progress: None,
@@ -245,6 +248,8 @@ fn all_studio_tools_show_exactly_one_primary_and_fit_tr_125_at_560x480() {
                     lang: ResolvedLang::Tr,
                     active_playlist: Some(&pl),
                     manifest: None,
+                    playlists: &summaries,
+                    selected_playlist_id: Some(&pl.id),
                     playlist_cache: &cache,
                     state: &mut sr,
                     sync_queue: &mut sq,

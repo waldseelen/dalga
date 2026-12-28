@@ -147,21 +147,23 @@ impl SegmentMap {
 
     /// Map a time on the counterpart (lyrics) timeline onto the primary (playing) timeline.
     /// Inside a segment the delta is exact; before the first / between segments the nearest
-    /// preceding segment's delta carries over (the first segment's delta for earlier times).
+    /// preceding segment's delta carries over (the first segment's delta for earlier times), but
+    /// never past the start of the next segment: a part cut from the playing version collapses
+    /// onto the cut, so times keep their order.
     #[must_use]
     pub fn to_primary(&self, counterpart_ms: u64) -> u64 {
-        let seg = self
+        let started = self
             .segments
             .iter()
-            .rev()
-            .find(|s| s.counterpart_start_ms <= counterpart_ms)
-            .or(self.segments.first());
-        match seg {
-            None => counterpart_ms,
-            Some(s) => {
-                let delta = s.primary_start_ms as i128 - s.counterpart_start_ms as i128;
-                u64::try_from((counterpart_ms as i128 + delta).max(0)).unwrap_or(0)
-            }
+            .rposition(|s| s.counterpart_start_ms <= counterpart_ms);
+        let Some(s) = self.segments.get(started.unwrap_or(0)) else {
+            return counterpart_ms;
+        };
+        let delta = s.primary_start_ms as i128 - s.counterpart_start_ms as i128;
+        let shifted = u64::try_from((counterpart_ms as i128 + delta).max(0)).unwrap_or(0);
+        match started.and_then(|i| self.segments.get(i + 1)) {
+            Some(next) => shifted.min(next.primary_start_ms),
+            None => shifted,
         }
     }
 }
@@ -218,7 +220,8 @@ pub fn prepare_for_display(
     }
 }
 
-/// Shift lyrics written for the counterpart version onto the playing version's timeline.
+/// Shift lyrics written for the counterpart version onto the playing version's timeline. A line
+/// that lies wholly in a part the playing version leaves out is not sung there and is dropped.
 #[must_use]
 pub fn retime_to_segment_map(lines: &[RichLine], map: &SegmentMap) -> Vec<RichLine> {
     lines
@@ -238,6 +241,9 @@ pub fn retime_to_segment_map(lines: &[RichLine], map: &SegmentMap) -> Vec<RichLi
                 .collect(),
             kind: l.kind,
         })
+        .zip(lines)
+        .filter(|(shifted, l)| shifted.start_ms < shifted.end_ms || l.start_ms >= l.end_ms)
+        .map(|(shifted, _)| shifted)
         .collect()
 }
 

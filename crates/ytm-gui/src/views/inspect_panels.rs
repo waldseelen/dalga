@@ -226,8 +226,8 @@ pub(crate) fn show_delete_confirm_modal(
             ui.set_max_width(360.0);
             ui.label(txt(
                 lang,
-                "Bu işlem listeyi bekleyen değişikliklere ekler; Eşitleme'de onaylayana kadar YouTube'dan silinmez.",
-                "This stages deletion in pending changes; nothing is deleted from YouTube until you confirm in Sync.",
+                "Silme, Değişiklikler'e eklenir. Orada onaylayana kadar liste YouTube Music'ten silinmez.",
+                "The deletion is added to Changes. Nothing is deleted from YouTube Music until you confirm it there.",
             ));
             ui.add_space(tokens::SPACE_SM);
             ui.label(egui::RichText::new(&pl.title).font(egui::FontId::new(
@@ -241,7 +241,7 @@ pub(crate) fn show_delete_confirm_modal(
                     panels.confirm_delete = false;
                 }
                 let del_btn = egui::Button::new(
-                    egui::RichText::new(txt(lang, "Silmeyi beklemeye al", "Stage deletion"))
+                    egui::RichText::new(txt(lang, "Değişikliklere ekle", "Add to changes"))
                         .color(pal.status_err),
                 );
                 if ui.add(del_btn).clicked() {
@@ -250,7 +250,14 @@ pub(crate) fn show_delete_confirm_modal(
                         playlist_title: pl.title.clone(),
                     });
                     *toast = Some(ToastState::staged(
-                        format!("Staged deletion of '{}' in Sync.", pl.title),
+                        match lang {
+                            crate::i18n::ResolvedLang::Tr => {
+                                format!("'{}' listesinin silinmesi Değişiklikler'e eklendi.", pl.title)
+                            }
+                            crate::i18n::ResolvedLang::En => {
+                                format!("Added the deletion of '{}' to Changes.", pl.title)
+                            }
+                        },
                         Some(eid),
                     ));
                     panels.confirm_delete = false;

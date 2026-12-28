@@ -220,17 +220,18 @@ fn render_inline_state(
 ) {
     match state {
         PlayerState::Error(err) => {
+            let err = crate::notices::localize(lang, err);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = tokens::SPACE_SM;
                 let msg_resp = ui.add(
                     egui::Label::new(
-                        egui::RichText::new(err)
+                        egui::RichText::new(err.as_ref())
                             .size(tokens::FONT_CAPTION)
                             .color(pal.status_err),
                     )
                     .truncate(),
                 );
-                msg_resp.on_hover_text(err);
+                msg_resp.on_hover_text(err.as_ref());
                 let retry = ui.add(
                     egui::Button::new(
                         egui::RichText::new(tr(lang, Key::BrowseRetry))

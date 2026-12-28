@@ -7,6 +7,7 @@ use crate::app::YtmGuiApp;
 use crate::i18n::{Key, tr, txt};
 use crate::icons::Icon;
 use crate::navigation::ToastState;
+use crate::notices::localize;
 use crate::play_queue::RepeatMode;
 use crate::playback_ops::PlayAction;
 use crate::sync_queue::StagedOp;
@@ -166,7 +167,7 @@ pub(super) fn render_queue_header(
                     )
                     .on_hover_text(txt(
                         lang,
-                        "Sıradaki şarkılardan yeni özel liste hazırla; Eşitleme'de onaylayınca oluşur",
+                        "Sıradaki şarkılardan yeni özel liste hazırla; Değişiklikler'de onaylayınca oluşur",
                         "Stage current play queue as a new private playlist in Sync",
                     ))
                     .clicked()
@@ -239,15 +240,16 @@ pub(super) fn render_queue_header(
 
 fn save_queue_as_playlist(app: &mut YtmGuiApp) {
     let tracks: Vec<Track> = app.play_queue.tracks().iter().map(Track::from).collect();
-    let title = format!("Queue Mix ({})", tracks.len());
+    let lang = app.lang();
+    let title = localize(lang, &format!("Queue Mix ({})", tracks.len())).into_owned();
     let eid = app.sync_queue.push(StagedOp::CreatePlaylist {
         title: title.clone(),
-        description: "Saved from Dalga Play Queue".to_string(),
+        description: localize(lang, "Saved from Dalga Play Queue").into_owned(),
         privacy: PlaylistPrivacy::Private,
         tracks,
     });
     app.toast = Some(ToastState::staged(
-        format!("Staged '{title}' in Sync."),
+        format!("Added new playlist '{title}' to Changes."),
         Some(eid),
     ));
 }
