@@ -3,7 +3,7 @@
 use eframe::egui::{self, CornerRadius, RichText, Stroke};
 
 use crate::app::YtmGuiApp;
-use crate::dep_check::{DepKind, DepStatus};
+use crate::dep_check::{DepKind, DepStatus, DepUpdate};
 use crate::dep_paths::managed_bin_dir;
 use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::{Icon, paint_icon};
@@ -204,7 +204,7 @@ fn render_dep_row(
                     (Icon::Warn, tr(lang, Key::SysOptional), pal.status_warn)
                 };
                 paint_icon(ui, icon, tokens::ICON_INLINE, color);
-                ui.label(RichText::new(dep.kind.display_name()).color(pal.text_primary));
+                ui.label(RichText::new(dep.kind.display_name(lang)).color(pal.text_primary));
                 ui.label(RichText::new(badge).small().color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if supports_in_app_install(dep.kind) && !dep.from_system {
@@ -223,6 +223,13 @@ fn render_dep_row(
                 });
             });
             if dep.found {
+                let (update, update_color) = match &dep.update {
+                    DepUpdate::Checking => (txt(lang, "Güncelleme aranıyor…", "Checking for updates…").to_owned(), pal.text_muted),
+                    DepUpdate::Unavailable => (txt(lang, "Güncelleme durumu bilinmiyor", "Update status unavailable").to_owned(), pal.text_muted),
+                    DepUpdate::Current => (txt(lang, "Güncel", "Up to date").to_owned(), pal.status_ok),
+                    DepUpdate::Available(version) => (format!("{} {version}", txt(lang, "Yeni kararlı sürüm", "New stable version")), pal.status_warn),
+                };
+                ui.label(RichText::new(update).small().color(update_color));
                 let ver = dep.version.as_deref().unwrap_or(tr(lang, Key::SysUnknown));
                 let path = dep.path.as_deref().unwrap_or("-");
                 ui.add(

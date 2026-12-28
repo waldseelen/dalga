@@ -147,42 +147,42 @@ pub const fn tab_tooltip(tab: GuiTab, lang: ResolvedLang) -> &'static str {
         GuiTab::SetOps => txt(
             lang,
             "İki listeyi birleştir, ortak şarkılarını veya farkını bul.",
-            "Compute Union, Intersection, or Difference (A - B) across two playlists.",
+            "Combine two playlists, or find what they share or what only one of them has.",
         ),
         GuiTab::Sort => txt(
             lang,
             "Listeyi sanatçı, albüm, yıl veya türe göre en az taşımayla sırala.",
-            "Multi-key sorting (Artist, Album, Year, Genre) using minimal LIS moves.",
+            "Sort a playlist by artist, album, year or genre with as few moves as possible.",
         ),
         GuiTab::Dedupe => txt(
             lang,
             "Aynı şarkının kopyalarını bul ve kaldır.",
-            "Detect and remove duplicate tracks or redundant UGC/ATV versions.",
+            "Find and remove copies of the same song.",
         ),
         GuiTab::SmartRoute => txt(
             lang,
             "Büyük bir listedeki şarkıları sanatçı, albüm veya ada göre ilgili listelere dağıt.",
-            "Distribute tracks from a large pool into matching playlists by Artist, Album, or Title.",
+            "Send songs from a large playlist to the playlists they fit, by artist, album or title.",
         ),
         GuiTab::Health => txt(
             lang,
             "Silinmiş veya kullanılamayan şarkıları bul, resmi sürümleriyle değiştir.",
-            "Scan for unavailable/greyed-out tracks and upgrade UGC to Official ATV.",
+            "Find deleted or unavailable songs and replace uploads with the official version.",
         ),
         GuiTab::GenreSplit => txt(
             lang,
             "Şarkıları türlerine göre ayrı listelere böl.",
-            "Classify tracks via MusicBrainz/Deezer tags and split into genre playlists.",
+            "Split songs into separate playlists by genre.",
         ),
         GuiTab::Snapshots => txt(
             lang,
             "Her değişiklikten önce alınan yerel yedekleri gör ve geri yükle.",
-            "Inspect local pre-mutation SQLite backups, visual diffs, and restore any snapshot.",
+            "See and restore the local backups taken before every change.",
         ),
         GuiTab::Sync => txt(
             lang,
             "YouTube Music'e gönderilmeyi bekleyen değişiklikler.",
-            "Full-page staged mutation preview & verified POST dispatch.",
+            "Changes waiting to be sent to YouTube Music.",
         ),
         GuiTab::Auth => txt(
             lang,

@@ -6,6 +6,7 @@ use std::sync::mpsc::Sender;
 use eframe::egui;
 use ytm_core::{Playlist, PlaylistSummary};
 
+use crate::i18n::{ResolvedLang, txt};
 use crate::navigation::ToastState;
 use crate::playlist_meta_modal::PlaylistMetaModal;
 use crate::sidebar_playlists::RowsCtx;
@@ -16,9 +17,10 @@ pub(crate) fn render_playlist_context_menu(
     pl: &PlaylistSummary,
     ctx: &mut RowsCtx<'_>,
 ) {
+    let lang = ctx.lang;
     resp.context_menu(|ui| {
         crate::interaction::mark_context_menu_open(ui.ctx());
-        if ui.button("Open in Main Pane").clicked() {
+        if ui.button(txt(lang, "Listeyi aç", "Open playlist")).clicked() {
             *ctx.active_tab = GuiTab::Inspector;
             select_playlist(
                 pl.id.clone(),
@@ -29,7 +31,7 @@ pub(crate) fn render_playlist_context_menu(
             );
             ui.close_menu();
         }
-        if ui.button("Open in Split Pane B (Diff)").clicked() {
+        if ui.button(txt(lang, "Yan yana karşılaştır", "Compare side by side")).clicked() {
             ctx.split_state.enabled = true;
             select_playlist(
                 pl.id.clone(),
@@ -41,15 +43,15 @@ pub(crate) fn render_playlist_context_menu(
             *ctx.active_tab = GuiTab::Inspector;
             ui.close_menu();
         }
-        if ui.button("Set as Diff A").clicked() {
+        if ui.button(txt(lang, "Karşılaştırmada A yap", "Use as A in Compare")).clicked() {
             ctx.set_form.playlist_a = pl.id.clone();
             ui.close_menu();
         }
-        if ui.button("Set as Diff B").clicked() {
+        if ui.button(txt(lang, "Karşılaştırmada B yap", "Use as B in Compare")).clicked() {
             ctx.set_form.playlist_b = pl.id.clone();
             ui.close_menu();
         }
-        if ui.button("Force Refresh from YTM").clicked() {
+        if ui.button(txt(lang, "YouTube Music'ten yenile", "Refresh from YouTube Music")).clicked() {
             ctx.playlist_cache.remove(&pl.id);
             ctx.draft_cache.invalidate_playlist(&pl.id);
             if ctx.loading_playlists.insert(pl.id.clone()) {
@@ -66,10 +68,14 @@ pub(crate) fn render_playlist_context_menu(
             let edit_btn = ui
                 .add_enabled(
                     hydrated.is_some(),
-                    egui::Button::new("Edit Details / Privacy..."),
+                    egui::Button::new(txt(
+                        lang,
+                        "Ad, açıklama ve gizlilik…",
+                        "Name, description and privacy…",
+                    )),
                 )
                 .on_disabled_hover_text(
-                    "Load playlist first so description and privacy are hydrated.",
+                    txt(lang, "Önce listeyi yükleyin.", "Load the playlist first."),
                 );
             if edit_btn.clicked()
                 && let Some(ref cached) = hydrated
@@ -82,23 +88,28 @@ pub(crate) fn render_playlist_context_menu(
                 ));
                 ui.close_menu();
             }
-            if hydrated.is_none() && ui.button("Load Details to Edit...").clicked() {
+            if hydrated.is_none() && ui.button(txt(lang, "Düzenlemek için yükle…", "Load to edit…")).clicked() {
                 if ctx.loading_playlists.insert(pl.id.clone()) {
                     let _ = ctx.cmd_tx.send(WorkerCmd::LoadPlaylist(pl.id.clone()));
                 }
                 *ctx.toast = Some(ToastState::info(
                     true,
-                    format!("Loading '{}' metadata before editing...", pl.title),
+                    format!("{}: {}", txt(lang, "Yükleniyor", "Loading"), pl.title),
                 ));
                 ui.close_menu();
             }
-            if ui.button("Delete Playlist...").clicked() {
+            if ui.button(txt(lang, "Listeyi sil…", "Delete playlist…")).clicked() {
                 *ctx.pending_modal = Some(PendingMutation {
-                    title: format!("Delete Playlist '{}'", pl.title),
-                    summary: format!(
-                        "Permanently delete '{}' ({}) on YouTube Music? A local pre-delete SQLite snapshot will be saved first.",
-                        pl.title, pl.id
-                    ),
+                    title: match lang {
+                        ResolvedLang::Tr => format!("'{}' silinsin mi?", pl.title),
+                        ResolvedLang::En => format!("Delete '{}'?", pl.title),
+                    },
+                    summary: txt(
+                        lang,
+                        "Liste YouTube Music'ten kalıcı olarak silinir. Önce bu bilgisayara yedeği alınır.",
+                        "The playlist is deleted from YouTube Music for good. A backup is saved on this computer first.",
+                    )
+                    .to_string(),
                     action: ConfirmedMutation::DeletePlaylist {
                         playlist_id: pl.id.clone(),
                         playlist_title: pl.title.clone(),

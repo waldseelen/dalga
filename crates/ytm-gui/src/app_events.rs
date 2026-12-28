@@ -1,5 +1,6 @@
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, tr};
+use crate::notices::localize;
 use crate::state::{AsyncState, DispatchEntryOutcome, WorkerCmd, WorkerEvent};
 
 pub(crate) use crate::app_frame::finish_frame;
@@ -147,26 +148,35 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
             app.batch_progress = if done >= total {
                 None
             } else {
-                Some((done, total, message))
+                Some((done, total, localize(app.lang(), &message).into_owned()))
             };
         }
-        WorkerEvent::DedupePlanned(res) => {
+        WorkerEvent::DedupePlanned(id, _)
+        | WorkerEvent::SmartRoutePlanned(id, _)
+        | WorkerEvent::SortPlanned(id, _)
+        | WorkerEvent::HealthScanned(id, _)
+        | WorkerEvent::GenreSplitPlanned(id, _)
+            if app.selected_playlist_id.as_deref() != Some(id.as_str()) =>
+        {
+            // Another playlist was opened while this one was being scanned.
+        }
+        WorkerEvent::DedupePlanned(_, res) => {
             app.dedupe_ui.reset_for_new_plan();
             app.dedupe_plan = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
         }
-        WorkerEvent::SmartRoutePlanned(res) => app.smart_route_state.on_plan(res),
-        WorkerEvent::SortPlanned(res) => {
+        WorkerEvent::SmartRoutePlanned(_, res) => app.smart_route_state.on_plan(res),
+        WorkerEvent::SortPlanned(_, res) => {
             app.batch_progress = None;
             app.sort_plan = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
         }
         WorkerEvent::SetOpPlanned(res) => {
             app.set_plan = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
         }
-        WorkerEvent::HealthScanned(res) => {
+        WorkerEvent::HealthScanned(_, res) => {
             app.batch_progress = None;
             app.health_report = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
         }
-        WorkerEvent::GenreSplitPlanned(res) => {
+        WorkerEvent::GenreSplitPlanned(_, res) => {
             app.batch_progress = None;
             app.genre_plan = res.map_or_else(AsyncState::Failed, AsyncState::Ready);
         }
@@ -182,9 +192,9 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
                     ),
                     now,
                 );
-                app.artist_harvest_modal = Some(
-                    crate::views::artist_harvest::ArtistHarvestModal::new(harvest),
-                );
+                let mut modal = crate::views::artist_harvest::ArtistHarvestModal::new(harvest);
+                modal.new_title = localize(app.lang(), &modal.new_title).into_owned();
+                app.artist_harvest_modal = Some(modal);
             }
             Err(err) => {
                 let now = app.now_ms();
@@ -319,7 +329,7 @@ pub(crate) fn apply_worker_event(app: &mut YtmGuiApp, evt: WorkerEvent) {
         }
         WorkerEvent::JobStarted { job_id, label } => {
             app.active_job_id = Some(job_id);
-            app.batch_progress = Some((0, 1, label));
+            app.batch_progress = Some((0, 1, localize(app.lang(), &label).into_owned()));
         }
         WorkerEvent::JobEnded(job_id) => {
             if app.active_job_id == Some(job_id) {

@@ -61,7 +61,11 @@ pub(crate) fn show_popup(ui: &mut egui::Ui, ctx: PopupCtx<'_>) {
                     if ui.small_button(tr(lang, Key::RibbonDismiss)).clicked() {
                         outcome.dismiss_id = Some(msg.id);
                     }
-                    if bus.active_count() > 1 && ui.small_button("Clear All").clicked() {
+                    if bus.active_count() > 1
+                        && ui
+                            .small_button(txt(lang, "Tümünü temizle", "Clear all"))
+                            .clicked()
+                    {
                         bus.clear_active();
                     }
                 });

@@ -2,14 +2,15 @@
 use std::process::Stdio;
 
 use crate::brand::APP_NAME;
+use crate::i18n::{ResolvedLang, resolve_lang, txt};
 #[cfg(target_os = "linux")]
 use crate::process_util::silent_std_command;
 use crate::state::GuiAppConfig;
 
 #[must_use]
-fn build_notify_args<'a>(title: &'a str, artist: &'a str) -> (&'a str, String) {
+fn build_notify_args<'a>(lang: ResolvedLang, title: &'a str, artist: &'a str) -> (&'a str, String) {
     let body = if artist.trim().is_empty() {
-        "Now playing".to_string()
+        txt(lang, "Şimdi çalıyor", "Now playing").to_string()
     } else {
         artist.trim().to_string()
     };
@@ -22,7 +23,7 @@ pub fn notify_track_change(config: &GuiAppConfig, title: &str, artist: &str) {
     if !config.notifications_enabled || title.trim().is_empty() {
         return;
     }
-    let (summary, body) = build_notify_args(title, artist);
+    let (summary, body) = build_notify_args(resolve_lang(config.ui_lang), title, artist);
     #[cfg(target_os = "linux")]
     {
         let _ = silent_std_command("notify-send")
@@ -53,11 +54,11 @@ mod tests {
     #[test]
     fn build_notify_args_handles_blank_artist() {
         assert_eq!(
-            build_notify_args("  Song  ", "  Artist  "),
+            build_notify_args(ResolvedLang::En, "  Song  ", "  Artist  "),
             ("Song", "Artist".to_string())
         );
         assert_eq!(
-            build_notify_args("Song", "   "),
+            build_notify_args(ResolvedLang::En, "Song", "   "),
             ("Song", "Now playing".to_string())
         );
     }

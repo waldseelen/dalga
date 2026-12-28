@@ -29,6 +29,7 @@ pub(crate) fn sync_theme_and_input(
     ) {
         ctx.request_repaint();
     }
+    app.status_bus.set_lang(app.lang());
     crate::views::tool_frame::stash_context(ctx, app.lang(), &app.theme_state.palette);
     // egui's own hover/collapse/scroll easing follows the same Reduced Motion switch.
     let anim = if app.gui_config.reduced_motion {
@@ -75,12 +76,14 @@ pub(crate) fn sync_theme_and_input(
         app.sync_drawer_open = !app.sync_drawer_open;
     }
     if input_out.trigger_sync {
+        let lang = app.lang();
         crate::navigation::apply_sync_shortcut(
             overlay_blocking,
             app.active_tab,
             &mut app.sync_drawer_open,
             &app.sync_queue,
             &mut app.pending_modal,
+            lang,
         );
     }
     if input_out.toggle_play_pause
@@ -232,7 +235,8 @@ pub(crate) fn finish_frame(
         &mut app.sync_queue,
         &mut app.toast,
     );
-    crate::overlays::show_confirmation_modal(ctx, &mut app.pending_modal, &app.cmd_tx);
+    let lang = app.lang();
+    crate::confirm_modal::show(ctx, lang, &mut app.pending_modal, &app.cmd_tx);
     crate::playlist_meta_modal::show_playlist_meta_modal(
         ctx,
         &mut app.meta_modal,
@@ -350,7 +354,7 @@ pub(crate) fn finish_frame(
     crate::win_hidden_pump::end_frame(ctx);
 }
 
-/// Another playlist was opened: selection, sorting and tool results belong to the old one.
+/// Another playlist was opened: selection and sorting belong to the old one.
 pub(crate) fn reset_playlist_tools(app: &mut YtmGuiApp) {
     app.reveal
         .clear_unless_playlist(app.selected_playlist_id.as_deref());
@@ -358,6 +362,15 @@ pub(crate) fn reset_playlist_tools(app: &mut YtmGuiApp) {
     app.inspect_last_clicked = None;
     app.inspect_focused_row = None;
     app.inspect_sort = InspectSortState::default();
+}
+
+/// Clear Studio results whenever the selected playlist differs from the one they belong to, however
+/// it was changed. A result still on its way is dropped, so no tool may stay in its loading state.
+pub(crate) fn sync_studio_playlist(app: &mut YtmGuiApp) {
+    if app.studio_playlist_id == app.selected_playlist_id {
+        return;
+    }
+    app.studio_playlist_id = app.selected_playlist_id.clone();
     app.dedupe_plan = AsyncState::Idle;
     app.dedupe_ui.reset_for_new_plan();
     app.smart_route_state.plan_state = AsyncState::Idle;

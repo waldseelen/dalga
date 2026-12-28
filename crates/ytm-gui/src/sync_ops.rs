@@ -38,6 +38,15 @@ pub enum StagedOp {
         privacy: PlaylistPrivacy,
         tracks: Vec<Track>,
     },
+    /// Create a playlist and take its songs out of the source, as one change.
+    MoveToNewPlaylist {
+        source_playlist_id: String,
+        source_playlist_title: String,
+        title: String,
+        description: String,
+        privacy: PlaylistPrivacy,
+        tracks: Vec<Track>,
+    },
     UpdatePlaylistMeta {
         playlist_id: String,
         playlist_title: String,
@@ -87,6 +96,10 @@ impl StagedOp {
             Self::MoveTracks {
                 target_playlist_id, ..
             } => Some(target_playlist_id.as_str()),
+            // The source is the only playlist that exists before this runs.
+            Self::MoveToNewPlaylist {
+                source_playlist_id, ..
+            } => Some(source_playlist_id.as_str()),
             Self::CreatePlaylist { .. }
             | Self::SetLikeStatus { .. }
             | Self::SetLikeStatusBatch { .. } => None,
@@ -115,6 +128,9 @@ impl StagedOp {
             | Self::RestoreSnapshot {
                 playlist_id: pid, ..
             } => pid == playlist_id,
+            Self::MoveToNewPlaylist {
+                source_playlist_id, ..
+            } => source_playlist_id == playlist_id,
             Self::MoveTracks {
                 source_playlist_id,
                 target_playlist_id,
@@ -124,24 +140,6 @@ impl StagedOp {
             | Self::UpdatePlaylistMeta { .. }
             | Self::SetLikeStatus { .. }
             | Self::SetLikeStatusBatch { .. } => false,
-        }
-    }
-
-    #[must_use]
-    pub fn kind_label(&self) -> &'static str {
-        match self {
-            Self::Reorder { .. } => "Reorder (LIS)",
-            Self::AddTracks { .. } => "Add Tracks",
-            Self::RemoveTracks { .. } => "Remove Tracks",
-            Self::MoveTracks { .. } => "Move Tracks",
-            Self::CreatePlaylist { .. } => "Create Playlist",
-            Self::UpdatePlaylistMeta { .. } => "Edit Metadata",
-            Self::DeletePlaylist { .. } => "Delete Playlist",
-            Self::UpgradeTracks { .. } => "ATV Upgrade",
-            Self::RestoreSnapshot { .. } => "Restore Snapshot",
-            Self::SetLikeStatus { liked, .. } | Self::SetLikeStatusBatch { liked, .. } => {
-                if *liked { "Like Track" } else { "Unlike Track" }
-            }
         }
     }
 
@@ -159,92 +157,11 @@ impl StagedOp {
                 target_playlist_title,
                 ..
             } => target_playlist_title.as_str(),
-            Self::CreatePlaylist { title, .. } => title.as_str(),
+            Self::CreatePlaylist { title, .. } | Self::MoveToNewPlaylist { title, .. } => {
+                title.as_str()
+            }
             Self::SetLikeStatus { title, .. } => title.as_str(),
             Self::SetLikeStatusBatch { .. } => "Liked Music",
-        }
-    }
-
-    #[must_use]
-    pub fn summary(&self) -> String {
-        match self {
-            Self::Reorder {
-                playlist_title,
-                moves,
-                ..
-            } => format!("Reorder '{playlist_title}' with {} LIS moves", moves.len()),
-            Self::AddTracks {
-                playlist_title,
-                tracks,
-                ..
-            } => format!("Add {} tracks to '{playlist_title}'", tracks.len()),
-            Self::RemoveTracks {
-                playlist_title,
-                tracks,
-                ..
-            } => format!("Remove {} tracks from '{playlist_title}'", tracks.len()),
-            Self::MoveTracks {
-                source_playlist_title,
-                target_playlist_title,
-                tracks,
-                ..
-            } => format!(
-                "Move {} tracks '{source_playlist_title}' -> '{target_playlist_title}'",
-                tracks.len()
-            ),
-            Self::CreatePlaylist { title, tracks, .. } => {
-                format!("Create playlist '{title}' with {} tracks", tracks.len())
-            }
-            Self::UpdatePlaylistMeta {
-                playlist_title,
-                title,
-                description,
-                privacy,
-                ..
-            } => {
-                let mut fields = Vec::new();
-                if title.is_some() {
-                    fields.push("title");
-                }
-                if description.is_some() {
-                    fields.push("description");
-                }
-                if privacy.is_some() {
-                    fields.push("privacy");
-                }
-                let joined = if fields.is_empty() {
-                    "none".to_string()
-                } else {
-                    fields.join(", ")
-                };
-                format!("Update metadata ({joined}) on '{playlist_title}'")
-            }
-            Self::DeletePlaylist { playlist_title, .. } => {
-                format!("Delete playlist '{playlist_title}'")
-            }
-            Self::UpgradeTracks {
-                playlist_title,
-                upgrades,
-                ..
-            } => format!(
-                "Upgrade {} tracks to Official ATV in '{playlist_title}'",
-                upgrades.len()
-            ),
-            Self::RestoreSnapshot {
-                snapshot_id,
-                playlist_title,
-                ..
-            } => format!("Restore snapshot '{snapshot_id}' onto '{playlist_title}'"),
-            Self::SetLikeStatus { title, liked, .. } => {
-                let verb = if *liked { "Like" } else { "Unlike" };
-                format!("{verb} '{title}'")
-            }
-            Self::SetLikeStatusBatch {
-                video_ids, liked, ..
-            } => {
-                let verb = if *liked { "Like" } else { "Unlike" };
-                format!("{} {} tracks in Liked Music", verb, video_ids.len())
-            }
         }
     }
 }

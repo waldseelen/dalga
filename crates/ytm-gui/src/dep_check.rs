@@ -2,6 +2,7 @@
 //! `aria2c`). Where a tool is looked for: `dep_paths.rs`.
 
 use crate::dep_paths::find_tool;
+use crate::i18n::{ResolvedLang, txt};
 use crate::process_util::silent_std_command;
 
 /// External runtime dependency checked by Dalga's System Check screen.
@@ -36,13 +37,29 @@ impl DepKind {
     }
 
     #[must_use]
-    pub const fn display_name(self) -> &'static str {
+    pub const fn display_name(self, lang: ResolvedLang) -> &'static str {
         match self {
-            Self::Mpv => "mpv (Audio & Video Engine)",
-            Self::YtDlp => "yt-dlp (YouTube Stream Resolver)",
-            Self::Ffmpeg => "ffmpeg (Media & Codec Tools)",
-            Self::Deno => "deno (YouTube EJS JS Runtime)",
-            Self::Aria2c => "aria2c (Torrent & Magnet Downloads, optional)",
+            Self::Mpv => txt(lang, "mpv (ses ve video)", "mpv (Audio & Video Engine)"),
+            Self::YtDlp => txt(
+                lang,
+                "yt-dlp (YouTube akışları)",
+                "yt-dlp (YouTube Stream Resolver)",
+            ),
+            Self::Ffmpeg => txt(
+                lang,
+                "ffmpeg (medya araçları)",
+                "ffmpeg (Media & Codec Tools)",
+            ),
+            Self::Deno => txt(
+                lang,
+                "deno (YouTube için JavaScript)",
+                "deno (YouTube EJS JS Runtime)",
+            ),
+            Self::Aria2c => txt(
+                lang,
+                "aria2c (torrent indirmeleri, isteğe bağlı)",
+                "aria2c (Torrent & Magnet Downloads, optional)",
+            ),
         }
     }
 
@@ -61,7 +78,16 @@ pub struct DepStatus {
     /// Found on the system `PATH`: its own package manager updates it, not Dalga.
     pub from_system: bool,
     pub version: Option<String>,
+    pub update: DepUpdate,
     pub install_cmd: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DepUpdate {
+    Checking,
+    Unavailable,
+    Current,
+    Available(String),
 }
 
 /// Platform-appropriate manual install command shown on the System Check screen.
@@ -69,10 +95,10 @@ pub struct DepStatus {
 pub const fn install_command_for(kind: DepKind, is_windows: bool) -> &'static str {
     if is_windows {
         match kind {
-            DepKind::Mpv => "scoop install mpv   # or click Auto Install for portable mpv.exe",
+            DepKind::Mpv => "scoop install mpv",
             DepKind::YtDlp => "winget install yt-dlp.yt-dlp",
             DepKind::Ffmpeg => "winget install Gyan.FFmpeg",
-            DepKind::Deno => "winget install DenoLand.Deno   # or click Auto Install for deno.exe",
+            DepKind::Deno => "winget install DenoLand.Deno",
             DepKind::Aria2c => "winget install aria2.aria2   # or: scoop install aria2",
         }
     } else {
@@ -163,6 +189,7 @@ pub fn detect_dependency(kind: DepKind) -> DepStatus {
         path,
         from_system,
         version,
+        update: DepUpdate::Checking,
         install_cmd: install_command_for(kind, is_windows),
     }
 }

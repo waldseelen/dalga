@@ -24,9 +24,9 @@ pub(super) fn render_bucket_list(
         let mut included = !form.excluded_buckets.contains(&bucket.genre);
         let expanded = form.expanded_buckets.contains(&bucket.genre);
         let action = if bucket.existing_playlist_id.is_some() {
-            txt(lang, "ekle", "append")
+            txt(lang, "var olan listeye", "to an existing playlist")
         } else {
-            txt(lang, "oluştur", "create")
+            txt(lang, "yeni liste", "new playlist")
         };
         let active_cnt = bucket
             .tracks_to_add
@@ -51,7 +51,7 @@ pub(super) fn render_bucket_list(
                     } else {
                         Icon::ChevronRight
                     },
-                    txt(lang, "Grubu aç/kapat", "Toggle bucket"),
+                    txt(lang, "Şarkıları göster/gizle", "Show or hide songs"),
                     false,
                     true,
                 )
@@ -64,14 +64,18 @@ pub(super) fn render_bucket_list(
                     }
                 }
                 ui.label(RichText::new(&bucket.genre).color(pal.text_primary));
-                ui.label(RichText::new("->").small().color(pal.text_subtle));
+                ui.label(RichText::new("→").small().color(pal.text_subtle));
                 ui.label(RichText::new(&bucket.target_playlist_title).color(pal.text_muted));
-                let small_tag = if is_small { " · small" } else { "" };
+                let small_tag = if is_small {
+                    txt(lang, " · küçük grup", " · small group")
+                } else {
+                    ""
+                };
                 ui.label(
                     RichText::new(format!(
                         "{action} · +{active_cnt} · {} {}{small_tag}",
                         bucket.already_present_count,
-                        txt(lang, "mevcut", "existing")
+                        txt(lang, "zaten var", "already there")
                     ))
                     .small()
                     .color(pal.text_subtle),

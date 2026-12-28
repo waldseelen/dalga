@@ -302,7 +302,7 @@ pub fn apply_player_bar_outcome(out: PlayerBarOutcome, app: &mut YtmGuiApp) {
             allow_duplicates: false,
         });
         app.toast = Some(ToastState::staged(
-            format!("Staged '{title}' → '{ptitle}'."),
+            format!("Added '{title}' to Changes for '{ptitle}'."),
             Some(eid),
         ));
     }

@@ -4,24 +4,26 @@ use std::collections::HashSet;
 use std::sync::mpsc::Sender;
 
 use eframe::egui::{self, RichText};
-use ytm_core::{FetchManifest, Playlist, PlaylistAccess};
+use ytm_core::{FetchManifest, Playlist, PlaylistAccess, PlaylistSummary};
 use ytm_ops::{HealthIssueKind, HealthReport};
 
-use crate::i18n::txt;
+use crate::i18n::{ResolvedLang, txt};
 use crate::icons::Icon;
 use crate::navigation::ToastState;
 use crate::playback_ops::PlayAction;
-use crate::state::{AsyncState, HealthForm, WorkerCmd};
+use crate::state::{AsyncState, GuiTab, HealthForm, WorkerCmd};
 use crate::sync_queue::{StagedOp, SyncQueue};
 use crate::tokens;
 use crate::views::buttons;
 use crate::views::components::{
     hash_form, load_plan_fingerprint, make_fingerprint, store_plan_fingerprint,
 };
+use crate::views::playlist_picker::PlaylistSource;
 use crate::views::tool_frame::{
     ToolFrameConfig, current_lang, current_palette, empty_state, player_clearance, status_notice,
     tool_frame,
 };
+use crate::views::tool_labels;
 
 #[path = "health_tables.rs"]
 mod tables;
@@ -35,6 +37,7 @@ const PRESERVE_POS_SALT: &str = "health_preserve_pos";
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
+    playlists: &[PlaylistSummary],
     active_playlist: Option<&Playlist>,
     manifest: Option<&FetchManifest>,
     selected_playlist_id: Option<&str>,
@@ -43,7 +46,7 @@ pub fn show(
     sync_queue: &mut SyncQueue,
     toast: &mut Option<ToastState>,
     cmd_tx: &Sender<WorkerCmd>,
-) -> Vec<PlayAction> {
+) -> (Vec<PlayAction>, Option<String>) {
     let mut actions = Vec::new();
     let lang = current_lang(ui.ctx());
     let pal = current_palette(ui);
@@ -71,13 +74,11 @@ pub fn show(
     let manifest_locked = manifest.is_some_and(|m| m.completeness.is_mutation_locked());
     let editable = active_playlist.is_some_and(|p| p.access() == PlaylistAccess::EditableOwned)
         && !manifest_locked;
-    let target_text = active_playlist.map(|pl| format!("{} ({})", pl.title, pl.tracks.len()));
     let (loading, error) = match &*report_state {
         AsyncState::Loading(m) => (Some(m.as_str()), None),
         AsyncState::Failed(e) => (None, Some(e.as_str())),
         _ => (None, None),
     };
-    let can_scan = selected_playlist_id.is_some() && !report_state.is_loading();
     let report_data = report_state.data();
     let has_actionable = report_data.is_some_and(|r| {
         active_playlist.is_some_and(|pl| pl.id == r.playlist_id)
@@ -86,24 +87,29 @@ pub fn show(
     });
     let mut stage_clicked = false;
 
+    let source = PlaylistSource {
+        id_salt: "health_playlist",
+        playlists,
+        selected: selected_playlist_id,
+    };
     let frame_cfg = ToolFrameConfig {
         id_salt: "tool_health",
         max_width: tokens::CONTENT_MAX_PAGE,
-        title: txt(lang, "Sağlık kontrolü", "Health check"),
+        title: GuiTab::Health.label(lang),
         summary: txt(
             lang,
-            "Silinmiş, gizli veya kullanılamayan şarkıları ve resmi ses (ATV) yükseltmelerini bulur.",
-            "Detects deleted, private, or unavailable tracks and finds official audio upgrades.",
+            "Silinmiş veya çalınamayan şarkıları ve kullanıcı yüklemelerinin resmî sürümlerini bulur.",
+            "Finds deleted or unplayable songs, and official versions of songs uploaded by users.",
         ),
-        target_label: target_text.as_deref(),
-        primary_label: txt(lang, "Sağlığı tara", "Scan health"),
-        primary_enabled: can_scan,
+        blocked: source.blocked(lang),
+        source: Some(source),
+        primary_label: txt(lang, "Listeyi kontrol et", "Check playlist"),
         loading,
         error,
         error_hint: txt(
             lang,
-            "Listeyi yenileyip tekrar tarayın.",
-            "Refresh the playlist and scan again.",
+            "Listeyi yenileyip tekrar deneyin.",
+            "Refresh the playlist and try again.",
         ),
     };
 
@@ -116,11 +122,15 @@ pub fn show(
             ui.spacing_mut().item_spacing.x = tokens::GAP_GROUPS;
             ui.checkbox(
                 &mut form.prune_unavailable,
-                txt(lang, "Kullanılamayanları temizle", "Prune unavailable"),
+                txt(lang, "Çalınamayanları kaldır", "Remove unplayable songs"),
             );
             ui.checkbox(
                 &mut form.upgrade,
-                txt(lang, "Resmi sese yükselt (ATV)", "Upgrade to ATV"),
+                txt(
+                    lang,
+                    "Resmî sürümle değiştir",
+                    "Replace with the official version",
+                ),
             );
         },
         Some(|ui: &mut egui::Ui| {
@@ -129,13 +139,17 @@ pub fn show(
                 &mut form.find_official,
                 txt(
                     lang,
-                    "Resmi ATV karşılıklarını ara",
-                    "Search official ATV replacements",
+                    "Resmî sürümleri ara (daha uzun sürer)",
+                    "Look for official versions (takes longer)",
                 ),
             );
             ui.checkbox(
                 &mut preserve_pos,
-                txt(lang, "Şarkı sırasını koru", "Preserve track position"),
+                txt(
+                    lang,
+                    "Değişen şarkının yerini koru",
+                    "Keep the replaced song's place",
+                ),
             );
         }),
         |ui| {
@@ -144,11 +158,11 @@ pub fn show(
                     ui,
                     &pal,
                     Icon::Activity,
-                    txt(lang, "Tarama yapılmadı", "No health report yet"),
+                    txt(lang, "Henüz kontrol edilmedi", "Not checked yet"),
                     txt(
                         lang,
-                        "Bir liste seçip Sağlığı tara düğmesine basın.",
-                        "Pick a playlist and press Scan health.",
+                        "Listeyi seçip Listeyi kontrol et düğmesine basın.",
+                        "Pick a playlist and press Check playlist.",
                     ),
                 );
                 player_clearance(ui);
@@ -161,36 +175,40 @@ pub fn show(
                     pal.status_warn,
                     txt(
                         lang,
-                        "Tarama güncel değil — eklemek için yeniden tarayın.",
-                        "Scan is stale — re-scan to add to changes.",
+                        "Liste veya seçenekler değişti. Devam etmek için yeniden kontrol edin.",
+                        "The playlist or options changed. Check again to continue.",
                     ),
                 );
             } else if !editable && has_actionable {
-                let msg = if manifest_locked {
-                    txt(
-                        lang,
-                        "Liste eksik yüklendi — önce yenileyin.",
-                        "Fetch truncated/degraded — refresh playlist first.",
-                    )
-                } else {
-                    txt(
-                        lang,
-                        "Salt-okunur veya Beğenilenler listesi — düzenleme kapalı.",
-                        "Read-only or Liked Music playlist — editing disabled.",
-                    )
-                };
+                let msg = tool_labels::not_editable(lang, manifest_locked);
                 status_notice(ui, Icon::Warn, pal.status_err, msg);
             }
+            if report.issues.is_empty() && report.upgrade_candidates.is_empty() {
+                let next_step = match lang {
+                    ResolvedLang::Tr => {
+                        format!("{} şarkının hepsi çalınabiliyor.", report.total_tracks)
+                    }
+                    ResolvedLang::En => format!("All {} songs can be played.", report.total_tracks),
+                };
+                let title = txt(lang, "Liste sağlıklı", "This playlist is healthy");
+                empty_state(ui, &pal, Icon::Check, title, &next_step);
+                player_clearance(ui);
+                return;
+            }
+            let (total, issues, upgrades) = (
+                report.total_tracks,
+                report.issues.len(),
+                report.upgrade_candidates.len(),
+            );
             ui.label(
-                RichText::new(format!(
-                    "{}: {} · {}: {} · {}: {}",
-                    txt(lang, "Kontrol", "Checked"),
-                    report.total_tracks,
-                    txt(lang, "Sorun", "Issues"),
-                    report.issues.len(),
-                    txt(lang, "Yükseltme", "Upgrades"),
-                    report.upgrade_candidates.len()
-                ))
+                RichText::new(match lang {
+                    ResolvedLang::Tr => format!(
+                        "{total} şarkı kontrol edildi · {issues} sorunlu · {upgrades} resmî sürüm bulundu"
+                    ),
+                    ResolvedLang::En => format!(
+                        "{total} songs checked · {issues} with problems · {upgrades} official versions found"
+                    ),
+                })
                 .small()
                 .color(pal.text_subtle),
             );
@@ -230,12 +248,7 @@ pub fn show(
         issue_excl.clear();
         upg_excl.clear();
         *report_state = AsyncState::Loading(
-            txt(
-                lang,
-                "Liste sağlığı taranıyor…",
-                "Scanning playlist health…",
-            )
-            .to_string(),
+            txt(lang, "Liste kontrol ediliyor…", "Checking the playlist…").to_string(),
         );
         let _ = cmd_tx.send(WorkerCmd::ScanHealth {
             playlist_id: pid.to_string(),
@@ -287,10 +300,12 @@ pub fn show(
         }
         if staged > 0 {
             *toast = Some(ToastState::staged(
-                format!(
-                    "Added {staged} health action(s) for '{}' to Changes.",
-                    pl.title
-                ),
+                match lang {
+                    ResolvedLang::Tr => {
+                        format!("'{}' düzeltmeleri Değişiklikler'e eklendi.", pl.title)
+                    }
+                    ResolvedLang::En => format!("Added the fixes for '{}' to Changes.", pl.title),
+                },
                 last_id,
             ));
         }
@@ -301,5 +316,5 @@ pub fn show(
         m.data.insert_temp(issue_excl_id, issue_excl);
         m.data.insert_temp(upg_excl_id, upg_excl);
     });
-    actions
+    (actions, out.picked)
 }

@@ -213,46 +213,22 @@ async fn handle_cmd(
         WorkerCmd::ImportAuth(raw) => {
             send_stage(tx, ConnectStage::Verifying);
             let res = import_auth_inner(&state.paths, &state.config, &raw).await;
-            finish_auth_import(
-                state,
-                res,
-                None,
-                "Credentials verified and saved.".to_string(),
-                "Auth import failed",
-                tx,
-            )
-            .await;
+            finish_auth_import(state, res, None, "Auth import failed", tx, ctx).await;
         }
-        WorkerCmd::ImportAuthFile(path) => import_auth_file_cmd(state, path, tx).await,
+        WorkerCmd::ImportAuthFile(path) => import_auth_file_cmd(state, path, tx, ctx).await,
         WorkerCmd::PickAuthFile => crate::worker_auth_finish::spawn_auth_file_picker(tx, ctx),
         WorkerCmd::ImportClipboardAuth => {
             send_notice(tx, true, "Reading system clipboard & verifying session...");
             send_stage(tx, ConnectStage::Verifying);
             let res = import_clipboard_auth_inner(&state.paths, &state.config).await;
-            finish_auth_import(
-                state,
-                res,
-                None,
-                "Clipboard session verified and saved.".to_string(),
-                "Clipboard auth failed",
-                tx,
-            )
-            .await;
+            finish_auth_import(state, res, None, "Clipboard auth failed", tx, ctx).await;
         }
         WorkerCmd::ImportBrowserAuth(browser) => {
             let importing = format!("Importing cookies from {}...", browser.label());
             send_notice(tx, true, importing);
             send_stage(tx, ConnectStage::Verifying);
             let res = import_browser_auth_inner(&state.paths, &state.config, browser).await;
-            finish_auth_import(
-                state,
-                res,
-                Some(browser),
-                format!("Imported session from {} and saved.", browser.label()),
-                "Browser import failed",
-                tx,
-            )
-            .await;
+            finish_auth_import(state, res, Some(browser), "Browser import failed", tx, ctx).await;
         }
         // --- Lane 1: Interactive parallel spawns ---
         WorkerCmd::RefreshLibrary => {
@@ -306,11 +282,11 @@ async fn handle_cmd(
         }
         WorkerCmd::PlanDedupeDraft { playlist, config } => {
             let res = plan_dedupe(&playlist, &config).map_err(|e| e.to_string());
-            let _ = tx.send(WorkerEvent::DedupePlanned(res));
+            let _ = tx.send(WorkerEvent::DedupePlanned(playlist.id, res));
         }
         WorkerCmd::PlanSortDraft { playlist, spec } => {
             let res = plan_sort(&playlist, &spec, None).map_err(|e| e.to_string());
-            let _ = tx.send(WorkerEvent::SortPlanned(res));
+            let _ = tx.send(WorkerEvent::SortPlanned(playlist.id, res));
         }
         WorkerCmd::RecordPlayHistory {
             video_id,

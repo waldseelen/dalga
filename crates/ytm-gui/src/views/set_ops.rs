@@ -11,17 +11,19 @@ use crate::i18n::{ResolvedLang, txt};
 use crate::icons::Icon;
 use crate::navigation::ToastState;
 use crate::playback_ops::PlayAction;
-use crate::state::{AsyncState, SetOpsForm, WorkerCmd};
+use crate::state::{AsyncState, GuiTab, SetOpsForm, WorkerCmd};
 use crate::sync_queue::{StagedOp, SyncQueue};
 use crate::tokens;
 use crate::views::buttons;
 use crate::views::components::{
     hash_form, load_plan_fingerprint, make_fingerprint, store_plan_fingerprint,
 };
+use crate::views::playlist_picker::{PickerOptions, PlaylistSource, playlist_picker};
 use crate::views::tool_frame::{
     ToolFrameConfig, current_lang, current_palette, empty_state, player_clearance, status_notice,
     tool_frame,
 };
+use crate::views::tool_labels;
 
 #[path = "set_ops_table.rs"]
 mod table;
@@ -30,31 +32,37 @@ use table::render_set_ops_table;
 const FP_SALT: &str = "set_ops_plan_fp";
 const TITLE_SALT: &str = "set_ops_new_title";
 
-fn playlist_picker(
+fn title_of<'a>(playlists: &'a [PlaylistSummary], id: &'a str) -> &'a str {
+    playlists
+        .iter()
+        .find(|p| p.id == id)
+        .map_or(id, |p| p.title.as_str())
+}
+
+/// Label + shared picker writing the chosen id into `value`.
+fn labelled_picker(
     ui: &mut egui::Ui,
-    id_salt: &str,
+    lang: ResolvedLang,
     label: &str,
     value: &mut String,
-    playlists: &[PlaylistSummary],
-    lang: ResolvedLang,
+    source: (&str, &[PlaylistSummary]),
+    options: PickerOptions<'_>,
 ) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(label).small());
-        let selected_label = playlists
-            .iter()
-            .find(|p| &p.id == value)
-            .map_or_else(|| value.as_str(), |p| p.title.as_str());
-        egui::ComboBox::from_id_salt(id_salt)
-            .selected_text(if selected_label.is_empty() {
-                txt(lang, "Seç...", "Select...")
-            } else {
-                selected_label
-            })
-            .show_ui(ui, |ui| {
-                for pl in playlists {
-                    ui.selectable_value(value, pl.id.clone(), &pl.title);
-                }
-            });
+        let picked = playlist_picker(
+            ui,
+            lang,
+            &PlaylistSource {
+                id_salt: source.0,
+                playlists: source.1,
+                selected: Some(value.as_str()),
+            },
+            options,
+        );
+        if let Some(id) = picked {
+            *value = id;
+        }
     });
 }
 
@@ -101,20 +109,19 @@ pub fn show(
         AsyncState::Failed(e) => (None, Some(e.as_str())),
         _ => (None, None),
     };
-    let ready =
-        !form.playlist_a.is_empty() && !form.playlist_b.is_empty() && !plan_state.is_loading();
-    let target_summary = (!form.playlist_a.is_empty() || !form.playlist_b.is_empty()).then(|| {
-        let a = playlists
-            .iter()
-            .find(|p| p.id == form.playlist_a)
-            .map_or("—", |p| p.title.as_str());
-        let b = playlists
-            .iter()
-            .find(|p| p.id == form.playlist_b)
-            .map_or("—", |p| p.title.as_str());
-        format!("{a}  /  {b}")
-    });
+    let blocked = if form.playlist_a.is_empty() || form.playlist_b.is_empty() {
+        Some(txt(lang, "İki liste seçin.", "Choose two playlists."))
+    } else if form.playlist_a == form.playlist_b {
+        Some(txt(
+            lang,
+            "A ve B aynı liste. Farklı iki liste seçin.",
+            "A and B are the same playlist. Choose two different ones.",
+        ))
+    } else {
+        None
+    };
 
+    let is_loading = loading.is_some();
     let mut stage_insert = false;
     let mut stage_new = false;
     let plan_data = plan_state.data();
@@ -125,21 +132,21 @@ pub fn show(
     let frame_cfg = ToolFrameConfig {
         id_salt: "tool_set_ops",
         max_width: tokens::CONTENT_MAX_PAGE,
-        title: txt(lang, "Listeleri birleştir", "Combine playlists"),
+        title: GuiTab::SetOps.label(lang),
         summary: txt(
             lang,
-            "İki listenin farkını, kesişimini veya birleşimini önizleyip yeni bir liste ya da mevcut hedefe ekleyin.",
-            "Compare two playlists (difference, intersection, or union) and preview the result before applying.",
+            "İki listeyi birleştirir, ortak şarkılarını veya yalnızca birinde olanları bulur. Sonucu yeni liste yapabilirsiniz.",
+            "Combines two playlists, or finds what they share or what only one has. You can save the result as a new playlist.",
         ),
-        target_label: target_summary.as_deref(),
+        source: None,
+        blocked,
         primary_label: txt(lang, "Sonucu önizle", "Preview result"),
-        primary_enabled: ready,
         loading,
         error,
         error_hint: txt(
             lang,
             "İki farklı liste seçip tekrar deneyin.",
-            "Select both Playlist A and Playlist B and try again.",
+            "Choose two different playlists and try again.",
         ),
     };
 
@@ -156,37 +163,32 @@ pub fn show(
                     ui.radio_value(
                         &mut form.op,
                         SetAlgebraOp::Diff,
-                        txt(lang, "Yalnız A'da", "Only in A"),
+                        txt(lang, "Yalnızca A'da olanlar", "Only in A"),
                     );
                     ui.radio_value(
                         &mut form.op,
                         SetAlgebraOp::Intersect,
-                        txt(lang, "Her ikisinde", "In both"),
+                        txt(lang, "İkisinde de olanlar", "In both"),
                     );
                     ui.radio_value(
                         &mut form.op,
                         SetAlgebraOp::Merge,
-                        txt(lang, "Birleşim", "Merge"),
+                        txt(lang, "Hepsi", "Everything"),
                     );
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = tokens::GAP_GROUPS;
-                    playlist_picker(
-                        ui,
-                        "set_pl_a",
-                        txt(lang, "Liste A:", "Playlist A:"),
-                        &mut form.playlist_a,
-                        playlists,
-                        lang,
-                    );
-                    playlist_picker(
-                        ui,
-                        "set_pl_b",
-                        txt(lang, "Liste B:", "Playlist B:"),
-                        &mut form.playlist_b,
-                        playlists,
-                        lang,
-                    );
+                    let options = PickerOptions {
+                        enabled: !is_loading,
+                        ..Default::default()
+                    };
+                    let a = (txt(lang, "Liste A", "Playlist A"), "set_pl_a");
+                    let b = (txt(lang, "Liste B", "Playlist B"), "set_pl_b");
+                    for ((label, salt), value) in
+                        [(a, &mut form.playlist_a), (b, &mut form.playlist_b)]
+                    {
+                        labelled_picker(ui, lang, label, value, (salt, playlists), options);
+                    }
                 });
             });
         },
@@ -194,18 +196,26 @@ pub fn show(
             ui.spacing_mut().item_spacing.x = tokens::GAP_GROUPS;
             ui.checkbox(
                 &mut form.fuzzy,
-                txt(lang, "Benzer eşleşme", "Fuzzy normalized"),
+                txt(
+                    lang,
+                    "Aynı şarkının farklı videolarını eşle",
+                    "Match different videos of the same song",
+                ),
             );
-            playlist_picker(
+            labelled_picker(
                 ui,
-                "set_pl_target",
-                txt(lang, "Hedef liste:", "Target (--into):"),
-                &mut form.target_playlist,
-                playlists,
                 lang,
+                txt(lang, "Var olan listeye ekle", "Add to an existing playlist"),
+                &mut form.target_playlist,
+                ("set_pl_target", playlists),
+                PickerOptions {
+                    enabled: !is_loading,
+                    editable_only: true,
+                    none_label: Some(txt(lang, "Yok", "None")),
+                },
             );
             ui.horizontal(|ui| {
-                ui.label(RichText::new(txt(lang, "Yeni liste adı:", "New playlist name:")).small());
+                ui.label(RichText::new(txt(lang, "Yeni liste adı", "New playlist name")).small());
                 ui.add(
                     egui::TextEdit::singleline(&mut custom_title)
                         .desired_width(180.0)
@@ -219,7 +229,7 @@ pub fn show(
                     ui,
                     &pal,
                     Icon::GitCompare,
-                    txt(lang, "Karşılaştırma hazır değil", "No result yet"),
+                    txt(lang, "Henüz sonuç yok", "No result yet"),
                     txt(
                         lang,
                         "Liste A ve B'yi seçip Sonucu önizle düğmesine basın.",
@@ -236,8 +246,8 @@ pub fn show(
                     pal.status_warn,
                     txt(
                         lang,
-                        "Girdiler değişti — eklemek için yeniden önizleyin.",
-                        "Inputs changed — preview again to add to changes.",
+                        "Seçimler değişti. Devam etmek için yeniden önizleyin.",
+                        "Your choices changed. Preview again to continue.",
                     ),
                 );
             } else if has_add && !target_editable {
@@ -247,17 +257,28 @@ pub fn show(
                     pal.status_err,
                     txt(
                         lang,
-                        "Hedef liste salt-okunur veya kilitli.",
-                        "Target playlist is read-only or locked.",
+                        "Seçtiğiniz listeye şarkı eklenemiyor.",
+                        "Songs cannot be added to the playlist you chose.",
                     ),
                 );
             }
+            let count = plan.result_tracks.len();
+            if count == 0 {
+                let title = txt(lang, "Sonuç boş", "Nothing found");
+                let detail = txt(
+                    lang,
+                    "Bu iki liste için seçtiğiniz işlem hiç şarkı vermedi.",
+                    "This choice gives no songs for these two playlists.",
+                );
+                empty_state(ui, &pal, Icon::Check, title, detail);
+                player_clearance(ui);
+                return;
+            }
             ui.label(
-                RichText::new(format!(
-                    "{}: {}",
-                    txt(lang, "Sonuç şarkı", "Result tracks"),
-                    plan.result_tracks.len()
-                ))
+                RichText::new(match lang {
+                    ResolvedLang::Tr => format!("Sonuçta {count} şarkı var"),
+                    ResolvedLang::En => format!("{count} songs in the result"),
+                })
                 .small()
                 .color(pal.text_subtle),
             );
@@ -270,7 +291,7 @@ pub fn show(
                     ui,
                     &pal,
                     None,
-                    txt(lang, "Hedefe ekle", "Add to changes"),
+                    txt(lang, "Var olan listeye ekle", "Add to the playlist"),
                     plan_is_fresh && target_editable,
                 )
                 .clicked()
@@ -282,7 +303,7 @@ pub fn show(
                     ui,
                     &pal,
                     None,
-                    txt(lang, "Yeni liste olarak ekle", "Add as new playlist"),
+                    txt(lang, "Yeni liste yap", "Make a new playlist"),
                     plan_is_fresh,
                 )
                 .clicked()
@@ -300,8 +321,8 @@ pub fn show(
         *plan_state = AsyncState::Loading(
             txt(
                 lang,
-                "Karşılaştırma hesaplanıyor…",
-                "Computing set operation…",
+                "Listeler karşılaştırılıyor…",
+                "Comparing the playlists…",
             )
             .to_string(),
         );
@@ -338,23 +359,38 @@ pub fn show(
             allow_duplicates: false,
         });
         *toast = Some(ToastState::staged(
-            format!("Added +{count} tracks for '{target_title}' to Changes."),
+            match lang {
+                ResolvedLang::Tr => {
+                    format!("'{target_title}' için {count} şarkı Değişiklikler'e eklendi.")
+                }
+                ResolvedLang::En => {
+                    format!("Added {count} song(s) for '{target_title}' to Changes.")
+                }
+            },
             Some(eid),
         ));
     } else if stage_new && let Some(plan) = plan_state.data() {
         let title = if custom_title.trim().is_empty() {
-            format!("Set {:?} ({})", form.op, plan.result_tracks.len())
+            tool_labels::set_result_title(
+                lang,
+                form.op,
+                title_of(playlists, &form.playlist_a),
+                title_of(playlists, &form.playlist_b),
+            )
         } else {
             custom_title.trim().to_string()
         };
         let eid = sync_queue.push(StagedOp::CreatePlaylist {
             title: title.clone(),
-            description: "Generated by dalga Set Algebra".to_string(),
+            description: crate::brand::APP_NAME.to_string(),
             privacy: PlaylistPrivacy::Private,
             tracks: plan.result_tracks.clone(),
         });
         *toast = Some(ToastState::staged(
-            format!("Added new playlist '{title}' to Changes."),
+            match lang {
+                ResolvedLang::Tr => format!("Yeni liste '{title}' Değişiklikler'e eklendi."),
+                ResolvedLang::En => format!("Added new playlist '{title}' to Changes."),
+            },
             Some(eid),
         ));
     }

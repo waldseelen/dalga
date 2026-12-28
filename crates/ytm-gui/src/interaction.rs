@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use crate::i18n::txt;
 use eframe::egui;
 
 use crate::icons::{Icon, icon_button};
@@ -211,7 +212,20 @@ pub fn search_box_with_clear(
         if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             out.submitted = true;
         }
-        if !text.is_empty() && icon_button(ui, Icon::Close, 14.0, true, "Clear").clicked() {
+        if !text.is_empty()
+            && icon_button(
+                ui,
+                Icon::Close,
+                14.0,
+                true,
+                txt(
+                    crate::views::tool_frame::current_lang(ui.ctx()),
+                    "Temizle",
+                    "Clear",
+                ),
+            )
+            .clicked()
+        {
             text.clear();
             out.cleared = true;
             resp.request_focus();

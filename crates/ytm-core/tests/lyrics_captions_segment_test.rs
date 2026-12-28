@@ -9,7 +9,9 @@ use ytm_core::lyrics::http::{HttpReply, LyricsHttpError, MockLyricsTransport};
 use ytm_core::lyrics::segment_map::{
     MAX_SEGMENT_SHIFT_MS, Segment, SegmentMap, parse_segment_map_for_video, prepare_for_display,
 };
-use ytm_core::{LineKind, LyricsPayload, LyricsProvider, RichLine, RichLyrics, TimedLyricLine};
+use ytm_core::{
+    LineKind, LyricsPayload, LyricsProvider, RichLine, RichLyrics, TimedLyricLine, TimedWord,
+};
 
 fn ok(body: &str) -> Result<HttpReply, LyricsHttpError> {
     Ok(HttpReply {
@@ -263,4 +265,92 @@ fn parse_segment_map_rejects_corrupt_unsorted_and_oversized_raw_arrays() {
         .map(|i| json!({"primaryVideoStartTimeMilliseconds": i * 1000, "counterpartVideoStartTimeMilliseconds": i * 1000}))
         .collect();
     assert!(parse_segment_map(&json!({"segmentMap":{"segment": too_many}})).is_none());
+}
+
+#[test]
+fn a_part_cut_from_the_video_keeps_line_times_in_order_and_drops_its_lines() {
+    // The video leaves out seconds 30 to 40 of the album version.
+    let segment = |primary_start_ms, counterpart_start_ms, duration_ms| Segment {
+        primary_start_ms,
+        counterpart_start_ms,
+        duration_ms,
+    };
+    let map = SegmentMap {
+        segments: vec![segment(0, 0, 30_000), segment(30_000, 40_000, 90_000)],
+    };
+    let raw = LyricsPayload::Synced(vec![
+        TimedLyricLine {
+            start_ms: 27_000,
+            end_ms: 29_000,
+            text: "before the cut".into(),
+        },
+        TimedLyricLine {
+            start_ms: 38_000,
+            end_ms: 40_000,
+            text: "cut out".into(),
+        },
+        TimedLyricLine {
+            start_ms: 40_000,
+            end_ms: 43_000,
+            text: "after the cut".into(),
+        },
+    ]);
+    let LyricsPayload::Rich(shown) = prepare_for_display(&raw, Some(&map), Some(120_000), true)
+    else {
+        panic!("a shifted payload is rich");
+    };
+    let time = |text: &str| {
+        let line = shown.lines.iter().find(|l| l.text == text);
+        line.map(|l| (l.start_ms, l.end_ms))
+    };
+    assert_eq!(time("before the cut"), Some((27_000, 29_000)));
+    assert_eq!(time("cut out"), None);
+    assert_eq!(time("after the cut"), Some((30_000, 33_000)));
+    assert!(
+        shown
+            .lines
+            .windows(2)
+            .all(|w| w[0].start_ms <= w[1].start_ms)
+    );
+}
+
+#[test]
+fn a_line_cut_from_the_video_does_not_split_a_silence() {
+    let segment = |primary_start_ms, counterpart_start_ms, duration_ms| Segment {
+        primary_start_ms,
+        counterpart_start_ms,
+        duration_ms,
+    };
+    let map = SegmentMap {
+        segments: vec![segment(0, 0, 30_000), segment(30_000, 40_000, 90_000)],
+    };
+    let line = |start_ms, end_ms, text: &str| RichLine {
+        words: vec![TimedWord {
+            start_ms,
+            end_ms,
+            text: text.into(),
+        }],
+        ..RichLine::new(start_ms, end_ms, text.to_string())
+    };
+    let raw = LyricsPayload::Rich(RichLyrics {
+        lines: vec![
+            line(25_000, 26_000, "before"),
+            line(34_000, 35_000, "cut out"),
+            line(44_000, 46_000, "after"),
+        ],
+        is_instrumental: false,
+        source_provider: None,
+    });
+    let LyricsPayload::Rich(shown) = prepare_for_display(&raw, Some(&map), Some(120_000), true)
+    else {
+        panic!("a rich payload stays rich");
+    };
+    assert!(
+        shown
+            .lines
+            .iter()
+            .any(|l| l.kind == LineKind::Interlude && l.start_ms == 26_000 && l.end_ms == 34_000),
+        "{:?}",
+        shown.lines
+    );
 }

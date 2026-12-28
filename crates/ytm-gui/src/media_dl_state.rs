@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use crate::i18n::{ResolvedLang, txt};
 use ytm_media::{Container, DownloadJob, Preset, ProbeEntry, ProbeInfo};
 
 use crate::state::AsyncState;
@@ -35,9 +36,9 @@ impl WatchQuality {
     ];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self, lang: ResolvedLang) -> &'static str {
         match self {
-            Self::Auto => "Best (Auto)",
+            Self::Auto => txt(lang, "En iyi (otomatik)", "Best (Auto)"),
             Self::P4320 => "4320p (8K)",
             Self::P2160 => "2160p (4K)",
             Self::P1440 => "1440p (2K)",
@@ -45,7 +46,7 @@ impl WatchQuality {
             Self::P720 => "720p",
             Self::P480 => "480p",
             Self::P360 => "360p",
-            Self::AudioOnly => "Audio Only",
+            Self::AudioOnly => txt(lang, "Yalnız ses", "Audio Only"),
         }
     }
 

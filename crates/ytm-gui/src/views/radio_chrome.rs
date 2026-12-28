@@ -9,6 +9,7 @@ use ytm_core::RadioStation;
 use crate::app::YtmGuiApp;
 use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::Icon;
+use crate::notices::localize;
 use crate::play_origin::ListOrigin;
 use crate::radio_state::{RadioSubView, filter_stations_local};
 use crate::reveal::{REVEAL_HIGHLIGHT_DURATION, RevealState};
@@ -16,6 +17,7 @@ use crate::state::{AsyncState, WorkerCmd};
 use crate::theme::Palette;
 use crate::tokens;
 use crate::views::buttons;
+use crate::views::tool_frame::current_lang;
 
 use super::radio_filters;
 use super::select_country;
@@ -283,7 +285,7 @@ pub(super) fn show_loading(ui: &mut egui::Ui, pal: &Palette, msg: &str) {
     ui.horizontal(|ui| {
         ui.spinner();
         ui.label(
-            RichText::new(msg)
+            RichText::new(localize(current_lang(ui.ctx()), msg))
                 .font(FontId::proportional(tokens::FONT_SMALL))
                 .color(pal.text_muted),
         );
@@ -297,7 +299,7 @@ pub(super) fn show_error(
     err: &str,
     app: &mut YtmGuiApp,
 ) {
-    ui.label(RichText::new(err).color(pal.status_err));
+    ui.label(RichText::new(localize(lang, err)).color(pal.status_err));
     ui.add_space(tokens::SPACE_SM);
     if buttons::secondary(
         ui,
@@ -320,7 +322,7 @@ pub(super) fn show_error_search(
     err: &str,
     app: &mut YtmGuiApp,
 ) {
-    ui.label(RichText::new(err).color(pal.status_err));
+    ui.label(RichText::new(localize(lang, err)).color(pal.status_err));
     ui.add_space(tokens::SPACE_SM);
     if buttons::secondary(
         ui,

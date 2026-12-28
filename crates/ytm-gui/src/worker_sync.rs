@@ -7,6 +7,7 @@ use ytm_core::{InnerTubeClientTrait, PlaylistFetchResult};
 use ytm_ops::compute_minimal_moves;
 use ytm_store::{SnapshotStore, SqliteStore};
 
+use crate::i18n::{ResolvedLang, txt};
 use crate::state::{DispatchEntryOutcome, WorkerEvent};
 use crate::sync_queue::{StagedEntry, StagedOp};
 use crate::worker_exec::{
@@ -14,6 +15,13 @@ use crate::worker_exec::{
     persist_staged_entries,
 };
 
+#[path = "worker_sync_create.rs"]
+mod create;
+#[path = "worker_sync_move.rs"]
+mod moves;
+
+/// Where progress and notices go, and in which language.
+type Reporter<'a> = (&'a Sender<WorkerEvent>, ResolvedLang);
 #[path = "worker_sync_ops.rs"]
 pub(super) mod ops;
 
@@ -21,7 +29,7 @@ pub(crate) async fn execute_sync_queue<C: InnerTubeClientTrait>(
     client: &C,
     store: &SqliteStore,
     entries: &[StagedEntry],
-    tx: &Sender<WorkerEvent>,
+    (tx, lang): Reporter<'_>,
     ctx: &egui::Context,
 ) -> Result<(String, Vec<String>)> {
     let total = entries.len().max(1);
@@ -36,7 +44,12 @@ pub(crate) async fn execute_sync_queue<C: InnerTubeClientTrait>(
             ctx,
             idx,
             total,
-            format!("Sync {}/{total}: {}", idx + 1, entry.op.summary()),
+            format!(
+                "{}/{total} · {}: {}",
+                idx + 1,
+                entry.op.target_label(),
+                entry.op.summary(lang)
+            ),
         );
         let outcome = execute_single_entry(
             client,
@@ -45,7 +58,7 @@ pub(crate) async fn execute_sync_queue<C: InnerTubeClientTrait>(
             &mut snapshotted,
             &mut touched_ids,
             &mut created_any,
-            tx,
+            (tx, lang),
         )
         .await;
         let _ = tx.send(WorkerEvent::SyncEntryFinished {
@@ -75,34 +88,21 @@ pub(crate) async fn execute_sync_queue<C: InnerTubeClientTrait>(
     if created_any && !touched_ids.iter().any(|id| id == "__LIBRARY__") {
         touched_ids.push("__LIBRARY__".to_string());
     }
-    emit_progress(tx, ctx, total, total, "Sync complete".to_string());
+    emit_progress(
+        tx,
+        ctx,
+        total,
+        total,
+        txt(lang, "Tamamlandı", "Done").to_string(),
+    );
     Ok((
         format!(
-            "Synced {} queued action(s) to YouTube Music.",
-            completed_ids.len()
+            "YouTube Music: {} {}",
+            completed_ids.len(),
+            txt(lang, "değişiklik uygulandı.", "change(s) applied.")
         ),
         touched_ids,
     ))
-}
-
-fn preflight_pids(op: &StagedOp) -> Vec<&str> {
-    match op {
-        StagedOp::MoveTracks {
-            source_playlist_id,
-            target_playlist_id,
-            ..
-        } => {
-            if source_playlist_id == target_playlist_id {
-                vec![source_playlist_id.as_str()]
-            } else {
-                vec![source_playlist_id.as_str(), target_playlist_id.as_str()]
-            }
-        }
-        StagedOp::CreatePlaylist { .. }
-        | StagedOp::SetLikeStatus { .. }
-        | StagedOp::SetLikeStatusBatch { .. } => Vec::new(),
-        other => other.target_playlist_id().into_iter().collect(),
-    }
 }
 
 async fn execute_single_entry<C: InnerTubeClientTrait>(
@@ -112,9 +112,9 @@ async fn execute_single_entry<C: InnerTubeClientTrait>(
     snapshotted: &mut HashSet<String>,
     touched_ids: &mut Vec<String>,
     created_any: &mut bool,
-    tx: &Sender<WorkerEvent>,
+    (tx, lang): Reporter<'_>,
 ) -> DispatchEntryOutcome {
-    let pids = preflight_pids(&entry.op);
+    let pids = ops::preflight_pids(&entry.op);
     let mut live_by_id: HashMap<String, PlaylistFetchResult> = HashMap::new();
 
     for pid in &pids {
@@ -171,7 +171,7 @@ async fn execute_single_entry<C: InnerTubeClientTrait>(
         &live_by_id,
         touched_ids,
         created_any,
-        tx,
+        (tx, lang),
     )
     .await;
     let (chunks_sent, confirmed_items) = match exec_res {
@@ -228,7 +228,7 @@ async fn dispatch_op<C: InnerTubeClientTrait>(
     live_by_id: &HashMap<String, PlaylistFetchResult>,
     touched_ids: &mut Vec<String>,
     created_any: &mut bool,
-    tx: &Sender<WorkerEvent>,
+    (tx, lang): Reporter<'_>,
 ) -> Result<(usize, usize), DispatchStop> {
     match op {
         StagedOp::Reorder {
@@ -265,8 +265,9 @@ async fn dispatch_op<C: InnerTubeClientTrait>(
         } => {
             let ids =
                 ops::collect_add_ids(tracks, &live_by_id[playlist_id].playlist, *allow_duplicates);
-            ops::add_tracks_resilient(client, playlist_id, &ids, *allow_duplicates, tx)
+            ops::add_tracks_resilient(client, playlist_id, &ids, *allow_duplicates, (tx, lang))
                 .await
+                .map(|added| (added.chunks, added.items))
                 .map_err(|(c, t, e)| DispatchStop::Fail(c, t, e))
         }
         StagedOp::RemoveTracks {
@@ -292,17 +293,14 @@ async fn dispatch_op<C: InnerTubeClientTrait>(
             tracks,
             ..
         } => {
-            let add_ids =
-                ops::collect_add_ids(tracks, &live_by_id[target_playlist_id].playlist, false);
-            let remove_pairs =
-                ops::resolve_remove_pairs(tracks, &live_by_id[source_playlist_id].playlist);
-            ops::execute_move_tracks(
+            let source = &live_by_id[source_playlist_id].playlist;
+            let target = &live_by_id[target_playlist_id].playlist;
+            moves::execute_move_tracks(
                 client,
-                source_playlist_id,
-                target_playlist_id,
-                &add_ids,
-                &remove_pairs,
-                tx,
+                (source_playlist_id, source),
+                (target_playlist_id, target),
+                tracks,
+                (tx, lang),
             )
             .await
             .map_err(|(c, t, e)| DispatchStop::Fail(c, t, e))
@@ -313,22 +311,29 @@ async fn dispatch_op<C: InnerTubeClientTrait>(
             privacy,
             tracks,
         } => {
-            let ids: Vec<String> = tracks
-                .iter()
-                .filter(|t| !t.video_id.is_empty())
-                .map(|t| t.video_id.clone())
-                .collect();
-            client
-                .create_playlist(title, description, *privacy, &ids)
+            let new = (title.as_str(), description.as_str(), *privacy);
+            create::create_playlist(client, new, tracks, (touched_ids, created_any))
                 .await
-                .map(|new_id| {
-                    *created_any = true;
-                    if !new_id.is_empty() && !touched_ids.iter().any(|id| id == &new_id) {
-                        touched_ids.push(new_id);
-                    }
-                    (1, ids.len())
-                })
+                .map(|(_, count)| (1, count))
                 .map_err(|e| DispatchStop::Fail(0, 1, e.to_string()))
+        }
+        StagedOp::MoveToNewPlaylist {
+            source_playlist_id,
+            title,
+            description,
+            privacy,
+            tracks,
+            ..
+        } => {
+            let new = (title.as_str(), description.as_str(), *privacy);
+            let created = create::create_playlist(client, new, tracks, (touched_ids, created_any))
+                .await
+                .map_err(|e| DispatchStop::Fail(0, 1, e.to_string()))?;
+            let live = &live_by_id[source_playlist_id].playlist;
+            let source = (source_playlist_id.as_str(), live);
+            create::empty_into_new(client, source, created, tracks, (tx, lang))
+                .await
+                .map_err(|(c, t, e)| DispatchStop::Fail(c, t, e))
         }
         StagedOp::UpdatePlaylistMeta {
             playlist_id,
@@ -366,16 +371,12 @@ async fn dispatch_op<C: InnerTubeClientTrait>(
         }
         StagedOp::SetLikeStatus {
             video_id, liked, ..
-        } => client
-            .set_like_status(video_id, *liked)
-            .await
-            .map(|()| {
-                if !touched_ids.iter().any(|id| id == "LM") {
-                    touched_ids.push("LM".to_string());
-                }
-                (1, 1)
-            })
-            .map_err(|e| DispatchStop::Fail(0, 1, e.to_string())),
+        } => {
+            let one = std::slice::from_ref(video_id);
+            ops::execute_set_like_status_batch(client, one, *liked, touched_ids)
+                .await
+                .map_err(|(c, t, e)| DispatchStop::Fail(c, t, e))
+        }
         StagedOp::SetLikeStatusBatch {
             video_ids, liked, ..
         } => ops::execute_set_like_status_batch(client, video_ids, *liked, touched_ids)

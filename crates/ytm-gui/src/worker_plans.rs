@@ -17,6 +17,7 @@ use ytm_enrich::{
 use ytm_ops::{HealthReport, normalize_track, scan_playlist_health};
 use ytm_store::{AppPaths, SqliteStore};
 
+use crate::i18n::{ResolvedLang, txt};
 use crate::state::WorkerEvent;
 use crate::worker_exec::{emit_progress, load_playlist};
 
@@ -35,6 +36,7 @@ pub async fn scan_health_inner(
     client: &InnerTubeClient<ReqwestTransport>,
     playlist_id: &str,
     find_official: bool,
+    lang: ResolvedLang,
     tx: &Sender<WorkerEvent>,
     ctx: &egui::Context,
 ) -> Result<HealthReport> {
@@ -59,7 +61,18 @@ pub async fn scan_health_inner(
                     ctx,
                     idx,
                     total,
-                    format!("ATV lookup {}/{total}: {}", idx + 1, t.title),
+                    match lang {
+                        ResolvedLang::Tr => {
+                            format!("Resmî sürüm aranıyor {}/{total}: {}", idx + 1, t.title)
+                        }
+                        ResolvedLang::En => {
+                            format!(
+                                "Looking for official version {}/{total}: {}",
+                                idx + 1,
+                                t.title
+                            )
+                        }
+                    },
                 );
             }
             let n = normalize_track(t);
@@ -76,6 +89,7 @@ pub(crate) struct GenreSplitJobEnv {
     pub(crate) enrich_cfg: EnrichmentConfig,
     pub(crate) tx: Sender<WorkerEvent>,
     pub(crate) ctx: egui::Context,
+    pub(crate) lang: ResolvedLang,
 }
 
 pub(crate) async fn plan_genre_split_inner(
@@ -122,7 +136,12 @@ pub(crate) async fn plan_genre_split_inner(
                     &env.ctx,
                     done,
                     total.max(1),
-                    format!("Enriching {}/{}: {title}", done + 1, total.max(1)),
+                    format!(
+                        "{} {}/{}: {title}",
+                        txt(env.lang, "Tür aranıyor", "Looking up genre"),
+                        done + 1,
+                        total.max(1)
+                    ),
                 );
             }
             ControlFlow::Continue(())

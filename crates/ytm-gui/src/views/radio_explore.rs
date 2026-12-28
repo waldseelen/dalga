@@ -8,6 +8,7 @@ use crate::flags::paint_country_flag;
 use crate::i18n::{Key, ResolvedLang, tr, txt};
 use crate::icons::Icon;
 use crate::media_source::MediaSource;
+use crate::notices::localize;
 use crate::player::{PlayerSnapshot, PlayerState};
 use crate::radio_state::RadioSubView;
 use crate::state::{AsyncState, WorkerCmd};
@@ -56,11 +57,11 @@ pub(crate) fn show_explore_view(
                 AsyncState::Loading(m) => {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label(RichText::new(m).color(pal.text_muted));
+                        ui.label(RichText::new(localize(lang, m)).color(pal.text_muted));
                     });
                 }
                 AsyncState::Failed(e) => {
-                    ui.label(RichText::new(e).color(pal.status_err));
+                    ui.label(RichText::new(localize(lang, e)).color(pal.status_err));
                     ui.add_space(tokens::SPACE_XS);
                     retry_tags = buttons::secondary(
                         ui,

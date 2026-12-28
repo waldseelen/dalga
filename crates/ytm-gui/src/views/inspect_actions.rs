@@ -177,7 +177,7 @@ pub fn handle_table_keyboard(
         selected_positions.clear();
         *kb_selection = false;
         *toast = Some(ToastState::staged(
-            format!("Staged -{cnt} track removal(s) via Delete key."),
+            format!("Added {cnt} removal(s) to Changes."),
             Some(eid),
         ));
     } else if down {
@@ -235,10 +235,10 @@ pub fn apply_row_outcome(
             Ok(n) => {
                 selected_positions.clear();
                 *toast = Some(if n == 0 {
-                    ToastState::info(true, "Order returned to baseline; no Sync moves needed.")
+                    ToastState::info(true, "The order is back to how it was; nothing to change.")
                 } else {
                     ToastState::staged(
-                        format!("Staged row drag ({n} LIS moves) in Sync."),
+                        format!("Added {n} move(s) to Changes."),
                         sync_queue.last_entry_id(),
                     )
                 });
@@ -248,28 +248,31 @@ pub fn apply_row_outcome(
     }
     if let Some((dest_id, dest_title, tracks, remove_source)) = outcome.batch_copy_move {
         let cnt = tracks.len();
-        let eid = sync_queue.push(StagedOp::AddTracks {
-            playlist_id: dest_id,
-            playlist_title: dest_title.clone(),
-            tracks: tracks.clone(),
-            allow_duplicates: false,
-        });
-        let last_eid = if remove_source {
-            sync_queue.push(StagedOp::RemoveTracks {
-                playlist_id: pl.id.clone(),
-                playlist_title: pl.title.clone(),
+        // One entry for a move: only songs that reach the target leave this playlist.
+        let eid = sync_queue.push(if remove_source {
+            StagedOp::MoveTracks {
+                source_playlist_id: pl.id.clone(),
+                source_playlist_title: pl.title.clone(),
+                target_playlist_id: dest_id,
+                target_playlist_title: dest_title.clone(),
                 tracks,
-            })
+            }
         } else {
-            eid
-        };
+            StagedOp::AddTracks {
+                playlist_id: dest_id,
+                playlist_title: dest_title.clone(),
+                tracks,
+                allow_duplicates: false,
+            }
+        });
         selected_positions.clear();
         *toast = Some(ToastState::staged(
-            format!(
-                "Staged {} ({cnt} track(s) -> '{dest_title}') in Sync.",
-                if remove_source { "Move" } else { "Copy" }
-            ),
-            Some(last_eid),
+            if remove_source {
+                format!("Added a move of {cnt} song(s) to '{dest_title}' to Changes.")
+            } else {
+                format!("Added {cnt} song(s) for '{dest_title}' to Changes.")
+            },
+            Some(eid),
         ));
     }
     if let Some(track) = outcome.remove_single {
@@ -279,7 +282,7 @@ pub fn apply_row_outcome(
             tracks: vec![track.clone()],
         });
         *toast = Some(ToastState::staged(
-            format!("Staged '-' '{}' in Sync.", track.title),
+            format!("Added the removal of '{}' to Changes.", track.title),
             Some(eid),
         ));
     }

@@ -3,14 +3,14 @@
 use std::sync::mpsc::Sender;
 
 use eframe::egui;
-use ytm_core::{FetchManifest, Playlist, PlaylistAccess};
+use ytm_core::{FetchManifest, Playlist, PlaylistAccess, PlaylistSummary};
 use ytm_ops::{DedupeConfig, DedupePlan, KeeperStrategy};
 
 use crate::i18n::{ResolvedLang, txt};
 use crate::icons::Icon;
 use crate::navigation::ToastState;
 use crate::playback_ops::PlayAction;
-use crate::state::{AsyncState, DedupeForm, WorkerCmd};
+use crate::state::{AsyncState, DedupeForm, GuiTab, WorkerCmd};
 use crate::sync_queue::{StagedOp, SyncQueue};
 use crate::tokens;
 use crate::views::buttons;
@@ -21,9 +21,11 @@ use crate::views::dedupe_controls::{keeper_label, show_filter_and_summary};
 use crate::views::dedupe_state::DedupeViewState;
 #[path = "dedupe_table.rs"]
 mod table;
+use crate::views::playlist_picker::PlaylistSource;
 use crate::views::tool_frame::{
     ToolFrameConfig, current_palette, empty_state, player_clearance, status_notice, tool_frame,
 };
+use crate::views::tool_labels;
 use table::render_results_table;
 
 const FP_SALT: &str = "dedupe_plan_fp";
@@ -32,6 +34,7 @@ pub struct DedupeViewCtx<'a> {
     pub lang: ResolvedLang,
     pub active_playlist: Option<&'a Playlist>,
     pub manifest: Option<&'a FetchManifest>,
+    pub playlists: &'a [PlaylistSummary],
     pub selected_playlist_id: Option<&'a str>,
     pub form: &'a mut DedupeForm,
     pub plan_state: &'a mut AsyncState<DedupePlan>,
@@ -41,7 +44,7 @@ pub struct DedupeViewCtx<'a> {
     pub cmd_tx: &'a Sender<WorkerCmd>,
 }
 
-pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
+pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> (Vec<PlayAction>, Option<String>) {
     let mut actions = Vec::new();
     let lang = ctx.lang;
     let pal = current_palette(ui);
@@ -72,15 +75,16 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
         ctx.ui_state.ensure_cache(plan);
     }
 
-    let target_text = ctx
-        .active_playlist
-        .map(|pl| format!("{} ({})", pl.title, pl.tracks.len()));
     let (loading, error) = match &*ctx.plan_state {
         AsyncState::Loading(m) => (Some(m.as_str()), None),
         AsyncState::Failed(e) => (None, Some(e.as_str())),
         _ => (None, None),
     };
-    let can_scan = ctx.selected_playlist_id.is_some() && !ctx.plan_state.is_loading();
+    let source = PlaylistSource {
+        id_salt: "dedupe_playlist",
+        playlists: ctx.playlists,
+        selected: ctx.selected_playlist_id,
+    };
     let mut stage_clicked = false;
     let mut pending_swap: Option<(usize, usize)> = None;
     let mut pending_toggle: Option<(usize, usize, bool)> = None;
@@ -88,15 +92,15 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
     let frame_cfg = ToolFrameConfig {
         id_salt: "tool_dedupe",
         max_width: tokens::CONTENT_MAX_PAGE,
-        title: txt(lang, "Tekrarları bul", "Find duplicates"),
+        title: GuiTab::Dedupe.label(lang),
         summary: txt(
             lang,
-            "YouTube Music'e dokunmadan aynı veya çok benzer şarkıları gruplayıp temizleme planı hazırlar.",
-            "Finds exact and near-duplicate tracks and previews a cleanup plan before anything changes.",
+            "Bir listede birden fazla kez bulunan şarkıları gösterir. Hangisinin kalacağını siz seçersiniz.",
+            "Shows songs that are in a playlist more than once. You choose which copy stays.",
         ),
-        target_label: target_text.as_deref(),
+        blocked: source.blocked(lang),
+        source: Some(source),
         primary_label: txt(lang, "Tekrarları tara", "Scan duplicates"),
-        primary_enabled: can_scan,
         loading,
         error,
         error_hint: txt(
@@ -119,6 +123,7 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
         &frame_cfg,
         |ui| {
             ui.spacing_mut().item_spacing.x = tokens::GAP_GROUPS;
+            ui.label(egui::RichText::new(txt(lang, "Hangisi kalsın", "Copy to keep")).small());
             egui::ComboBox::from_id_salt("dedupe_keep")
                 .selected_text(keeper_label(lang, form.keep))
                 .show_ui(ui, |ui| {
@@ -132,24 +137,36 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
                 });
             ui.checkbox(
                 &mut form.exact_only,
-                txt(lang, "Yalnızca birebir", "Exact only"),
+                txt(lang, "Yalnızca aynı video", "Same video only"),
             );
         },
         Some(|ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing.x = tokens::GAP_GROUPS;
             ui.add(egui::Slider::new(&mut form.threshold, 0.70..=1.0).text(txt(
                 lang,
-                "Benzerlik",
-                "Threshold",
+                "En az benzerlik",
+                "Minimum similarity",
             )));
-            ui.add(egui::DragValue::new(&mut form.duration_tol).suffix("s"));
+            ui.horizontal(|ui| {
+                let label = txt(lang, "İzin verilen süre farkı", "Allowed length difference");
+                ui.label(egui::RichText::new(label).small());
+                let suffix = txt(lang, " sn", " s");
+                ui.add_enabled(
+                    !form.ignore_duration,
+                    egui::DragValue::new(&mut form.duration_tol).suffix(suffix),
+                );
+            });
             ui.checkbox(
                 &mut form.ignore_duration,
-                txt(lang, "Süreyi yoksay", "Ignore duration"),
+                txt(lang, "Süreye bakma", "Ignore length"),
             );
             ui.checkbox(
                 &mut form.preserve_variants,
-                txt(lang, "Varyantları koru", "Preserve variants"),
+                txt(
+                    lang,
+                    "Canlı ve remix sürümleri ayrı say",
+                    "Treat live and remix versions as different",
+                ),
             );
         }),
         |ui| {
@@ -161,7 +178,7 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
                     txt(lang, "Henüz tarama yapılmadı", "No scan yet"),
                     txt(
                         lang,
-                        "Bir liste seçin ve Tekrarları tara düğmesine basın.",
+                        "Listeyi seçip Tekrarları tara düğmesine basın.",
                         "Pick a playlist and press Scan duplicates.",
                     ),
                 );
@@ -176,8 +193,8 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
                     txt(lang, "Tekrar bulunamadı", "No duplicates found"),
                     txt(
                         lang,
-                        "Bu liste temiz görünüyor. İsterseniz gelişmiş ayarlardan eşiği düşürebilirsiniz.",
-                        "This playlist looks clean. Lower the threshold in Advanced options to broaden the match.",
+                        "Bu liste temiz. Daha geniş arama için gelişmiş seçeneklerden benzerliği düşürebilirsiniz.",
+                        "This playlist is clean. Lower the similarity in Advanced options to search more widely.",
                     ),
                 );
                 player_clearance(ui);
@@ -190,8 +207,8 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
                     pal.status_warn,
                     txt(
                         lang,
-                        "Ayarlar veya taslak değişti — eklemek için yeniden tarayın.",
-                        "Options or draft changed — re-scan to add to changes.",
+                        "Liste veya seçenekler değişti. Devam etmek için yeniden tarayın.",
+                        "The playlist or options changed. Scan again to continue.",
                     ),
                 );
             } else if !editable && has_removals {
@@ -199,19 +216,7 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
                     ui,
                     Icon::Warn,
                     pal.status_err,
-                    if manifest_locked {
-                        txt(
-                            lang,
-                            "Liste eksik yüklendi — önce yenileyin.",
-                            "Fetch truncated/degraded — refresh playlist first.",
-                        )
-                    } else {
-                        txt(
-                            lang,
-                            "Salt-okunur veya Beğenilenler listesi — düzenleme kapalı.",
-                            "Read-only or Liked Music playlist — editing disabled.",
-                        )
-                    },
+                    tool_labels::not_editable(lang, manifest_locked),
                 );
             }
             show_filter_and_summary(ui, plan, ui_state, lang);
@@ -296,5 +301,5 @@ pub fn show(ui: &mut egui::Ui, ctx: DedupeViewCtx<'_>) -> Vec<PlayAction> {
     if let Some((cidx, midx, include)) = pending_toggle {
         ctx.ui_state.toggle_member_excluded(cidx, midx, include);
     }
-    actions
+    (actions, out.picked)
 }

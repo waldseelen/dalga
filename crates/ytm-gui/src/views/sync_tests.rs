@@ -4,6 +4,8 @@ use ytm_core::{MusicVideoType, Playlist, PlaylistPrivacy, Track, TrackAvailabili
 use super::*;
 use crate::contracts::AccentPalette;
 use crate::i18n::ResolvedLang;
+use crate::state::ConfirmedMutation;
+use crate::sync_queue::StagedOp;
 use crate::theme::Palette;
 use crate::views::tool_frame::stash_context;
 

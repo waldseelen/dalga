@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 
 use eframe::egui::{self, RichText};
-use ytm_core::{FetchManifest, Playlist, PlaylistAccess};
+use ytm_core::{FetchManifest, Playlist, PlaylistAccess, PlaylistSummary};
 use ytm_ops::TitleMatchMode;
 
 use crate::i18n::{ResolvedLang, txt};
@@ -12,13 +12,13 @@ use crate::icons::Icon;
 use crate::interaction::search_box_with_clear;
 use crate::navigation::ToastState;
 use crate::playback_ops::PlayAction;
-use crate::state::{AsyncState, WorkerCmd};
+use crate::state::{AsyncState, GuiTab, WorkerCmd};
 use crate::sync_queue::SyncQueue;
 use crate::tokens;
-use crate::views::smart_route_bulk::{
-    BulkTargetBucket, show_bulk_route_card, stage_bulk_transfers,
-};
-use crate::views::smart_route_drawer::{PendingTransfer, show_right_drawer, stage_transfer};
+use crate::views::playlist_picker::PlaylistSource;
+use crate::views::smart_route_bulk::show_bulk_route_card;
+use crate::views::smart_route_drawer::{PendingRoute, show_right_drawer};
+use crate::views::smart_route_stage::stage_routes;
 use crate::views::smart_route_state::{SmartRouteFilter, SmartRouteViewMode, SmartRouteViewState};
 use crate::views::smart_route_table::show_left_table;
 use crate::views::tool_frame::{
@@ -29,6 +29,8 @@ pub struct SmartRouteViewCtx<'a> {
     pub lang: ResolvedLang,
     pub active_playlist: Option<&'a Playlist>,
     pub manifest: Option<&'a FetchManifest>,
+    pub playlists: &'a [PlaylistSummary],
+    pub selected_playlist_id: Option<&'a str>,
     pub playlist_cache: &'a HashMap<String, Playlist>,
     pub state: &'a mut SmartRouteViewState,
     pub sync_queue: &'a mut SyncQueue,
@@ -36,7 +38,7 @@ pub struct SmartRouteViewCtx<'a> {
     pub cmd_tx: &'a Sender<WorkerCmd>,
 }
 
-pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
+pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> (Vec<PlayAction>, Option<String>) {
     let mut actions = Vec::new();
     let lang = ctx.lang;
     let pal = current_palette(ui);
@@ -49,29 +51,43 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
         .is_some_and(|p| p.access() == PlaylistAccess::EditableOwned)
         && !manifest_locked;
 
-    let target_label = ctx
-        .active_playlist
-        .map(|pl| format!("{} ({})", pl.title, pl.tracks.len()));
     let (loading_owned, error_owned) = match &ctx.state.plan_state {
         AsyncState::Loading(m) => (Some(m.clone()), None),
         AsyncState::Failed(e) => (None, Some(e.clone())),
         _ => (None, None),
     };
-    let can_scan = ctx.active_playlist.is_some()
-        && !ctx.state.plan_state.is_loading()
-        && (ctx.state.match_artist || ctx.state.match_album || ctx.state.match_title);
+    let source = PlaylistSource {
+        id_salt: "smart_route_playlist",
+        playlists: ctx.playlists,
+        selected: ctx.selected_playlist_id,
+    };
+    let blocked = source.blocked(lang).or_else(|| {
+        if ctx.active_playlist.is_none() {
+            Some(txt(
+                lang,
+                "Listenin şarkıları henüz yüklenmedi.",
+                "The songs of this playlist have not loaded yet.",
+            ))
+        } else if !(ctx.state.match_artist || ctx.state.match_album || ctx.state.match_title) {
+            Some(txt(
+                lang,
+                "Sanatçı, albüm veya şarkı adından en az birini seçin.",
+                "Choose at least one of artist, album or title.",
+            ))
+        } else {
+            None
+        }
+    });
     let has_plan = ctx.state.plan_state.data().is_some();
 
     let mut min_matches = ctx.state.min_matches;
-    let cur_min_matches = ctx.state.min_matches;
-    let mut picked_preset: Option<usize> = None;
     let mut match_artist = ctx.state.match_artist;
     let mut match_album = ctx.state.match_album;
     let mut match_title = ctx.state.match_title;
     let show_title_mode = ctx.state.match_title;
     let mut title_mode = ctx.state.title_mode;
-    let mut pending_transfer: Option<PendingTransfer> = None;
-    let mut pending_bulk: Option<(Vec<BulkTargetBucket>, ytm_ops::RouteActionKind)> = None;
+    let mut pending_route: Option<PendingRoute> = None;
+    let mut pending_bulk: Option<PendingRoute> = None;
 
     let frame_cfg = ToolFrameConfig {
         id_salt: "tool_smart_route",
@@ -80,21 +96,21 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
         } else {
             tokens::CONTENT_MAX_PAGE
         },
-        title: txt(lang, "Akıllı yönlendirme", "Smart route"),
+        title: GuiTab::SmartRoute.label(lang),
         summary: txt(
             lang,
-            "Kaynak listedeki şarkıları yerel önbellekteki diğer listelerle eşleştirip yönlendirme önerir (ağ isteği yok).",
-            "Matches tracks against your cached playlists locally and suggests where each track belongs (zero network calls).",
+            "Bir listedeki şarkıların diğer listelerinizden hangisine uyduğunu bulur. Uygun listeye taşıyabilir veya kopyalayabilirsiniz.",
+            "Finds which of your other playlists each song fits. You can then move or copy it there.",
         ),
-        target_label: target_label.as_deref(),
-        primary_label: txt(lang, "Kütüphaneyi tara", "Scan library"),
-        primary_enabled: can_scan,
+        blocked,
+        source: Some(source),
+        primary_label: txt(lang, "Uygun listeleri bul", "Find playlists"),
         loading: loading_owned.as_deref(),
         error: error_owned.as_deref(),
         error_hint: txt(
             lang,
-            "Kenar çubuğundan bir liste seçip yeniden tarayın.",
-            "Pick a source playlist in the sidebar and scan again.",
+            "Listeyi yenileyip yeniden deneyin.",
+            "Refresh the playlist and try again.",
         ),
     };
     let state = &mut *ctx.state;
@@ -106,44 +122,37 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
         |ui| {
             ui.spacing_mut().item_spacing.x = tokens::GAP_GROUPS;
             ui.horizontal(|ui| {
-                ui.label(RichText::new(txt(lang, "En az eşleşme:", "Min hits:")).small());
+                ui.label(
+                    RichText::new(txt(lang, "En az benzer şarkı", "Fewest similar songs")).small(),
+                );
                 ui.add(egui::DragValue::new(&mut min_matches).range(1..=50));
             });
             ui.checkbox(&mut match_artist, txt(lang, "Sanatçı", "Artist"));
             ui.checkbox(&mut match_album, txt(lang, "Albüm", "Album"));
-            ui.checkbox(&mut match_title, txt(lang, "Başlık", "Title"));
+            ui.checkbox(&mut match_title, txt(lang, "Şarkı adı", "Title"));
         },
-        Some(|ui: &mut egui::Ui| {
+        show_title_mode.then_some(|ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing.x = tokens::GAP_GROUPS;
-            for preset in [1usize, 2, 3] {
-                if ui
-                    .selectable_label(cur_min_matches == preset, format!(">={preset}"))
-                    .clicked()
-                {
-                    picked_preset = Some(preset);
-                }
-            }
-            if show_title_mode {
-                egui::ComboBox::from_id_salt("sr_title_mode")
-                    .selected_text(match title_mode {
-                        TitleMatchMode::ExactNormalized => {
-                            txt(lang, "Birebir / varyant", "Exact / variant")
-                        }
-                        TitleMatchMode::LooseFuzzy => txt(lang, "Benzer (fuzzy)", "Loose fuzzy"),
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut title_mode,
-                            TitleMatchMode::ExactNormalized,
-                            txt(lang, "Birebir / varyant", "Exact / variant"),
-                        );
-                        ui.selectable_value(
-                            &mut title_mode,
-                            TitleMatchMode::LooseFuzzy,
-                            txt(lang, "Benzer (fuzzy)", "Loose fuzzy"),
-                        );
-                    });
-            }
+            ui.label(
+                RichText::new(txt(lang, "Şarkı adı nasıl eşleşsin", "How titles match")).small(),
+            );
+            egui::ComboBox::from_id_salt("sr_title_mode")
+                .selected_text(match title_mode {
+                    TitleMatchMode::ExactNormalized => txt(lang, "Aynı ad", "Same title"),
+                    TitleMatchMode::LooseFuzzy => txt(lang, "Benzer ad", "Similar title"),
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut title_mode,
+                        TitleMatchMode::ExactNormalized,
+                        txt(lang, "Aynı ad", "Same title"),
+                    );
+                    ui.selectable_value(
+                        &mut title_mode,
+                        TitleMatchMode::LooseFuzzy,
+                        txt(lang, "Benzer ad", "Similar title"),
+                    );
+                });
         }),
         |ui| {
             if state.plan_state.data().is_none() {
@@ -151,11 +160,11 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
                     ui,
                     &pal,
                     Icon::GitCompare,
-                    txt(lang, "Yerel tarama yapılmadı", "No scan yet"),
+                    txt(lang, "Henüz tarama yapılmadı", "No scan yet"),
                     txt(
                         lang,
-                        "Eşleşen hedef listeleri görmek için Kütüphaneyi tara düğmesine basın.",
-                        "Press Scan library to discover matching playlists locally.",
+                        "Listeyi seçip Uygun listeleri bul düğmesine basın. Yalnızca Dalga'nın daha önce yüklediği listelere bakılır.",
+                        "Choose a playlist and press Find playlists. Only playlists Dalga has already loaded are checked.",
                     ),
                 );
                 player_clearance(ui);
@@ -183,7 +192,7 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
                                 source_editable,
                                 lang,
                                 &mut actions,
-                                &mut pending_transfer,
+                                &mut pending_route,
                             );
                         },
                     );
@@ -207,7 +216,7 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
                                         source_editable,
                                         manifest_locked,
                                         lang,
-                                        &mut pending_transfer,
+                                        &mut pending_route,
                                     );
                                 });
                         },
@@ -222,7 +231,7 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
                         source_editable,
                         lang,
                         &mut actions,
-                        &mut pending_transfer,
+                        &mut pending_route,
                     );
                 });
                 ui.separator();
@@ -232,7 +241,7 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
                     source_editable,
                     manifest_locked,
                     lang,
-                    &mut pending_transfer,
+                    &mut pending_route,
                 );
             }
             player_clearance(ui);
@@ -240,7 +249,7 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
         |_ui| {},
     );
 
-    ctx.state.min_matches = picked_preset.unwrap_or(min_matches);
+    ctx.state.min_matches = min_matches;
     ctx.state.match_artist = match_artist;
     ctx.state.match_album = match_album;
     ctx.state.match_title = match_title;
@@ -252,39 +261,33 @@ pub fn show(ui: &mut egui::Ui, ctx: SmartRouteViewCtx<'_>) -> Vec<PlayAction> {
         ctx.state.plan_state = AsyncState::Loading(
             txt(
                 lang,
-                "Yerel kütüphane taranıyor…",
-                "Scanning local library…",
+                "Uygun listeler aranıyor…",
+                "Looking for playlists that fit…",
             )
             .to_string(),
         );
         let _ = ctx.cmd_tx.send(WorkerCmd::PlanSmartRoute {
+            playlist_id: ctx.selected_playlist_id.unwrap_or(&pl.id).to_string(),
             source: pl.clone(),
             config: ctx.state.to_config(),
         });
     }
-    if let Some((buckets, action)) = pending_bulk {
-        stage_bulk_transfers(
+    let bulk = pending_bulk.is_some();
+    if let Some((requests, action)) = pending_bulk.or(pending_route) {
+        stage_routes(
             ctx.state.plan_state.data(),
             ctx.playlist_cache,
-            buckets,
+            &requests,
             action,
             ctx.sync_queue,
             ctx.toast,
             lang,
         );
-        ctx.state.checked_source_indices.clear();
+        if bulk {
+            ctx.state.checked_source_indices.clear();
+        }
     }
-    if let Some(req) = pending_transfer {
-        stage_transfer(
-            ctx.state.plan_state.data(),
-            ctx.playlist_cache,
-            req,
-            ctx.sync_queue,
-            ctx.toast,
-            lang,
-        );
-    }
-    actions
+    (actions, out.picked)
 }
 
 fn show_filter_bar(
@@ -297,8 +300,6 @@ fn show_filter_bar(
         (
             p.target_playlists_scanned,
             p.matched_track_count,
-            p.multi_target_track_count,
-            p.already_in_target_track_count,
             p.tracks.len(),
         )
     });
@@ -308,7 +309,7 @@ fn show_filter_bar(
             ui,
             "smart_route_search",
             &mut state.search_query,
-            txt(lang, "Ara...", "Search..."),
+            txt(lang, "Ara…", "Search…"),
             180.0,
             false,
         );
@@ -317,11 +318,11 @@ fn show_filter_bar(
             (SmartRouteFilter::All, txt(lang, "Tümü", "All")),
             (
                 SmartRouteFilter::MultiTarget,
-                txt(lang, "Çoklu", "Multi-target"),
+                txt(lang, "Birden çok öneri", "Several suggestions"),
             ),
             (
                 SmartRouteFilter::AlreadyInTarget,
-                txt(lang, "Hedefte var", "In target"),
+                txt(lang, "Zaten orada", "Already there"),
             ),
             (
                 SmartRouteFilter::Unmatched,
@@ -332,15 +333,16 @@ fn show_filter_bar(
                 state.filter = flt;
             }
         }
+        ui.separator();
         for (mode, label) in [
             (SmartRouteViewMode::Tracks, txt(lang, "Şarkılar", "Tracks")),
             (
                 SmartRouteViewMode::GroupArtist,
-                txt(lang, "Sanatçı", "By artist"),
+                txt(lang, "Sanatçıya göre", "By artist"),
             ),
             (
                 SmartRouteViewMode::GroupAlbum,
-                txt(lang, "Albüm", "By album"),
+                txt(lang, "Albüme göre", "By album"),
             ),
         ] {
             if ui
@@ -351,15 +353,20 @@ fn show_filter_bar(
             }
         }
     });
-    if let Some((scanned, matched, multi, already, total)) = summary {
+    if let Some((scanned, matched, total)) = summary {
         ui.label(
-            RichText::new(format!(
-                "{}: {scanned} · {}: {matched}/{total} · {}: {multi} · {}: {already}",
-                txt(lang, "Taranan", "Scanned"),
-                txt(lang, "Eşleşen", "Matched"),
-                txt(lang, "Çoklu", "Multi"),
-                txt(lang, "Hedefte", "In target")
-            ))
+            RichText::new(match lang {
+                ResolvedLang::Tr => {
+                    format!(
+                        "{scanned} listeye bakıldı · {total} şarkıdan {matched} için yer bulundu"
+                    )
+                }
+                ResolvedLang::En => {
+                    format!(
+                        "{scanned} playlists checked · a place found for {matched} of {total} songs"
+                    )
+                }
+            })
             .small()
             .color(pal.text_subtle),
         );

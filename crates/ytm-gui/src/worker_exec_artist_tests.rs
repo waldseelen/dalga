@@ -120,6 +120,7 @@ async fn artist_harvest_sync_snapshots_before_post_and_reads_back() {
         ConfirmedMutation::ExecuteSync { entries },
         &tx,
         &ctx,
+        crate::i18n::ResolvedLang::En,
     )
     .await;
     assert!(res.is_ok());
@@ -194,6 +195,7 @@ async fn artist_harvest_aborts_before_post_when_snapshot_fails() {
         },
         &tx,
         &ctx,
+        crate::i18n::ResolvedLang::En,
     )
     .await;
     assert!(res.is_err());
@@ -236,6 +238,7 @@ async fn quick_add_stages_addtracks_with_allow_duplicates_false() {
         },
         &tx,
         &ctx,
+        crate::i18n::ResolvedLang::En,
     )
     .await;
     assert!(res.is_ok());

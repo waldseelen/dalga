@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
 use crate::contracts::{StatusCategory, StatusMessage, StatusPriority};
+use crate::i18n::ResolvedLang;
 
 pub const HISTORY_CAP: usize = 50;
 pub const ACTION_RESULT_TTL_MS: u64 = 5_000;
@@ -32,6 +33,7 @@ pub struct StatusBus {
     active: Vec<StatusMessage>,
     history: VecDeque<StatusMessage>,
     next_id: u64,
+    lang: ResolvedLang,
 }
 
 impl StatusBus {
@@ -40,8 +42,13 @@ impl StatusBus {
         Self::default()
     }
 
+    /// The language new messages are shown in.
+    pub fn set_lang(&mut self, lang: ResolvedLang) {
+        self.lang = lang;
+    }
+
     fn push_spec(&mut self, mut spec: StatusMessage) -> u64 {
-        spec.text = presentable(&spec.text);
+        spec.text = presentable(&crate::notices::localize(self.lang, &spec.text));
         let same = |m: &StatusMessage| {
             m.text == spec.text && m.is_error == spec.is_error && m.undo_entry_id.is_none()
         };

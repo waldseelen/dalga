@@ -5,6 +5,35 @@ All notable changes to **Dalga** (`ytm-architect`) are documented in this file.
 
 ## [Unreleased]
 
+## [v0.12.0] — 2026-12-28
+
+### Added
+
+- System Check detects installed runtime tools and checks for newer stable versions on first launch, when opened, and when rechecked.
+- The account control beside Settings shows sign-in status and asks for confirmation before reconnecting an active session.
+- Every Studio tool has its own playlist picker, and a button that cannot be pressed yet says why.
+- Studio says so when a playlist is already in order, has no problems, or a comparison finds nothing.
+
+### Changed
+
+- Studio uses plain words in Turkish and English: results, pending changes, the confirmation dialog, notices and progress. Technical data moved under Details. Tabs and page titles now share one name.
+- The delete question, the playlist menu in the sidebar, the drop menu and the Organizer's questions are in plain Turkish and English.
+- Smart route has the same buttons and cards as the other tools.
+- Notices, errors, progress lines, the command list (`Ctrl+K`), the playlist details dialog, System Check, download and quality choices follow the interface language. Before, many were English in the Turkish interface. Technical details passed on from other tools can still be English.
+- Notices use plain words instead of "Staged … in Sync". The command list finds a command by its Turkish or English name.
+
+### Fixed
+
+- **Songs could be lost when moving them.** If YouTube Music refused some songs of a move, or a song was unavailable, it was still removed from the old playlist. Now only songs that reached the new playlist are removed.
+- "Move to Playlist" in the track menu of a playlist page had the same defect and has the same fix.
+- Lyric lines keep their order when a music video leaves out part of the album version.
+- A Smart route move is one pending change. Before, its two halves could be undone or applied separately. Songs the target already has in another version are listed as their own removal.
+- Split by genre with Move is one change per genre. Songs leave the old playlist only after they are seen in the new one.
+- Smart route no longer suggests playlists you cannot edit, Liked Music included.
+- A Studio result that arrives after you switch playlists is dropped instead of appearing under the wrong one.
+- Dedupe includes a playlist picker so Scan duplicates can be enabled directly from the tool.
+- Dalga comes to the foreground and shows a green confirmation after a YouTube Music session is successfully imported or reconnected. An expired session can open the browser in one click.
+
 ## [v0.11.0] — 2026-12-27
 
 ### Added

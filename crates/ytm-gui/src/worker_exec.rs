@@ -14,6 +14,7 @@ use ytm_store::{
 };
 
 use crate::auth_store::{load_credentials_secure, write_mpv_cookie_jar};
+use crate::i18n::ResolvedLang;
 use crate::state::{ConfirmedMutation, GuiAppConfig, MutationPolicy, WorkerEvent};
 use crate::sync_queue::{StagedEntry, StagedOp};
 
@@ -194,13 +195,14 @@ pub async fn run_confirmed_mutation<C: InnerTubeClientTrait>(
     mutation: ConfirmedMutation,
     tx: &Sender<WorkerEvent>,
     ctx: &egui::Context,
+    lang: ResolvedLang,
 ) -> Result<(String, Vec<String>)> {
     match mutation {
         ConfirmedMutation::RestoreSnapshot { snapshot_id } => {
             execute_restore_snapshot(client, store, &snapshot_id).await
         }
         ConfirmedMutation::ExecuteSync { entries } => {
-            worker_sync::execute_sync_queue(client, store, &entries, tx, ctx).await
+            worker_sync::execute_sync_queue(client, store, &entries, (tx, lang), ctx).await
         }
         ConfirmedMutation::DeletePlaylist {
             playlist_id,

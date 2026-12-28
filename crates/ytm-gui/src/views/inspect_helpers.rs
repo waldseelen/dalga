@@ -12,7 +12,7 @@ use crate::sync_queue::{StagedOp, SyncQueue};
 use crate::theme::Palette;
 use crate::tokens;
 use crate::views::buttons;
-use crate::views::inspect_sort::sort_column_label;
+use crate::views::inspect_sort::sort_column_label_lang;
 pub use crate::views::inspect_sort::sort_tracks_slice;
 
 #[path = "inspect_stage.rs"]
@@ -202,9 +202,9 @@ pub(crate) fn show_selection_bar(
         selected_positions.clear();
         *kb_selection = false;
         let msg = if unliked {
-            format!("Staged {cnt} unlike(s) to remove from Liked Music in Sync.")
+            format!("Added {cnt} unlike(s) to Changes.")
         } else {
-            format!("Staged -{cnt} track removal(s) in Sync.")
+            format!("Added {cnt} removal(s) to Changes.")
         };
         *toast = Some(ToastState::staged(msg, eid));
     }
@@ -253,7 +253,7 @@ pub(crate) fn show_sort_stage_bar(
                     egui::RichText::new(format!(
                         "{}: {} ({dir_label})",
                         txt(lang, "Sıralama önizleme", "Order Preview"),
-                        sort_column_label(sort_state.column)
+                        sort_column_label_lang(sort_state.column, lang)
                     ))
                     .font(egui::FontId::proportional(tokens::FONT_SMALL))
                     .color(pal.text_muted),
@@ -298,9 +298,7 @@ pub(crate) fn show_sort_stage_bar(
                                     Ok(n) => {
                                         *sort_state = InspectSortState::default();
                                         *toast = Some(ToastState::staged(
-                                            format!(
-                                                "Staged {n} LIS move(s) — open pending changes to apply."
-                                            ),
+                                            format!("Added {n} move(s) to Changes."),
                                             sync_queue.last_entry_id(),
                                         ));
                                     }

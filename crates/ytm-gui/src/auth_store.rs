@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::Stdio;
 
+use crate::i18n::{ResolvedLang, txt};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use ytm_core::AuthCredentials;
@@ -25,11 +26,19 @@ impl AudioQuality {
     pub const ALL: [Self; 3] = [Self::AutoPremium, Self::BalancedOpus, Self::DataSaver];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self, lang: ResolvedLang) -> &'static str {
         match self {
-            Self::AutoPremium => "Auto (Premium 256k AAC / Opus)",
-            Self::BalancedOpus => "Balanced (160k Opus)",
-            Self::DataSaver => "Data Saver (<= 96 kbps)",
+            Self::AutoPremium => txt(
+                lang,
+                "Otomatik (Premium 256k AAC / Opus)",
+                "Auto (Premium 256k AAC / Opus)",
+            ),
+            Self::BalancedOpus => txt(lang, "Dengeli (160k Opus)", "Balanced (160k Opus)"),
+            Self::DataSaver => txt(
+                lang,
+                "Veri tasarrufu (<= 96 kbps)",
+                "Data Saver (<= 96 kbps)",
+            ),
         }
     }
 

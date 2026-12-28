@@ -9,6 +9,7 @@ use ytm_ops::{SortField, plan_dedupe, plan_set_op, plan_smart_route, plan_sort};
 
 use ytm_store::SnapshotStore;
 
+use crate::i18n::{resolve_lang, txt};
 use crate::state::{ConfirmedMutation, WorkerCmd, WorkerEvent};
 use crate::worker::BackendState;
 use crate::worker_exec::{emit_progress, load_playlist, run_confirmed_mutation};
@@ -24,13 +25,17 @@ pub(crate) async fn handle_background_job(
     tx: &Sender<WorkerEvent>,
     ctx: &egui::Context,
 ) -> Option<WorkerCmd> {
+    let lang = resolve_lang(state.config.ui_lang);
     match cmd {
         WorkerCmd::PlanDedupe {
             playlist_id,
             config,
         } => {
             let Some(client) = state.client.as_ref().map(Arc::clone) else {
-                let _ = tx.send(WorkerEvent::DedupePlanned(Err(NOT_SIGNED_IN.to_string())));
+                let _ = tx.send(WorkerEvent::DedupePlanned(
+                    playlist_id,
+                    Err(NOT_SIGNED_IN.to_string()),
+                ));
                 return None;
             };
             let tx = tx.clone();
@@ -42,12 +47,16 @@ pub(crate) async fn handle_background_job(
                 }
                 .await
                 .map_err(|e| e.to_string());
-                let _ = tx.send(WorkerEvent::DedupePlanned(res));
+                let _ = tx.send(WorkerEvent::DedupePlanned(playlist_id, res));
                 ctx.request_repaint();
             });
             None
         }
-        WorkerCmd::PlanSmartRoute { source, config } => {
+        WorkerCmd::PlanSmartRoute {
+            playlist_id,
+            source,
+            config,
+        } => {
             let store = Arc::clone(&state.store);
             let tx = tx.clone();
             let ctx = ctx.clone();
@@ -59,14 +68,17 @@ pub(crate) async fn handle_background_job(
                 .await
                 .map_err(|e| e.to_string())
                 .and_then(|inner| inner.map_err(|e| e.to_string()));
-                let _ = tx.send(WorkerEvent::SmartRoutePlanned(res));
+                let _ = tx.send(WorkerEvent::SmartRoutePlanned(playlist_id, res));
                 ctx.request_repaint();
             });
             None
         }
         WorkerCmd::PlanSort { playlist_id, spec } => {
             let Some(client) = state.client.as_ref().map(Arc::clone) else {
-                let _ = tx.send(WorkerEvent::SortPlanned(Err(NOT_SIGNED_IN.to_string())));
+                let _ = tx.send(WorkerEvent::SortPlanned(
+                    playlist_id,
+                    Err(NOT_SIGNED_IN.to_string()),
+                ));
                 return None;
             };
             let (job_id, cancel) = state.allocate_job();
@@ -77,7 +89,7 @@ pub(crate) async fn handle_background_job(
             let ctx = ctx.clone();
             let _ = tx.send(WorkerEvent::JobStarted {
                 job_id,
-                label: "Sort LIS".to_string(),
+                label: txt(lang, "Sıra hazırlanıyor", "Preparing order").to_string(),
             });
             tokio::spawn(async move {
                 let res = async {
@@ -94,7 +106,7 @@ pub(crate) async fn handle_background_job(
                         let total = pl.tracks.len().max(1);
                         for (idx, t) in pl.tracks.iter().enumerate() {
                             if cancel.load(Ordering::Relaxed) {
-                                anyhow::bail!("Sort enrichment cancelled by user.");
+                                anyhow::bail!("{}", txt(lang, "Durduruldu.", "Stopped."));
                             }
                             if idx % 5 == 0 {
                                 emit_progress(
@@ -102,7 +114,11 @@ pub(crate) async fn handle_background_job(
                                     &ctx,
                                     idx,
                                     total,
-                                    format!("Enriching {}/{total}...", idx + 1),
+                                    format!(
+                                        "{} {}/{total}",
+                                        txt(lang, "Tür aranıyor", "Looking up genre"),
+                                        idx + 1
+                                    ),
                                 );
                             }
                             let meta = svc.enrich_track(t).await?;
@@ -116,7 +132,7 @@ pub(crate) async fn handle_background_job(
                 }
                 .await
                 .map_err(|e| e.to_string());
-                let _ = tx.send(WorkerEvent::SortPlanned(res));
+                let _ = tx.send(WorkerEvent::SortPlanned(playlist_id, res));
                 let _ = tx.send(WorkerEvent::JobEnded(job_id));
                 ctx.request_repaint();
             });
@@ -153,7 +169,10 @@ pub(crate) async fn handle_background_job(
             find_official,
         } => {
             let Some(client) = state.client.as_ref().map(Arc::clone) else {
-                let _ = tx.send(WorkerEvent::HealthScanned(Err(NOT_SIGNED_IN.to_string())));
+                let _ = tx.send(WorkerEvent::HealthScanned(
+                    playlist_id,
+                    Err(NOT_SIGNED_IN.to_string()),
+                ));
                 return None;
             };
             let (job_id, _cancel) = state.allocate_job();
@@ -161,14 +180,20 @@ pub(crate) async fn handle_background_job(
             let ctx = ctx.clone();
             let _ = tx.send(WorkerEvent::JobStarted {
                 job_id,
-                label: "Health Scan".to_string(),
+                label: txt(lang, "Liste kontrol ediliyor", "Checking playlist").to_string(),
             });
             tokio::spawn(async move {
-                let res =
-                    scan_health_inner(client.as_ref(), &playlist_id, find_official, &tx, &ctx)
-                        .await
-                        .map_err(|e| e.to_string());
-                let _ = tx.send(WorkerEvent::HealthScanned(res));
+                let res = scan_health_inner(
+                    client.as_ref(),
+                    &playlist_id,
+                    find_official,
+                    lang,
+                    &tx,
+                    &ctx,
+                )
+                .await
+                .map_err(|e| e.to_string());
+                let _ = tx.send(WorkerEvent::HealthScanned(playlist_id, res));
                 let _ = tx.send(WorkerEvent::JobEnded(job_id));
                 ctx.request_repaint();
             });
@@ -180,9 +205,10 @@ pub(crate) async fn handle_background_job(
             custom_genres_path,
         } => {
             let Some(client) = state.client.as_ref().map(Arc::clone) else {
-                let _ = tx.send(WorkerEvent::GenreSplitPlanned(Err(
-                    "not authenticated".to_string()
-                )));
+                let _ = tx.send(WorkerEvent::GenreSplitPlanned(
+                    playlist_id,
+                    Err(NOT_SIGNED_IN.to_string()),
+                ));
                 return None;
             };
             let (job_id, cancel) = state.allocate_job();
@@ -192,12 +218,13 @@ pub(crate) async fn handle_background_job(
                 enrich_cfg: state.config.enrichment.clone(),
                 tx: tx.clone(),
                 ctx: ctx.clone(),
+                lang,
             };
             let tx = tx.clone();
             let ctx = ctx.clone();
             let _ = tx.send(WorkerEvent::JobStarted {
                 job_id,
-                label: "Genre Enrichment".to_string(),
+                label: txt(lang, "Türler aranıyor", "Looking up genres").to_string(),
             });
             tokio::spawn(async move {
                 let res = plan_genre_split_inner(
@@ -210,7 +237,7 @@ pub(crate) async fn handle_background_job(
                 )
                 .await
                 .map_err(|e| e.to_string());
-                let _ = tx.send(WorkerEvent::GenreSplitPlanned(res));
+                let _ = tx.send(WorkerEvent::GenreSplitPlanned(playlist_id, res));
                 let _ = tx.send(WorkerEvent::JobEnded(job_id));
                 ctx.request_repaint();
             });
@@ -235,13 +262,15 @@ pub(crate) fn spawn_execute_mutation(
         });
         return;
     };
+    let lang = resolve_lang(state.config.ui_lang);
     let store = Arc::clone(&state.store);
     let mlock = Arc::clone(&state.mutation_lock);
     let tx = tx.clone();
     let ctx = ctx.clone();
     tokio::spawn(async move {
         let _guard = mlock.lock().await;
-        let event = match run_confirmed_mutation(client.as_ref(), &store, mutation, &tx, &ctx).await
+        let event = match run_confirmed_mutation(client.as_ref(), &store, mutation, &tx, &ctx, lang)
+            .await
         {
             Ok((message, reload_ids)) => WorkerEvent::MutationFinished {
                 ok: true,
@@ -250,7 +279,7 @@ pub(crate) fn spawn_execute_mutation(
             },
             Err(e) => WorkerEvent::MutationFinished {
                 ok: false,
-                message: format!("Sync error: {e}"),
+                message: format!("{}: {e}", txt(lang, "Gönderilemedi", "Could not send")),
                 reload_ids: Vec::new(),
             },
         };

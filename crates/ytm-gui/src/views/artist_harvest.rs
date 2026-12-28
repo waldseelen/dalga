@@ -87,7 +87,7 @@ pub fn stage_artist_harvest(
 ) -> Result<usize, String> {
     let plan = plan_artist_harvest(harvest, existing, config);
     if plan.tracks.is_empty() {
-        return Err("No new tracks to stage after filters and duplicate removal.".to_string());
+        return Err("No new songs to add after the filters and duplicates.".to_string());
     }
     let count = plan.track_count();
     match target {
@@ -97,7 +97,7 @@ pub fn stage_artist_harvest(
             }
             queue.push(StagedOp::CreatePlaylist {
                 title: title.trim().to_string(),
-                description: format!("All of Artist harvest: {}", harvest.artist_name),
+                description: format!("Dalga: {}", harvest.artist_name),
                 privacy: ytm_core::PlaylistPrivacy::Private,
                 tracks: plan.tracks,
             });
@@ -287,7 +287,7 @@ pub fn show_artist_harvest_modal(
             .wrap(),
         );
         if let Some(err) = &state.error {
-            ui.colored_label(pal.status_err, err);
+            ui.colored_label(pal.status_err, crate::notices::localize(lang, err));
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = tokens::GAP_BUTTONS;
@@ -326,7 +326,7 @@ pub fn show_artist_harvest_modal(
             Ok(count) => {
                 *toast = Some(ToastState::info(
                     true,
-                    format!("Added {count} harvested track(s) to Changes."),
+                    format!("Added {count} song(s) to Changes."),
                 ));
                 close = true;
             }

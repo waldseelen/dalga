@@ -48,11 +48,7 @@ pub const fn tab_after_playlist_pick(tab: GuiTab) -> GuiTab {
 #[must_use]
 pub fn studio_item_label(tab: GuiTab, lang: ResolvedLang, sync_len: usize) -> String {
     match tab {
-        GuiTab::Sync if sync_len > 0 => {
-            format!("{} ({sync_len})", txt(lang, "Değişiklikler", "Changes"))
-        }
-        GuiTab::Sync => txt(lang, "Değişiklikler", "Changes").to_string(),
-        GuiTab::Snapshots => txt(lang, "Yedekler", "Backups").to_string(),
+        GuiTab::Sync if sync_len > 0 => format!("{} ({sync_len})", tab.label(lang)),
         other => other.label(lang).to_string(),
     }
 }

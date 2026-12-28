@@ -83,9 +83,12 @@ pub(super) fn show_job_rows(
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = tokens::SPACE_MD;
                                     ui.label(
-                                        RichText::new(job.spec.preset.label())
-                                            .small()
-                                            .color(pal.text_subtle),
+                                        RichText::new(crate::notices::localize(
+                                            lang,
+                                            &job.spec.preset.label(),
+                                        ))
+                                        .small()
+                                        .color(pal.text_subtle),
                                     );
                                     render_job_status(ui, lang, pal, &job.state);
                                 });
@@ -189,7 +192,12 @@ fn render_job_status(ui: &mut egui::Ui, lang: ResolvedLang, pal: &Palette, state
         }
         JobState::Failed { message, .. } => {
             ui.add(
-                egui::Label::new(RichText::new(message).small().color(pal.status_err)).truncate(),
+                egui::Label::new(
+                    RichText::new(crate::notices::localize(lang, message))
+                        .small()
+                        .color(pal.status_err),
+                )
+                .truncate(),
             );
         }
         JobState::Cancelled => {

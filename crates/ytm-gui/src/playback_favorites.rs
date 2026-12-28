@@ -24,7 +24,6 @@ pub(crate) fn handle_toggle_like(
     let next_liked = !play_queue.is_liked(&track.video_id);
     match policy {
         MutationPolicy::StrictLock => {
-            let verb = if next_liked { "Like" } else { "Unlike" };
             let title = track.title.clone();
             let eid = sync_queue.push(StagedOp::SetLikeStatus {
                 video_id: track.video_id,
@@ -32,7 +31,11 @@ pub(crate) fn handle_toggle_like(
                 liked: next_liked,
             });
             *toast = Some(ToastState::staged(
-                format!("Staged {verb} '{title}' in Sync (StrictLock)."),
+                if next_liked {
+                    format!("Added to Changes: like '{title}'.")
+                } else {
+                    format!("Added to Changes: unlike '{title}'.")
+                },
                 Some(eid),
             ));
         }

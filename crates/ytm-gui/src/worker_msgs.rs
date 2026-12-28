@@ -60,6 +60,7 @@ pub enum WorkerCmd {
         config: DedupeConfig,
     },
     PlanSmartRoute {
+        playlist_id: String,
         source: Playlist,
         config: SmartRouteConfig,
     },

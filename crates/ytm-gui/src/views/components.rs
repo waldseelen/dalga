@@ -159,6 +159,10 @@ pub fn post_preview_meta(op: &StagedOp, chunk_size: usize) -> (&'static str, usi
             chunks(tracks.len()) * 2,
         ),
         StagedOp::Reorder { moves, .. } => ("POST browse/edit_playlist", chunks(moves.len())),
+        StagedOp::MoveToNewPlaylist { tracks, .. } => (
+            "POST playlist/create + browse/edit_playlist",
+            1 + tracks.len().saturating_sub(cs).div_ceil(cs) + chunks(tracks.len()),
+        ),
         StagedOp::CreatePlaylist { tracks, .. } => (
             "POST playlist/create (+chunks)",
             1 + tracks.len().saturating_sub(cs).div_ceil(cs),

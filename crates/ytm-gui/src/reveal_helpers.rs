@@ -6,7 +6,7 @@ use ytm_core::{ArtistRef, BrowsePage};
 
 use crate::app::YtmGuiApp;
 use crate::local_state::LocalSubView;
-use crate::media_source::{MediaSource, PlayableItem};
+use crate::media_source::{LOCAL_FILE_ARTIST, MediaSource, PlayableItem};
 use crate::play_origin::{EntryKey, ListOrigin, PlayOrigin};
 use crate::playback_ops::open_browse_target;
 use crate::radio_state::RadioSubView;
@@ -154,7 +154,7 @@ pub(super) fn open_local_link(
                     .artists
                     .first()
                     .map(|a| a.name.trim())
-                    .filter(|n| !n.is_empty() && *n != "Local File");
+                    .filter(|n| !n.is_empty() && !LOCAL_FILE_ARTIST.contains(n));
                 let matched = if let Some(hint) = artist_hint {
                     app.local_lib.tracks.iter().find(|t| {
                         local_names_match(&t.album, &al.name) && local_names_match(&t.artist, hint)
@@ -187,7 +187,7 @@ pub(super) fn open_local_link(
                 .artists
                 .get(idx)
                 .map(|a| a.name.trim())
-                .filter(|n| !n.is_empty() && *n != "Local File");
+                .filter(|n| !n.is_empty() && !LOCAL_FILE_ARTIST.contains(n));
             if let Some(artist) = name {
                 app.local_lib.sub_view = LocalSubView::Artists;
                 app.local_lib.filter = artist.to_string();

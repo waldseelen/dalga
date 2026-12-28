@@ -174,6 +174,37 @@ fn a_second_connect_press_is_ignored_and_a_new_attempt_drops_old_errors() {
 }
 
 #[test]
+fn a_verified_import_announces_first_sign_in_and_reconnection() {
+    for (previous, expected) in [
+        (AsyncState::Idle, "Session imported: Tester"),
+        (expired(), "Reconnected: Tester"),
+        (AsyncState::Ready(status()), "Reconnected: Tester"),
+    ] {
+        let (mut app, _cmd_rx, evt_tx) = app();
+        app.gui_config.ui_lang = crate::contracts::UiLang::En;
+        app.session = previous;
+        app.on_connect_progress(ConnectStage::Verifying);
+        assert!(
+            app.status_bus
+                .current(app.now_ms())
+                .is_none_or(|notice| notice.category != StatusCategory::Auth)
+        );
+        evt_tx
+            .send(WorkerEvent::AuthImported(status()))
+            .expect("send");
+        app.drain_events();
+        assert_eq!(app.account_view(), AccountView::Connected);
+        assert_eq!(app.connect_stage, Some(ConnectStage::Done));
+        let notice = app
+            .status_bus
+            .current(app.now_ms())
+            .expect("success notice");
+        assert!(!notice.is_error);
+        assert_eq!(notice.text, expected);
+    }
+}
+
+#[test]
 fn a_connect_error_expires_and_never_outlives_a_success() {
     let (mut app, _cmd_rx, evt_tx) = app();
     fail_connect(&mut app, &evt_tx);

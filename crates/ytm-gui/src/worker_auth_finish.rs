@@ -19,9 +19,9 @@ pub(crate) async fn finish_auth_import(
     state: &mut BackendState,
     res: anyhow::Result<(InnerTubeClient<ReqwestTransport>, ytm_core::SessionStatus)>,
     preferred_browser: Option<crate::worker_auth::BrowserKind>,
-    ok_msg: String,
     err_prefix: &str,
     tx: &Sender<WorkerEvent>,
+    ctx: &eframe::egui::Context,
 ) {
     match res {
         Ok((client, status)) => {
@@ -34,10 +34,8 @@ pub(crate) async fn finish_auth_import(
                 crate::worker_config::save_config(&state.paths, &state.config, tx);
             }
             crate::worker::emit_audio_config(state, tx);
-            let signed_in = status.account_name.clone();
-            let _ = tx.send(WorkerEvent::SessionLoaded(Ok(status)));
-            send_stage(tx, ConnectStage::Done);
-            send_notice(tx, true, signed_in_message(&ok_msg, signed_in.as_deref()));
+            let _ = tx.send(WorkerEvent::AuthImported(status));
+            crate::win_hidden_pump::wake(ctx);
             let libs = client
                 .get_library_playlists()
                 .await
@@ -58,13 +56,6 @@ pub(crate) async fn finish_auth_import(
             let _ = tx.send(WorkerEvent::AuthImportFailed(message.clone()));
             send_notice(tx, false, message);
         }
-    }
-}
-
-fn signed_in_message(ok_msg: &str, account: Option<&str>) -> String {
-    match account.map(str::trim).filter(|a| !a.is_empty()) {
-        Some(name) => format!("{ok_msg} Signed in as {name}."),
-        None => ok_msg.to_string(),
     }
 }
 
@@ -90,6 +81,7 @@ pub(crate) async fn import_auth_file_cmd(
     state: &mut BackendState,
     path: String,
     tx: &Sender<WorkerEvent>,
+    ctx: &eframe::egui::Context,
 ) {
     send_stage(tx, ConnectStage::Verifying);
     let path = path.trim().to_string();
@@ -108,15 +100,7 @@ pub(crate) async fn import_auth_file_cmd(
         }
         Err(e) => Err(anyhow::anyhow!("failed to read '{path}': {e}")),
     };
-    finish_auth_import(
-        state,
-        res,
-        None,
-        "Credentials file verified and saved.".to_string(),
-        "Auth import failed",
-        tx,
-    )
-    .await;
+    finish_auth_import(state, res, None, "Auth import failed", tx, ctx).await;
 }
 
 #[cfg(test)]
@@ -144,7 +128,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tmp");
         let mut state = state_in(&dir);
         let (tx, rx) = std::sync::mpsc::channel();
-        import_auth_file_cmd(&mut state, path, &tx).await;
+        import_auth_file_cmd(&mut state, path, &tx, &Default::default()).await;
         drop(tx);
         rx.into_iter()
             .find_map(|e| match e {
@@ -166,7 +150,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tmp");
         let mut state = state_in(&dir);
         let (tx, rx) = std::sync::mpsc::channel();
-        import_auth_file_cmd(&mut state, path, &tx).await;
+        import_auth_file_cmd(&mut state, path, &tx, &Default::default()).await;
         drop(tx);
         rx.into_iter().collect()
     }
@@ -216,16 +200,6 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, WorkerEvent::SessionLoaded(_)))
         );
-    }
-
-    #[test]
-    fn success_message_names_the_signed_in_account() {
-        assert_eq!(
-            signed_in_message("Saved.", Some(" Ada ")),
-            "Saved. Signed in as Ada."
-        );
-        assert_eq!(signed_in_message("Saved.", None), "Saved.");
-        assert_eq!(signed_in_message("Saved.", Some("  ")), "Saved.");
     }
 
     #[tokio::test]

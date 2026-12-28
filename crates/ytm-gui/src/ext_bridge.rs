@@ -309,7 +309,6 @@ async fn run_connect(
     match tokio::time::timeout(timing.window, answer).await {
         Ok(Received::Import(body)) => {
             send_stage(tx, ConnectStage::Received);
-            crate::window_attention::sign_in_delivered(ctx);
             let _ = tx.send(WorkerEvent::ExtensionAuthReceived(body));
         }
         Ok(Received::Cancelled) => {
@@ -379,7 +378,7 @@ fn start_connect(
         };
         let open = |url: &str| opener(url, preferred_browser.as_deref());
         run_connect(listener, new_key(), TIMING, open, &tx, &ctx).await;
-        ctx.request_repaint();
+        crate::win_hidden_pump::wake(&ctx);
     })
 }
 

@@ -314,7 +314,7 @@ fn render_playlists_section(ui: &mut egui::Ui, ctx: &mut SidebarCtx<'_>) -> Opti
             ui.add_space(tokens::SPACE_MD);
             ui.spinner();
             ui.label(
-                egui::RichText::new(m)
+                egui::RichText::new(crate::notices::localize(ctx.lang, m))
                     .size(tokens::FONT_SMALL)
                     .color(pal.text_muted),
             );

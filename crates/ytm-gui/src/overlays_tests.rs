@@ -35,7 +35,14 @@ fn stage_move_tracks_creates_single_entry_and_single_undo_reverts_both() {
 
     let mut q = SyncQueue::default();
     let mut toast = None;
-    stage_move_tracks(&mut q, "SRC", "Src", "DST", "Dst", vec![track], &mut toast);
+    stage_move_tracks(
+        &mut q,
+        ("SRC", "Src"),
+        ("DST", "Dst"),
+        vec![track],
+        &mut toast,
+        ResolvedLang::En,
+    );
 
     assert_eq!(q.len(), 1);
     assert!(matches!(q.entries()[0].op, StagedOp::MoveTracks { .. }));

@@ -29,6 +29,7 @@ pub fn apply_action(
     sync_queue: &mut SyncQueue,
     sync_drawer_open: &mut bool,
     pending_modal: &mut Option<PendingMutation>,
+    lang: ResolvedLang,
 ) {
     match action {
         StagedBarAction::None => {}
@@ -41,7 +42,7 @@ pub fn apply_action(
             }
         }
         StagedBarAction::ApplyNow => {
-            if let Some(modal) = build_sync_confirmation(sync_queue) {
+            if let Some(modal) = build_sync_confirmation(sync_queue, lang) {
                 *sync_drawer_open = true;
                 if pending_modal.is_none() {
                     *pending_modal = Some(modal);
@@ -195,6 +196,7 @@ mod tests {
             &mut queue,
             &mut drawer_open,
             &mut modal,
+            ResolvedLang::En,
         );
         assert!(drawer_open);
         assert!(
@@ -223,12 +225,13 @@ mod tests {
             &mut queue,
             &mut drawer_open,
             &mut modal,
+            ResolvedLang::En,
         );
 
         assert!(drawer_open, "review drawer must open on Apply Now");
         let pending = modal.expect("confirmation modal must be populated");
         assert!(
-            pending.title.contains("Deletion"),
+            pending.title.contains("deletion"),
             "unexpected modal title: {}",
             pending.title
         );
@@ -255,6 +258,7 @@ mod tests {
             &mut queue,
             &mut drawer_open,
             &mut modal,
+            ResolvedLang::En,
         );
 
         assert!(!drawer_open);

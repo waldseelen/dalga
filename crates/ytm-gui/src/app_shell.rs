@@ -247,6 +247,7 @@ pub(crate) fn update(app: &mut YtmGuiApp, ctx: &egui::Context) {
     if prev_selected != app.selected_playlist_id {
         crate::app_frame::reset_playlist_tools(app);
     }
+    crate::app_frame::sync_studio_playlist(app);
 
     crate::app_events::finish_frame(app, ctx, nav_hit);
 }
